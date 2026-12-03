@@ -1,0 +1,225 @@
+{
+  "entities": {
+    "profiles": {
+      "title": "User Profiles",
+      "description": "User profiles and viewing preferences",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "avatar": { "type": "string" },
+        "isKids": { "type": "boolean" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "name"]
+    },
+    "userData": {
+      "title": "User Profile Data",
+      "description": "Watchlist, favorites, continue watching, history, ratings, and preferences per profile",
+      "type": "object",
+      "properties": {
+        "items": { "type": "array" }
+      }
+    },
+    "watchParties": {
+      "title": "Watch Party Sessions",
+      "description": "Synchronized real-time watch party rooms open to everyone",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "partyName": { "type": "string" },
+        "hostId": { "type": "string" },
+        "hostName": { "type": "string" },
+        "status": { "type": "string" },
+        "privacy": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "partyName", "hostId"]
+    },
+    "adminMessages": {
+      "title": "Admin Broadcast Messages",
+      "description": "Platform messaging system for admin broadcast notices",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "type": { "type": "string" },
+        "priority": { "type": "string" },
+        "status": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["id", "title", "message", "type", "priority", "status"]
+    },
+    "notifications": {
+      "title": "System Notifications",
+      "description": "In-app notification drawer alerts for updates, watch party, security, and fero AI",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "title": { "type": "string" },
+        "message": { "type": "string" },
+        "category": { "type": "string" },
+        "isRead": { "type": "boolean" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "title", "message", "isRead", "timestamp"]
+    },
+    "securitySessions": {
+      "title": "Active Security Sessions",
+      "description": "Active user sign-in devices, OS, IP, and location tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "deviceName": { "type": "string" },
+        "deviceType": { "type": "string" },
+        "ipAddress": { "type": "string" },
+        "isCurrent": { "type": "boolean" }
+      },
+      "required": ["id", "deviceName", "isCurrent"]
+    },
+    "adminAuditLogs": {
+      "title": "Admin Audit Logs",
+      "description": "Server-side audit log records for administrative modifications",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "action": { "type": "string" },
+        "timestamp": { "type": "string" }
+      },
+      "required": ["id", "adminEmail", "action", "timestamp"]
+    },
+    "copyrightNotices": {
+      "title": "Copyright Takedown Notices",
+      "description": "Public intake notices from copyright holders",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "claimantEmail": { "type": "string" },
+        "status": { "type": "string" },
+        "submittedAt": { "type": "string" }
+      },
+      "required": ["id", "claimantEmail", "status"]
+    },
+    "labAdmins": {
+      "title": "Discovery Lab Authorized Admins",
+      "description": "Role-based admin authorization documents keyed by Firebase Auth UID",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "labVerifications": {
+      "title": "4K Playback Verification Records",
+      "description": "Admin-verified 4K playback records per movie and provider (cinezo primary, cinesrc alternative)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^(cinezo|cinesrc)_[0-9]+$" },
+        "tmdbId": { "type": "integer" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "releaseYear": { "type": "integer" },
+        "posterPath": { "type": "string", "maxLength": 500 },
+        "rating": { "type": "number" },
+        "genres": { "type": "array" },
+        "provider": { "type": "string", "enum": ["cinezo", "cinesrc"], "maxLength": 20 },
+        "serverUsed": { "type": "string", "maxLength": 120 },
+        "observedResolution": { "type": "string", "maxLength": 40 },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Not tested",
+            "4K available",
+            "4K playback verified",
+            "No 4K available",
+            "Playback/server error"
+          ],
+          "maxLength": 40
+        },
+        "notes": { "type": "string", "maxLength": 2000 },
+        "testedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "testedByEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "testedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time", "maxLength": 64 },
+        "serverCreatedAt": { "type": "string", "format": "date-time" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" },
+        "history": { "type": "array" }
+      },
+      "required": [
+        "id",
+        "tmdbId",
+        "title",
+        "provider",
+        "status",
+        "testedByUid",
+        "testedByEmail",
+        "testedAt",
+        "updatedAt",
+        "serverCreatedAt",
+        "serverUpdatedAt",
+        "history"
+      ]
+    },
+    "labAuditLogs": {
+      "title": "Discovery Lab Admin Audit Logs",
+      "description": "Immutable admin action trail for ULTRA+ 4K Discovery Lab",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "adminEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "adminUid", "adminEmail", "action", "details", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "profiles",
+      "description": "User account document"
+    },
+    "/users/{userId}/profiles/{profileId}": {
+      "schema": "profiles",
+      "description": "Individual profile under user account"
+    },
+    "/users/{userId}/profiles/{profileId}/userData/{dataType}": {
+      "schema": "userData",
+      "description": "User profile watchlist, favorites, history, queue, ratings"
+    },
+    "/watch_parties/{partyId}": {
+      "schema": "watchParties",
+      "description": "Real-time watch party state"
+    },
+    "/admin_messages/{messageId}": {
+      "schema": "adminMessages",
+      "description": "Broadcast announcements"
+    },
+    "/admin_audit_logs/{logId}": {
+      "schema": "adminAuditLogs",
+      "description": "Immutable security logs"
+    },
+    "/copyright_notices/{noticeId}": {
+      "schema": "copyrightNotices",
+      "description": "DMCA and copyright intake notices"
+    },
+    "/admins/{userId}": {
+      "schema": "labAdmins",
+      "description": "Discovery Lab admin role assignments"
+    },
+    "/lab_verifications/{recordId}": {
+      "schema": "labVerifications",
+      "description": "4K verification records keyed by {provider}_{tmdbId}"
+    },
+    "/lab_audit_logs/{logId}": {
+      "schema": "labAuditLogs",
+      "description": "Immutable Discovery Lab admin audit log"
+    }
+  }
+}

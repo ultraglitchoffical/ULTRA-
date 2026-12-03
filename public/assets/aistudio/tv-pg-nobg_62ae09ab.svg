@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 500" width="500" height="500" color="#FFFFFF">
+  <path d="M42 99 H236 V113 H164 V179 H114 V113 H42 Z" fill="currentColor"/>
+  <path d="M248 99 H304 L353 159 L406 99 H458 L377 179 H329 Z" fill="currentColor"/>
+  <text x="250" y="402" font-family="Arial, Helvetica, sans-serif" font-weight="900" font-size="275" text-anchor="middle" fill="currentColor" letter-spacing="-6" transform="translate(250, 0) scale(1.05, 1) translate(-250, 0)">PG</text>
+</svg>

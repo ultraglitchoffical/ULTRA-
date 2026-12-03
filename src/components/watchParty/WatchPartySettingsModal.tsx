@@ -1,0 +1,312 @@
+// ULTRA+ Watch Party Room Settings & Host Control Modal
+
+import React, { useState, useEffect } from 'react';
+import { X, Settings, Shield, Lock, Unlock, Mic, Video, Check, Copy, Power } from 'lucide-react';
+import { WatchPartyData, WatchPartyPrivacy, WatchPartyServerId } from '../../types/watchParty';
+import { watchPartyService } from '../../services/watchPartyService';
+import { WATCH_PARTY_SUPPORTED_PROVIDERS } from '../../services/playback/watchPartyAdapterFactory';
+import { useToast } from '../../context/ToastContext';
+
+interface WatchPartySettingsModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  party: WatchPartyData;
+  isHost: boolean;
+}
+
+export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = ({
+  isOpen,
+  onClose,
+  party,
+  isHost
+}) => {
+  const { showToast } = useToast();
+  const [partyName, setPartyName] = useState(party.partyName);
+  const [privacy, setPrivacy] = useState<WatchPartyPrivacy>(party.privacy);
+  const [selectedServer, setSelectedServer] = useState<WatchPartyServerId>(party.selectedServer);
+  const [globalMicAllowed, setGlobalMicAllowed] = useState(party.settings.permissions.globalMicAllowed);
+  const [globalCameraAllowed, setGlobalCameraAllowed] = useState(party.settings.permissions.globalCameraAllowed);
+  const [hostApprovalRequired, setHostApprovalRequired] = useState(party.settings.permissions.hostApprovalRequired);
+  const [followersCanControlPlayback, setFollowersCanControlPlayback] = useState(
+    Boolean(party.settings.permissions.followersCanControlPlayback)
+  );
+  const [chatAvailable, setChatAvailable] = useState(party.settings.chatAvailable !== false);
+  const [isLocked, setIsLocked] = useState(party.status === 'LOCKED');
+  const [isSaving, setIsSaving] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    if (isOpen) {
+      setPartyName(party.partyName);
+      setPrivacy(party.privacy);
+      setSelectedServer(party.selectedServer);
+      setGlobalMicAllowed(party.settings.permissions.globalMicAllowed);
+      setGlobalCameraAllowed(party.settings.permissions.globalCameraAllowed);
+      setHostApprovalRequired(party.settings.permissions.hostApprovalRequired);
+      setFollowersCanControlPlayback(Boolean(party.settings.permissions.followersCanControlPlayback));
+      setChatAvailable(party.settings.chatAvailable !== false);
+      setIsLocked(party.status === 'LOCKED');
+    }
+  }, [isOpen, party]);
+
+  const roomCode = party.roomCode || party.customCode || party.id;
+  const inviteUrl = `${window.location.origin}/#/watch-party/${roomCode}`;
+
+  const handleCopyInvite = () => {
+    navigator.clipboard.writeText(inviteUrl).catch(() => {});
+    setCopiedCode(true);
+    setTimeout(() => setCopiedCode(false), 2500);
+  };
+
+  if (!isOpen) return null;
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isHost) return;
+
+    setIsSaving(true);
+    try {
+      const res = await watchPartyService.updateSettings(party.id, {
+        partyName: partyName.trim(),
+        privacy,
+        selectedServer,
+        globalMicAllowed,
+        globalCameraAllowed,
+        hostApprovalRequired,
+        followersCanControlPlayback,
+        chatAvailable,
+        locked: isLocked
+      });
+
+      if (!res.ok) {
+        showToast(res.error || 'Failed to update room settings.', 'error');
+        return;
+      }
+      showToast('Room settings saved.', 'success');
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleEndParty = async () => {
+    if (!isHost) return;
+    setIsSaving(true);
+    try {
+      const ok = await watchPartyService.endRoom(party.id);
+      if (ok) {
+        showToast('Watch Party ended for all participants.', 'info');
+        onClose();
+      }
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-lg">
+      <div className="w-full max-w-lg bg-[#0C0F16] border border-white/15 rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
+        <div className="flex items-center justify-between border-b border-white/10 pb-4">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-xl bg-white/[0.06] border border-white/10 flex items-center justify-center text-white">
+              <Settings className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-white">Room Settings</h3>
+              <p className="text-xs text-slate-400">Host controls and privacy configuration</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-400 hover:text-white cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 rounded-xl bg-black/50 border border-white/10 space-y-2.5">
+          <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Room Invite Code</span>
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-xl font-bold font-mono tracking-widest text-white select-all">
+              {roomCode}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              className="px-3 py-2 rounded-lg bg-white text-black hover:bg-slate-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer shrink-0"
+            >
+              {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedCode ? 'Copied Link' : 'Copy Invite'}</span>
+            </button>
+          </div>
+        </div>
+
+        <form onSubmit={handleSave} className="space-y-4">
+          <div className="space-y-1.5">
+            <label className="text-xs font-semibold text-slate-300">Room Name</label>
+            <input
+              type="text"
+              disabled={!isHost}
+              value={partyName}
+              onChange={(e) => setPartyName(e.target.value)}
+              className="w-full py-2.5 px-3 rounded-lg bg-black/60 border border-white/10 text-xs text-white disabled:opacity-50 focus:outline-none focus:border-white/30"
+            />
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-slate-300">Visibility</label>
+            <div className="grid grid-cols-2 gap-2.5">
+              {(['private', 'public'] as WatchPartyPrivacy[]).map((mode) => (
+                <button
+                  key={mode}
+                  type="button"
+                  disabled={!isHost}
+                  onClick={() => setPrivacy(mode)}
+                  className={`p-2.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                    privacy === mode
+                      ? 'bg-white text-black border-white'
+                      : 'bg-black/40 border-white/10 text-slate-300'
+                  }`}
+                >
+                  {mode === 'public' ? 'Public Directory' : 'Private (Code Only)'}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <label className="text-xs font-semibold text-slate-300">Synchronized Playback Provider</label>
+            <div className="grid grid-cols-2 gap-2.5">
+              {WATCH_PARTY_SUPPORTED_PROVIDERS.filter((p) => p.supported).map((prov) => (
+                <button
+                  type="button"
+                  key={prov.id}
+                  disabled={!isHost}
+                  onClick={() => setSelectedServer(prov.id as WatchPartyServerId)}
+                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer ${
+                    selectedServer === prov.id
+                      ? 'bg-white text-black font-semibold border-white'
+                      : 'bg-black/40 border-white/10 text-slate-300 hover:bg-white/5'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold">{prov.name}</span>
+                    {selectedServer === prov.id && <Check className="w-3.5 h-3.5" />}
+                  </div>
+                  <p className="text-[10px] opacity-75 mt-1">{prov.badge}</p>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2.5 pt-2 border-t border-white/10">
+            <ToggleRow
+              icon={<Mic className="w-3.5 h-3.5 text-emerald-400" />}
+              title="Participant Microphones"
+              desc="Allow viewers to enable microphone audio"
+              checked={globalMicAllowed}
+              disabled={!isHost}
+              onChange={setGlobalMicAllowed}
+            />
+            <ToggleRow
+              icon={<Video className="w-3.5 h-3.5 text-emerald-400" />}
+              title="Participant Cameras"
+              desc="Allow viewers to enable video camera"
+              checked={globalCameraAllowed}
+              disabled={!isHost}
+              onChange={setGlobalCameraAllowed}
+            />
+            <ToggleRow
+              icon={<Shield className="w-3.5 h-3.5 text-amber-400" />}
+              title="Waiting Room Approval"
+              desc="Require host approval before new guests join"
+              checked={hostApprovalRequired}
+              disabled={!isHost}
+              onChange={setHostApprovalRequired}
+            />
+            <ToggleRow
+              icon={<Settings className="w-3.5 h-3.5 text-sky-400" />}
+              title="Allow Guests to Control Playback"
+              desc="Let viewers play, pause, or seek for the room"
+              checked={followersCanControlPlayback}
+              disabled={!isHost}
+              onChange={setFollowersCanControlPlayback}
+            />
+            <ToggleRow
+              icon={isLocked ? <Lock className="w-3.5 h-3.5 text-rose-400" /> : <Unlock className="w-3.5 h-3.5 text-slate-400" />}
+              title="Lock Room"
+              desc="Prevent additional participants from joining"
+              checked={isLocked}
+              disabled={!isHost}
+              onChange={setIsLocked}
+            />
+          </div>
+
+          <div className="pt-2 flex flex-wrap items-center justify-between gap-2">
+            {isHost ? (
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={handleEndParty}
+                className="px-3.5 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Power className="w-3.5 h-3.5" />
+                <span>End Room</span>
+              </button>
+            ) : (
+              <span className="text-xs text-slate-500">View-only (Host controls disabled)</span>
+            )}
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={onClose}
+                className="px-4 py-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-semibold cursor-pointer"
+              >
+                Close
+              </button>
+              {isHost && (
+                <button
+                  type="submit"
+                  disabled={isSaving}
+                  className="px-4 py-2 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-semibold cursor-pointer"
+                >
+                  {isSaving ? 'Saving...' : 'Save Changes'}
+                </button>
+              )}
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
+
+interface ToggleRowProps {
+  icon: React.ReactNode;
+  title: string;
+  desc: string;
+  checked: boolean;
+  disabled: boolean;
+  onChange: (next: boolean) => void;
+}
+
+const ToggleRow: React.FC<ToggleRowProps> = ({ icon, title, desc, checked, disabled, onChange }) => (
+  <label className="flex items-center justify-between gap-3 p-3 rounded-xl bg-black/40 border border-white/10 cursor-pointer">
+    <div className="space-y-0.5">
+      <p className="text-xs font-semibold text-white flex items-center gap-1.5">
+        {icon}
+        <span>{title}</span>
+      </p>
+      <p className="text-[11px] text-slate-400">{desc}</p>
+    </div>
+    <input
+      type="checkbox"
+      disabled={disabled}
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+      className="w-4 h-4 accent-white cursor-pointer shrink-0"
+    />
+  </label>
+);

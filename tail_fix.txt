@@ -1,0 +1,12 @@
+          <button
+            onClick={() => setCurrentIndex((prev) => (prev + 1) % featured.length)}
+            className="w-9 h-9 rounded-full bg-black/40 hover:bg-black/60 border border-white/15 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer focus:outline-none focus:ring-2 focus:ring-white active:scale-95 backdrop-blur-md transition-all"
+            aria-label="Next Featured"
+          >
+            <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </>
+  );
+};

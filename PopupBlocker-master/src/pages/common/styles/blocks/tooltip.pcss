@@ -1,0 +1,82 @@
+.tooltip {
+    cursor: pointer;
+    display: inline-block;
+    vertical-align: middle;
+    width: 15px;
+    height: 14px;
+    position: relative;
+    margin-left: 10px;
+
+    /**
+     * The icon lives on a child element rather than on `.tooltip` itself: a `mask-image`
+     * clips everything the element renders, which would hide the `:before` bubble and the
+     * `:after` arrow below.
+     *
+     * It is taken out of flow because the `:after` arrow is positioned relatively, so an
+     * in-flow child would push it down by the icon's height.
+     */
+    &__icon {
+        display: block;
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        @mixin icon-mask var(--icon-tooltip);
+    }
+
+    &-container {
+        display: flex;
+        align-items: center;
+    }
+
+    &:before {
+        display: block;
+        position: absolute;
+        width: 200px;
+        top: -100%;
+        z-index: 1;
+        left: calc(100% + 15px);
+        visibility: hidden;
+        text-align: left;
+        opacity: 0;
+        content: attr(data-tooltip);
+        border-radius: 3px;
+        padding: 10px 15px;
+        color: var(--text-main);
+        background-color: var(--bg-tooltip);
+        transition: var(--t3) opacity;
+        box-shadow: var(--shadow-card);
+    }
+
+    &:after {
+        content: "";
+        position: relative;
+        top: 0;
+        right: -22px;
+        z-index: 1;
+        display: block;
+        visibility: hidden;
+        opacity: 0;
+        width: 0;
+        height: 0;
+        border-top: 8px solid transparent;
+        border-right: 8px solid var(--bg-tooltip);
+        border-bottom: 8px solid transparent;
+        transition: var(--t3) opacity;
+    }
+
+    &:hover {
+        &:before {
+            visibility: visible;
+            opacity: 1;
+        }
+    }
+
+    &:hover {
+        &:after {
+            visibility: visible;
+            opacity: 1;
+        }
+    }
+}

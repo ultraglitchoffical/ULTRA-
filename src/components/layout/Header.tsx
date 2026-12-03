@@ -1,0 +1,727 @@
+// ULTRA+ Sticky Glossy Header Component
+// Responsive navigation with dynamic scroll blur, search trigger, profile menu, and status alerts
+
+import React, { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'motion/react';
+import { UltraPlusLogo } from '../ui/UltraPlusLogo';
+import { SignInModal } from '../auth/SignInModal';
+import { NotificationCenter } from '../notifications/NotificationCenter';
+
+import {
+  Search,
+  User,
+  Shield,
+  Settings,
+  Activity,
+  Heart,
+  Bookmark,
+  History,
+  ChevronDown,
+  Lock,
+  Plus,
+  LogIn,
+  ListOrdered,
+  Clock,
+  Command,
+  Grid,
+  Trophy,
+  Sparkles,
+  Compass,
+  Globe,
+  Users,
+  Menu,
+  MonitorPlay,
+  Play
+} from 'lucide-react';
+import { useAuth } from '../../context/AuthContext';
+import { useModal } from '../../context/ModalContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../hooks/useLanguage';
+import { LanguageSelectorModal } from '../ui/LanguageSelectorModal';
+import { SUPPORTED_LANGUAGES } from '../../data/languagesData';
+import { MobileNavDrawer } from './MobileNavDrawer';
+import { useArrowNavigation } from '../../hooks/useArrowNavigation';
+
+interface HeaderProps {
+  currentPath: string;
+  onNavigate: (path: string) => void;
+  onOpenSearch: () => void;
+  onOpenCommandPalette?: () => void;
+  onOpenQuickWatch?: () => void;
+}
+
+import { getInitials } from '../../utils/getInitials';
+import { ProfileAvatar } from '../profile/ProfileAvatar';
+import { PWAInstallButton } from '../ui/PWAInstallButton';
+import { PatreonSupportButton } from '../ui/PatreonSupportButton';
+
+export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenSearch, onOpenCommandPalette, onOpenQuickWatch }) => {
+  const {
+    user,
+    activeProfile,
+    profiles,
+    switchProfile,
+    returnToProfilePicker,
+    isKidsMode,
+    activeAgePolicy,
+    updateActiveProfile,
+    updateGuestAgePolicy,
+    verifyParentalPinForAction,
+    signOutUser
+  } = useAuth();
+  const { openPinModal } = useModal();
+  const { themeMode } = useTheme();
+  const isLight = themeMode === 'white' || themeMode === 'pearl';
+  const { currentLanguage, changeLanguage } = useLanguage();
+  const [isScrolled, setIsScrolled] = useState(false);
+  const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
+  const [moreDropdownOpen, setMoreDropdownOpen] = useState(false);
+  const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
+  const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
+  const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const profileDropdownRef = useRef<HTMLDivElement>(null);
+  const moreDropdownRef = useRef<HTMLDivElement>(null);
+
+  const primaryNavArrow = useArrowNavigation<HTMLElement>({
+    orientation: 'horizontal',
+    itemCount: 5,
+    loop: true
+  });
+
+  const moreMenuArrow = useArrowNavigation<HTMLDivElement>({
+    orientation: 'vertical',
+    itemCount: 9,
+    loop: true,
+    autoFocus: moreDropdownOpen,
+    onEscape: () => setMoreDropdownOpen(false)
+  });
+
+  const profileMenuArrow = useArrowNavigation<HTMLDivElement>({
+    orientation: 'vertical',
+    loop: true,
+    autoFocus: profileDropdownOpen,
+    onEscape: () => setProfileDropdownOpen(false)
+  });
+
+  useEffect(() => {
+    const handleScroll = () => {
+      setIsScrolled(window.scrollY > 15);
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
+  // Close dropdowns on outside click
+  useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (profileDropdownRef.current && !profileDropdownRef.current.contains(event.target as Node)) {
+        setProfileDropdownOpen(false);
+      }
+      if (moreDropdownRef.current && !moreDropdownRef.current.contains(event.target as Node)) {
+        setMoreDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const primaryNavLinks = [
+    { name: 'Home', path: '/' },
+    { name: 'TV Shows', path: '/tv' },
+    { name: 'Movies', path: '/movies' },
+    { name: 'My List', path: '/my-list' }
+  ];
+
+  const secondaryNavLinks = [
+    { name: '4K Discovery', path: '/4k-discovery', icon: MonitorPlay },
+    { name: '4K Watch Test', path: '/4k-watch-test', icon: Play },
+    { name: 'Top 10', path: '/trending?timeWindow=day', icon: Trophy },
+    { name: 'Genres', path: '/genres', icon: Grid },
+    { name: 'My List', path: '/my-list', icon: Bookmark },
+    { name: 'Watch Queue', path: '/queue', icon: ListOrdered },
+    { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
+    { name: 'Taste Analytics', path: '/taste-analytics', icon: Activity },
+    { name: 'Year in ULTRA+', path: '/year-in-review', icon: Trophy }
+  ];
+
+  const activeSecondaryLink = secondaryNavLinks.find(
+    (l) => currentPath === l.path || currentPath.startsWith(`${l.path}?`) || currentPath.startsWith(`${l.path}/`)
+  );
+
+  const handleProfileSwitch = (targetProfileId: string) => {
+    setProfileDropdownOpen(false);
+    const target = profiles.find((p) => p.id === targetProfileId);
+    if (!target) return;
+
+    if (target.hasPin || target.isLocked) {
+      openPinModal({
+        title: `Unlock ${target.displayName || target.name}`,
+        description: 'Enter the Parental PIN configured for this profile.',
+        targetProfileId,
+        targetProfileName: target.displayName || target.name,
+        onVerified: async (pin) => {
+          const ok = await switchProfile(targetProfileId, pin);
+          return ok;
+        }
+      });
+    } else {
+      void switchProfile(targetProfileId);
+    }
+  };
+
+  const handleExitKidsMode = () => {
+    if (user && activeProfile) {
+      if (activeAgePolicy.hasPin) {
+        openPinModal({
+          title: 'Exit Kids Safe Zone',
+          description: 'Enter the Parental PIN to leave Kids Mode and manage age settings.',
+          targetProfileId: activeProfile.id,
+          targetProfileName: activeProfile.displayName || activeProfile.name,
+          onVerified: async (pin) => {
+            const verification = await verifyParentalPinForAction(pin, 'exit_kids_mode', {
+              profileId: activeProfile.id
+            });
+            if (!verification.verified) return false;
+            if (profiles.some((p) => !p.isKids && p.id !== activeProfile.id)) {
+              returnToProfilePicker();
+            } else {
+              await updateActiveProfile(
+                { isKids: false, kidsModeLocked: false, profileType: 'adult', ageBand: '18+' },
+                { parentalPin: pin, overrideToken: verification.token }
+              );
+            }
+            return true;
+          }
+        });
+        return;
+      }
+
+      if (profiles.some((p) => !p.isKids && p.id !== activeProfile.id)) {
+        returnToProfilePicker();
+      } else {
+        onNavigate('/profile');
+      }
+      return;
+    }
+
+    // Guest Kids Mode exit
+    if (activeAgePolicy.hasPin) {
+      openPinModal({
+        title: 'Exit Guest Kids Mode',
+        description: 'Enter the Parental PIN to turn off Guest Kids Safe Zone.',
+        targetProfileId: 'guest',
+        targetProfileName: 'Guest Viewer',
+        onVerified: async (pin) => {
+          const verification = await verifyParentalPinForAction(pin, 'exit_kids_mode', {
+            profileId: 'guest'
+          });
+          if (!verification.verified) return false;
+          await updateGuestAgePolicy(
+            { isKids: false, kidsModeLocked: false, profileType: 'adult', maxAgeBand: '18+' },
+            { parentalPin: pin, overrideToken: verification.token }
+          );
+          return true;
+        }
+      });
+    } else {
+      void updateGuestAgePolicy({
+        isKids: false,
+        kidsModeLocked: false,
+        profileType: 'adult',
+        maxAgeBand: '18+'
+      });
+    }
+  };
+
+  return (
+    <>
+      {/* Kids Mode Safe Zone Notice */}
+      {isKidsMode && (
+        <div className="bg-gradient-to-r from-white via-white to-white text-black text-xs font-black py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg shadow-white/20 border-b border-white/30">
+          <Shield className="w-3.5 h-3.5" />
+          <span className="tracking-wide">
+            KIDS SAFE ZONE ACTIVE — Max Age Band {activeAgePolicy.maxAgeBand} ({activeAgePolicy.ratingRegion})
+          </span>
+          <button
+            onClick={handleExitKidsMode}
+            className="underline ml-2 hover:text-neutral-700 cursor-pointer font-extrabold"
+          >
+            Exit Kids Mode
+          </button>
+        </div>
+      )}
+
+      <header
+        className={`fixed top-0 inset-x-0 z-40 w-full transition-all duration-300 ease-in-out px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 ${
+          isScrolled ? 'pt-2' : 'pt-3 sm:pt-4'
+        }`}
+      >
+        <div className="max-w-7xl mx-auto">
+          {/* Glossy Oval Topbar Container */}
+          <div
+            className={`w-full rounded-full transition-all duration-300 px-2 sm:px-5 py-1.5 sm:py-2.5 flex items-center justify-between gap-1 sm:gap-4 border ${
+              isLight
+                ? isScrolled
+                  ? 'bg-white/90 border-black/12 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.08)]'
+                  : 'bg-white/75 border-black/8 backdrop-blur-md shadow-[0_4px_20px_rgba(0,0,0,0.05)]'
+                : isScrolled
+                ? 'bg-[#060709]/75 border-white/10 backdrop-blur-md shadow-[0_4px_30px_rgba(0,0,0,0.4)]'
+                : 'bg-transparent border-transparent'
+            }`}
+          >
+            {/* Logo & Primary Nav */}
+            <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-6 min-w-0 shrink-0">
+              {/* ULTRA+ Brand Wordmark */}
+              <button
+                onClick={() => onNavigate('/')}
+                className="flex items-center gap-1.5 group focus:outline-none cursor-pointer shrink-0"
+                aria-label="ULTRA+ Home"
+              >
+                <UltraPlusLogo size="md" />
+              </button>
+
+              {/* Responsive Navigation Links (Desktop Only - hidden on mobile) */}
+              <nav
+                ref={primaryNavArrow.containerRef}
+                {...primaryNavArrow.containerProps}
+                aria-label="Primary navigation"
+                className="hidden md:flex items-center gap-0.5 sm:gap-1 shrink-0 relative"
+              >
+                {primaryNavLinks.map((link, index) => {
+                  const isActive = currentPath === link.path;
+                  return (
+                    <button
+                      key={link.path}
+                      {...primaryNavArrow.getItemProps(index)}
+                      onClick={() => {
+                        setMoreDropdownOpen(false);
+                        onNavigate(link.path);
+                      }}
+                      title={link.name}
+                      aria-label={link.name}
+                      className={`relative px-2 sm:px-4 py-1 sm:py-1.5 rounded-full transition-all duration-200 select-none cursor-pointer active:scale-[0.97] text-[10px] sm:text-xs font-bold ${
+                        isLight
+                          ? isActive
+                            ? 'text-black font-extrabold'
+                            : 'text-black/75 hover:text-black hover:bg-black/5'
+                          : isActive
+                          ? 'text-white font-extrabold'
+                          : 'text-slate-300/90 hover:text-white hover:bg-white/5'
+                      }`}
+                    >
+                      {isActive && (
+                        <motion.div
+                          layoutId="header-nav-indicator"
+                          className={`absolute inset-0 rounded-full ${
+                            isLight
+                              ? 'bg-black/[0.08] border border-black/15 shadow-xs'
+                              : 'bg-white/15 border border-white/20 shadow-[0_0_8px_rgba(255,255,255,0.15)]'
+                          }`}
+                          initial={false}
+                          transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                        />
+                      )}
+                      <span className="relative z-10">{link.name}</span>
+                    </button>
+                  );
+                })}
+
+                {/* Secondary Navigation Dropdown */}
+                <div className="relative" ref={moreDropdownRef}>
+                  <button
+                    {...primaryNavArrow.getItemProps(primaryNavLinks.length)}
+                    onClick={() => setMoreDropdownOpen((prev) => !prev)}
+                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all duration-200 select-none whitespace-nowrap cursor-pointer active:scale-[0.97] ${
+                      isLight
+                        ? activeSecondaryLink
+                          ? 'text-black bg-black/10 border border-black/15 shadow-xs'
+                          : 'text-black/80 hover:text-black hover:bg-black/5'
+                        : activeSecondaryLink
+                        ? 'text-white bg-white/20 border border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.2)]'
+                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                    }`}
+                    aria-expanded={moreDropdownOpen}
+                    aria-haspopup="menu"
+                  >
+                    <span>{activeSecondaryLink ? activeSecondaryLink.name : 'More'}</span>
+                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${moreDropdownOpen ? 'rotate-180' : ''}`} />
+                  </button>
+
+                  {moreDropdownOpen && (
+                    <div
+                      ref={moreMenuArrow.containerRef}
+                      {...moreMenuArrow.containerProps}
+                      role="menu"
+                      aria-label="More pages"
+                      className={`glossy-panel absolute left-0 mt-3 w-52 rounded-2xl p-1.5 z-50 border shadow-2xl backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-150 ${
+                        isLight
+                          ? 'bg-white/95 border-black/10 text-black shadow-[0_20px_50px_rgba(0,0,0,0.12)]'
+                          : 'bg-[#0A0D14]/95 border-white/15 text-white'
+                      }`}
+                      onMouseLeave={() => setMoreDropdownOpen(false)}
+                    >
+                      {secondaryNavLinks.map((link, index) => {
+                        const isActive = currentPath === link.path;
+                        const Icon = link.icon;
+
+                        return (
+                          <button
+                            key={link.path}
+                            role="menuitem"
+                            {...moreMenuArrow.getItemProps(index)}
+                            onClick={() => {
+                              setMoreDropdownOpen(false);
+                              onNavigate(link.path);
+                            }}
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
+                              isLight
+                                ? isActive
+                                  ? 'bg-black/10 text-black border border-black/15 focus-visible:ring-black'
+                                  : 'text-black/80 hover:text-black hover:bg-black/5 focus-visible:ring-black'
+                                : isActive
+                                ? 'bg-white/20 text-white border border-white/30 focus-visible:ring-white'
+                                : 'text-slate-300 hover:text-white hover:bg-white/10 focus-visible:ring-white'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5">
+                              <Icon className={`w-3.5 h-3.5 ${isLight ? 'text-black' : 'text-white'}`} />
+                              <span>{link.name}</span>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </nav>
+            </div>
+
+            {/* Dedicated Mobile Header Controls (Visible on mobile screens < md) */}
+            <div className="flex md:hidden items-center gap-2 shrink-0">
+              <button
+                onClick={onOpenSearch}
+                className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
+                  isLight
+                    ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
+                    : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
+                }`}
+                aria-label="Search catalog"
+                title="Search movies & TV shows"
+              >
+                <Search className="w-4 h-4" />
+              </button>
+
+              <button
+                onClick={() => setIsMobileDrawerOpen(true)}
+                className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
+                  isLight
+                    ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
+                    : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
+                }`}
+                aria-label="Open Navigation Menu"
+                title="Open Menu"
+              >
+                <Menu className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Right Action Icons & Profile Dropdown (Desktop Only - hidden on mobile) */}
+            <div className="hidden md:flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Search Trigger Icon Button (Circular / Oval 2.8) */}
+              <button
+                onClick={onOpenSearch}
+                className={`p-2 sm:p-2 rounded-full active:scale-[0.95] border transition-all shadow-sm backdrop-blur-md cursor-pointer flex items-center justify-center group ${
+                  isLight
+                    ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                    : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                }`}
+                aria-label="Search catalog (/)"
+                title="Search movies & TV shows"
+              >
+                <Search className={`w-4 h-4 transition-colors ${isLight ? 'text-black' : 'text-slate-300 group-hover:text-white'}`} />
+              </button>
+
+              {/* Universal Command Center Trigger */}
+              {onOpenCommandPalette && (
+                <button
+                  onClick={onOpenCommandPalette}
+                  className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full active:scale-[0.95] border transition-all shadow-sm text-xs font-semibold cursor-pointer ${
+                    isLight
+                      ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                      : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                  }`}
+                  title="Command Center (Ctrl+K / ⌘K)"
+                >
+                  <Command className={`w-3 h-3 shrink-0 ${isLight ? 'text-black' : 'text-white'}`} />
+                  <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full border ${
+                    isLight
+                      ? 'bg-white border-black/15 text-black'
+                      : 'bg-black/40 border-white/10 text-slate-400'
+                  }`}>
+                    ⌘K
+                  </span>
+                </button>
+              )}
+
+              {/* Fero AI Discovery Button */}
+              <button
+                onClick={() => onNavigate('/fero')}
+                className={`hidden sm:flex px-3 py-1.5 rounded-full active:scale-[0.95] border text-xs font-bold transition-all shadow-sm cursor-pointer items-center gap-1.5 ${
+                  isLight
+                    ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                    : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-200 hover:text-white'
+                }`}
+                title="Fero AI Assistant"
+              >
+                <Sparkles className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
+                <span>Fero</span>
+              </button>
+
+              {/* Notification Center */}
+              <NotificationCenter onNavigate={onNavigate} />
+
+              {/* Settings Trigger */}
+              <button
+                onClick={() => onNavigate('/settings')}
+                className={`p-2 rounded-full border transition-all active:scale-[0.95] cursor-pointer ${
+                  isLight
+                    ? currentPath === '/settings'
+                      ? 'bg-black text-white border-black shadow-sm'
+                      : 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                    : currentPath === '/settings'
+                    ? 'bg-white/25 border-white/50 text-white shadow-[0_0_12px_rgba(255,255,255,0.3)]'
+                    : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                }`}
+                data-keep-white={isLight && currentPath === '/settings' ? 'true' : undefined}
+                aria-label="Settings"
+                title="Settings & Configuration"
+              >
+                <Settings className="w-4 h-4 text-inherit" />
+              </button>
+
+              {/* Voluntary Support via Patreon */}
+              <PatreonSupportButton variant="header" />
+
+              {/* PWA Dedicated Install Page Trigger */}
+              <PWAInstallButton variant="header" onNavigate={onNavigate} />
+
+              {/* Profile Avatar Circular Trigger Button */}
+              {user ? (
+                <div className="relative" ref={profileDropdownRef}>
+                  <button
+                    onClick={() => setProfileDropdownOpen((prev) => !prev)}
+                    className={`relative p-0.5 rounded-full ring-2 focus:outline-none transition-all duration-200 cursor-pointer active:scale-95 shrink-0 flex items-center justify-center group ml-1 ${
+                      isLight
+                        ? 'ring-black/15 hover:ring-black/50 focus-visible:ring-black'
+                        : 'ring-white/15 hover:ring-white/60 focus-visible:ring-white'
+                    }`}
+                    aria-expanded={profileDropdownOpen}
+                    aria-haspopup="true"
+                    aria-label={`Account & Profile: ${activeProfile?.displayName || activeProfile?.name || 'User'}`}
+                    title={activeProfile?.displayName || activeProfile?.name || 'Profile'}
+                  >
+                    <ProfileAvatar profile={activeProfile} size="sm" showFrame={false} className="group-hover:scale-105 transition-transform" />
+                    {isKidsMode && (
+                      <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 bg-amber-400 border-2 border-black rounded-full" title="Kids Mode Active" />
+                    )}
+                  </button>
+
+                  {/* Profile Dropdown Menu */}
+                  {profileDropdownOpen && (
+                    <div
+                      ref={profileMenuArrow.containerRef}
+                      {...profileMenuArrow.containerProps}
+                      role="menu"
+                      aria-label="Profile options"
+                      className={`glossy-panel absolute right-0 mt-3 w-64 rounded-3xl p-2 z-50 border shadow-2xl backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-150 ${
+                        isLight
+                          ? 'bg-white/95 border-black/10 text-black shadow-[0_24px_60px_rgba(0,0,0,0.14)]'
+                          : 'bg-[#060709]/95 border-white/15 text-white'
+                      }`}
+                    >
+                      {/* Active Profile Info Header */}
+                      <div className={`px-3 py-2.5 border-b mb-2 flex items-center gap-2.5 rounded-2xl ${
+                        isLight ? 'border-black/10 bg-black/[0.03]' : 'border-white/10 bg-white/[0.04]'
+                      }`}>
+                        <ProfileAvatar profile={activeProfile} size="sm" showFrame={false} />
+                        <div className="min-w-0 flex-1">
+                          <p className={`text-xs font-bold truncate ${isLight ? 'text-black' : 'text-white'}`}>
+                            {activeProfile?.displayName || activeProfile?.name || 'Profile'}
+                          </p>
+                          <p className={`text-[10px] truncate ${isLight ? 'text-black/70' : 'text-slate-400'}`}>
+                            {user.email || 'ULTRA+ Member'}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="px-3 py-1 mb-1 flex items-center justify-between">
+                        <p className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-black/70' : 'text-slate-400'}`}>Switch Profile</p>
+                        <button
+                          role="menuitem"
+                          data-arrow-item="true"
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            returnToProfilePicker();
+                          }}
+                          className={`text-[10px] font-extrabold flex items-center gap-1 cursor-pointer ${
+                            isLight ? 'text-black hover:opacity-70' : 'text-white hover:text-slate-300'
+                          }`}
+                          title="Open Who's Watching Screen"
+                        >
+                          <Users className="w-3 h-3" />
+                          <span>Who's Watching</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        {profiles.map((p) => (
+                          <button
+                            key={p.id}
+                            role="menuitem"
+                            data-arrow-item="true"
+                            onClick={() => handleProfileSwitch(p.id)}
+                            className={`w-full flex items-center justify-between p-2 rounded-2xl text-left text-xs font-medium transition-colors cursor-pointer ${
+                              isLight
+                                ? p.id === activeProfile?.id
+                                  ? 'bg-black/10 text-black border border-black/15 font-bold'
+                                  : 'hover:bg-black/5 text-black'
+                                : p.id === activeProfile?.id
+                                ? 'bg-white/20 text-white border border-white/30'
+                                : 'hover:bg-white/10 text-slate-300'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 truncate">
+                              <ProfileAvatar profile={p} size="sm" showFrame={false} />
+                              <span className="truncate">{p.displayName || p.name}</span>
+                            </div>
+                            {p.isKids && (
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-bold ${
+                                isLight ? 'bg-black/10 text-black' : 'bg-white/15 text-white'
+                              }`}>
+                                KIDS
+                              </span>
+                            )}
+                            {(p.hasPin || p.isLocked) && <Lock className={`w-3 h-3 ${isLight ? 'text-black/60' : 'text-slate-400'}`} />}
+                          </button>
+                        ))}
+
+                        <div className={`border-t my-2 ${isLight ? 'border-black/10' : 'border-white/10'}`} />
+
+                        <button
+                          role="menuitem"
+                          data-arrow-item="true"
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            returnToProfilePicker();
+                          }}
+                          className={`w-full flex items-center gap-2 p-2.5 rounded-2xl text-xs font-semibold cursor-pointer ${
+                            isLight ? 'text-black hover:bg-black/5' : 'text-slate-200 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          <Users className={`w-4 h-4 ${isLight ? 'text-black' : 'text-white'}`} />
+                          <span>Who's Watching Picker</span>
+                        </button>
+
+                        <button
+                          role="menuitem"
+                          data-arrow-item="true"
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            onNavigate('/profile');
+                          }}
+                          className={`w-full flex items-center gap-2 p-2.5 rounded-2xl text-xs font-medium cursor-pointer ${
+                            isLight ? 'text-black hover:bg-black/5' : 'text-slate-200 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          <Settings className="w-4 h-4" />
+                          <span>Customize Profile</span>
+                        </button>
+                        
+                        <div className="py-1">
+                          <PWAInstallButton
+                            variant="menu-item"
+                            onNavigate={(path) => {
+                              setProfileDropdownOpen(false);
+                              onNavigate(path);
+                            }}
+                          />
+                        </div>
+
+                        <button
+                          role="menuitem"
+                          data-arrow-item="true"
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            onNavigate('/settings');
+                          }}
+                          className={`w-full flex items-center gap-2 p-2.5 rounded-2xl text-xs font-medium cursor-pointer ${
+                            isLight ? 'text-black hover:bg-black/5' : 'text-slate-200 hover:text-white hover:bg-white/10'
+                          }`}
+                        >
+                          <User className="w-4 h-4" />
+                          <span>Account & App Settings</span>
+                        </button>
+
+                        <button
+                          role="menuitem"
+                          data-arrow-item="true"
+                          onClick={() => {
+                            setProfileDropdownOpen(false);
+                            signOutUser();
+                          }}
+                          className={`w-full flex items-center gap-2 p-2.5 rounded-2xl text-xs font-bold cursor-pointer ${
+                            isLight
+                              ? 'text-black hover:bg-rose-500/10'
+                              : 'text-rose-400 hover:text-rose-300 hover:bg-rose-500/10'
+                          }`}
+                        >
+                          <LogIn className="w-4 h-4" />
+                          <span>Sign Out</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="flex items-center">
+                  <button
+                    onClick={() => onNavigate('/signin')}
+                    data-keep-white={isLight ? 'true' : undefined}
+                    className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all cursor-pointer ${
+                      isLight
+                        ? 'bg-black text-white hover:bg-neutral-800 shadow-[0_4px_14px_rgba(0,0,0,0.2)]'
+                        : 'bg-white text-black hover:bg-slate-200 shadow-[0_0_15px_rgba(255,255,255,0.4)]'
+                    }`}
+                  >
+                    SIGN IN
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* ULTRA+ Dedicated Mobile Navigation Drawer */}
+      <MobileNavDrawer
+        isOpen={isMobileDrawerOpen}
+        onClose={() => setIsMobileDrawerOpen(false)}
+        currentPath={currentPath}
+        onNavigate={onNavigate}
+        onOpenSearch={onOpenSearch}
+      />
+
+      {/* ULTRA+ Auth Sign In Modal */}
+      <SignInModal
+        isOpen={isSignInModalOpen}
+        onClose={() => setIsSignInModalOpen(false)}
+      />
+
+      {/* ULTRA+ Global Language Selector Modal (180+ Languages via Google Features) */}
+      <LanguageSelectorModal
+        isOpen={isLanguageModalOpen}
+        onClose={() => setIsLanguageModalOpen(false)}
+      />
+    </>
+  );
+};

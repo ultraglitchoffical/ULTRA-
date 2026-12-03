@@ -1,0 +1,2 @@
+sed -i "s/type BaseThemeMode = 'black' | 'white' | 'system';/type BaseThemeMode = 'black' | 'white' | 'system' | 'obsidian' | 'midnight' | 'graphite' | 'cinema' | 'pearl' | 'carbon' | 'monochrome';/" src/lib/themeSystem.ts
+sed -i "s/type ResolvedThemeMode = 'black' | 'white';/type ResolvedThemeMode = 'black' | 'white' | 'obsidian' | 'midnight' | 'graphite' | 'cinema' | 'pearl' | 'carbon' | 'monochrome';/" src/lib/themeSystem.ts

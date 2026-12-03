@@ -1,0 +1,401 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-nebula: 'Orbitron', 'Michroma', 'Syncopate', sans-serif;
+    --font-heading: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+    --font-body: 'Plus Jakarta Sans', 'DM Sans', system-ui, -apple-system, sans-serif;
+
+    /* Safe Area Inset Variables for Mobile & Tablet */
+    --sat: env(safe-area-inset-top, 0px);
+    --sab: env(safe-area-inset-bottom, 0px);
+    --sal: env(safe-area-inset-left, 0px);
+    --sar: env(safe-area-inset-right, 0px);
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+    -webkit-tap-highlight-color: transparent;
+    /* Responsive desktop simulation zoom (tablets and desktops only; phones remain 100% scale) */
+    scrollbar-width: none; /* Hide scrollbar for Firefox */
+  }
+
+  @media (min-width: 768px) {
+    html {
+      zoom: 0.70; /* Simulates a crisp 70% browser zoom level on desktop */
+    }
+  }
+
+  /* Support crisp 70% layout scaling fallback for Firefox on desktop */
+  @supports not (zoom: 0.70) {
+    @media (min-width: 768px) {
+      html {
+        transform: scale(0.70);
+        transform-origin: 0 0;
+        width: 142.86%; /* 1 / 0.70 to compensate width */
+        height: 142.86%; /* 1 / 0.70 to compensate height */
+      }
+    }
+  }
+
+  /* Strict natural 100% viewport and touch ergonomics on mobile phones */
+  @media (max-width: 767px) {
+    html {
+      zoom: 1 !important;
+      transform: none !important;
+      width: 100% !important;
+      height: 100% !important;
+    }
+  }
+
+  /* Force true 1:1 full-viewport scale when Auto-FS or immersive fullscreen is active */
+  html.ultra-auto-fs-active {
+    zoom: 1 !important;
+    transform: none !important;
+    width: 100% !important;
+    height: 100% !important;
+    overflow: hidden !important;
+  }
+
+  html::-webkit-scrollbar {
+    display: none; /* Hide scrollbar for Chrome, Safari, and Opera */
+  }
+
+  body {
+    font-family: var(--font-body);
+    background-color: var(--ultra-bg-primary, #060709);
+    color: var(--ultra-text-primary, #FFFFFF);
+    overflow-x: hidden;
+    min-height: 100vh;
+    min-height: 100dvh;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.02em;
+  }
+}
+
+/* Safe Area Inset Utility Classes */
+.pt-safe {
+  padding-top: max(1rem, env(safe-area-inset-top, 0px));
+}
+
+.pb-safe {
+  padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
+}
+
+.pl-safe {
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+}
+
+.pr-safe {
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+/* Touch-friendly target sizing */
+.touch-target {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Mobile & Tablet Smooth Momentum Scrolling */
+.touch-scroll {
+  -webkit-overflow-scrolling: touch;
+  scroll-behavior: smooth;
+}
+
+/* Custom ULTRA+ Nebula Brand Wordmark */
+.font-nebula {
+  font-family: var(--font-nebula);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 800;
+}
+
+/* ULTRAGLITCH Company Wordmark (Futura Display) */
+@font-face {
+  font-family: 'Futura Display';
+  src: local('Futura Display'), local('Futura-Display'), local('Futura Bold'), local('Futura');
+  font-weight: 700 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+.font-ultraglitch {
+  font-family: 'Futura Display', 'Futura', 'Century Gothic', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  font-weight: 800;
+  font-feature-settings: "kern" 1, "liga" 1;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Zero-lag GPU hardware acceleration & smooth rendering utilities */
+.gpu-render,
+.gpu-layer {
+  transform: translate3d(0, 0, 0);
+  -webkit-transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  perspective: 1000px;
+  -webkit-perspective: 1000px;
+  will-change: transform, opacity;
+}
+
+.gpu-transform {
+  transform: translateZ(0);
+  -webkit-transform: translateZ(0);
+  will-change: transform;
+}
+
+.gpu-hover-lift {
+  transition: transform 0.22s cubic-bezier(0.16, 1, 0.3, 1), opacity 0.22s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.22s ease-out;
+  transform: translate3d(0, 0, 0);
+  backface-visibility: hidden;
+  will-change: transform;
+}
+
+.gpu-hover-lift:hover {
+  transform: translate3d(0, -4px, 0) scale(1.015);
+}
+
+.cv-auto {
+  content-visibility: auto;
+  contain-intrinsic-size: 1px 300px;
+}
+
+.ultra-plus-glow {
+  text-shadow: 0 0 12px rgba(255, 255, 255, 0.4), 0 0 28px rgba(255, 255, 255, 0.4);
+}
+
+.ultra-plus-badge {
+  background: linear-gradient(135deg, #333333 0%, #111111 100%);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.35), inset 0 1px 1px rgba(255, 255, 255, 0.8);
+}
+
+/* Custom Scrollbar for Content Rows & Modals */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.custom-scrollbar::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+.custom-scrollbar::-webkit-scrollbar-track {
+  background: #08090C;
+}
+.custom-scrollbar::-webkit-scrollbar-thumb {
+  background: #1E2430;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.05);
+}
+.custom-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: var(--ultra-accent);
+}
+
+/* Cinematic Contrast Vignette & Gradients */
+.hero-gradient-bottom {
+  background: linear-gradient(180deg, rgba(6,7,9,0) 0%, rgba(6,7,9,0.3) 35%, rgba(6,7,9,0.85) 75%, #060709 100%);
+}
+
+.hero-gradient-left {
+  background: linear-gradient(90deg, #060709 0%, rgba(6,7,9,0.94) 25%, rgba(6,7,9,0.65) 60%, rgba(6,7,9,0) 100%);
+}
+
+.card-gradient-overlay {
+  background: linear-gradient(0deg, rgba(6,7,9,0.96) 0%, rgba(6,7,9,0.6) 45%, rgba(6,7,9,0) 100%);
+}
+
+/* GLOSSY & CINEMATIC DESIGN SYSTEM UTILITIES */
+.glossy-panel {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0.01) 100%), rgba(14, 18, 27, 0.7);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.1), 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+}
+
+.glossy-card {
+  position: relative;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.01) 100%), #0D1017;
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.12), 0 8px 24px -4px rgba(0, 0, 0, 0.6);
+  transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glossy-card:hover {
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.2), 0 16px 36px -8px rgba(99, 102, 241, 0.25), 0 0 20px 0 rgba(99, 102, 241, 0.15);
+}
+
+.glossy-button-primary {
+  background: linear-gradient(135deg, #222222 0%, #000000 100%);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.4), 0 4px 20px -2px rgba(99, 102, 241, 0.5);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glossy-button-primary:hover {
+  background: linear-gradient(135deg, #333333 0%, #111111 100%);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.6), 0 6px 28px 0 rgba(255, 255, 255, 0.35), 0 0 15px rgba(129, 140, 248, 0.5);
+  transform: translateY(-1px);
+}
+
+.glossy-button-secondary {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.02) 100%), rgba(15, 20, 30, 0.8);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.15), 0 4px 16px rgba(0, 0, 0, 0.4);
+  transition: all 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.glossy-button-secondary:hover {
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.15) 0%, rgba(255, 255, 255, 0.04) 100%), rgba(25, 32, 48, 0.9);
+  border-color: rgba(255, 255, 255, 0.25);
+  box-shadow: inset 0 1px 1px 0 rgba(255, 255, 255, 0.3), 0 6px 20px rgba(0, 0, 0, 0.6), 0 0 15px rgba(255, 255, 255, 0.05);
+  transform: translateY(-1px);
+}
+
+.cinema-ambient-glow {
+  position: absolute;
+  filter: blur(80px);
+  opacity: 0.25;
+  pointer-events: none;
+  border-radius: 9999px;
+}
+
+.glow-pill {
+  box-shadow: 0 0 12px -2px rgba(255, 255, 255, 0.4);
+}
+
+/* Google Website Translator Integration & Dark Mode Reset */
+.goog-te-banner-frame.skiptranslate,
+.goog-te-banner-frame {
+  display: none !important;
+  visibility: hidden !important;
+}
+
+body {
+  top: 0px !important;
+  position: static !important;
+}
+
+#google_translate_element {
+  position: absolute;
+  top: -9999px;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.goog-tooltip,
+.goog-tooltip:hover {
+  display: none !important;
+}
+
+.goog-text-highlight {
+  background-color: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+}
+
+/* =========================================================================
+   ULTRA+ MINIMAL NEBULA WORDMARK LOADER KEYFRAMES
+   ========================================================================= */
+
+@keyframes ultra-wordmark-fade {
+  0% {
+    opacity: 0;
+    transform: scale(0.965);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ultra-wordmark-pulse {
+  0%, 100% {
+    opacity: 0.78;
+    transform: scale(0.992);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ultra-wordmark-sweep {
+  0% {
+    background-position: 180% 0;
+  }
+  100% {
+    background-position: -80% 0;
+  }
+}
+
+@keyframes ultra-wordmark-reduced {
+  0%, 100% {
+    opacity: 0.72;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.ultra-wordmark-loader {
+  animation:
+    ultra-wordmark-fade 0.42s cubic-bezier(0.16, 1, 0.3, 1) forwards,
+    ultra-wordmark-pulse 2.6s ease-in-out 0.42s infinite;
+  will-change: transform, opacity;
+}
+
+.ultra-wordmark-sheen {
+  background-image: linear-gradient(
+    110deg,
+    rgba(255, 255, 255, 0.72) 0%,
+    rgba(255, 255, 255, 0.76) 38%,
+    rgba(255, 255, 255, 1) 50%,
+    rgba(255, 255, 255, 0.76) 62%,
+    rgba(255, 255, 255, 0.72) 100%
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation: ultra-wordmark-sweep 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ultra-wordmark-loader {
+    animation: ultra-wordmark-reduced 2s ease-in-out infinite;
+    transform: none !important;
+  }
+
+  .ultra-wordmark-sheen {
+    animation: none !important;
+    background-image: none;
+    color: #ffffff;
+    -webkit-text-fill-color: #ffffff;
+  }
+}

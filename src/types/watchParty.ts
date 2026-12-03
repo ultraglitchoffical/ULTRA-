@@ -1,0 +1,222 @@
+// ULTRA+ Watch Party Real-Time Types Definition
+
+import { ContentItem } from './index';
+import type { ProfileAgePolicy, UltraAgeBand } from './classification';
+
+export type WatchPartyStatus = 'SCHEDULED' | 'OPEN' | 'LIVE' | 'LOCKED' | 'ENDED' | 'CANCELLED';
+export type WatchPartyPrivacy = 'public' | 'private';
+export type WatchPartyServerId = 'vidzen' | 'moviesapi';
+
+export type WatchPartyConnectionState =
+  | 'idle'
+  | 'connecting'
+  | 'connected'
+  | 'reconnecting'
+  | 'disconnected'
+  | 'unconfigured'
+  | 'unavailable';
+
+export interface WatchPartyParticipant {
+  id: string;
+  profileId: string;
+  name: string;
+  avatar?: string;
+  role?: 'host' | 'cohost' | 'participant';
+  isHost: boolean;
+  isCoHost?: boolean;
+  isGuest?: boolean;
+  joinedAt: string;
+  lastSeenAt?: number;
+  status: 'connected' | 'waiting_approval' | 'reconnecting' | 'out_of_sync';
+  isMuted?: boolean;
+  isCameraOn?: boolean;
+  isSpeaking?: boolean;
+  micAllowedByHost?: boolean;
+  cameraAllowedByHost?: boolean;
+  currentPlaybackTime?: number;
+  maxAgeBand?: UltraAgeBand;
+  ratingRegion?: string;
+  agePolicy?: ProfileAgePolicy;
+}
+
+export interface WatchPartyChatMessage {
+  id: string;
+  senderId: string;
+  senderName: string;
+  senderAvatar?: string;
+  isHost?: boolean;
+  isCoHost?: boolean;
+  isGuest?: boolean;
+  message: string;
+  isSpoiler?: boolean;
+  createdAt: string;
+  reactions?: Record<string, string[]>;
+}
+
+export interface WatchPartyActivityLog {
+  id: string;
+  text: string;
+  timestamp: string;
+  type?: 'join' | 'leave' | 'playback' | 'status' | 'permission' | 'system';
+}
+
+export interface WatchPartyPlaybackState {
+  playing: boolean;
+  currentTime: number;
+  duration: number;
+  playbackRate?: number;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  updatedAt: number;
+  serverUpdatedAt?: number;
+  updatedBy: string;
+  updatedById?: string;
+  revision?: number;
+  commandId?: string;
+  providerId: WatchPartyServerId;
+  selectedServer: WatchPartyServerId;
+}
+
+export interface WatchPartyPermissions {
+  globalMicAllowed: boolean;
+  globalCameraAllowed: boolean;
+  hostApprovalRequired: boolean;
+  followersCanControlPlayback: boolean;
+}
+
+export interface WatchPartyQueueItem {
+  id: string;
+  contentId: string;
+  tmdbId?: number;
+  title: string;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  type: 'movie' | 'tv';
+  year?: number;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  suggestedBy: string;
+  suggestedById: string;
+  votes: string[];
+  createdAt: string;
+}
+
+export interface WatchPartySettings {
+  allowLateJoin: boolean;
+  lockWhenStarted: boolean;
+  voiceAvailable: boolean;
+  videoAvailable: boolean;
+  chatAvailable: boolean;
+  publicDiscovery: boolean;
+  customLink?: string;
+  customCode?: string;
+  defaultServer: WatchPartyServerId;
+  permissions: WatchPartyPermissions;
+  maxParticipants?: number;
+  hasPassword?: boolean;
+  effectiveMaxAgeBand?: UltraAgeBand;
+  queue?: WatchPartyQueueItem[];
+}
+
+export interface WatchPartyData {
+  id: string;
+  roomCode?: string;
+  partyName: string;
+  hostId: string;
+  hostProfileId: string;
+  hostName: string;
+  hostAvatar?: string;
+  content: ContentItem;
+  privacy: WatchPartyPrivacy;
+  status: WatchPartyStatus;
+  hasPassword?: boolean;
+  effectiveMaxAgeBand?: UltraAgeBand;
+  scheduledTime?: string | null;
+  startedAt?: string | null;
+  lockedAt?: string | null;
+  endedAt?: string | null;
+  settings: WatchPartySettings;
+  participants: WatchPartyParticipant[];
+  waitingRoom: WatchPartyParticipant[];
+  playbackState: WatchPartyPlaybackState;
+  chat: WatchPartyChatMessage[];
+  activityLog: WatchPartyActivityLog[];
+  customLink?: string;
+  customCode?: string;
+  selectedServer: WatchPartyServerId;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WatchPartyPublicSummary {
+  id: string;
+  roomCode: string;
+  customCode: string;
+  customLink: string;
+  partyName: string;
+  hostName: string;
+  hostAvatar?: string;
+  content: ContentItem;
+  privacy: WatchPartyPrivacy;
+  status: WatchPartyStatus;
+  hasPassword: boolean;
+  participantCount: number;
+  maxParticipants: number;
+  selectedServer: WatchPartyServerId;
+  effectiveMaxAgeBand?: UltraAgeBand;
+  playbackState: {
+    playing: boolean;
+    seasonNumber?: number;
+    episodeNumber?: number;
+  };
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface WatchPartyRoomPreview {
+  exists: boolean;
+  id?: string;
+  roomCode?: string;
+  partyName?: string;
+  hostName?: string;
+  privacy?: WatchPartyPrivacy;
+  status?: WatchPartyStatus;
+  hasPassword?: boolean;
+  participantCount?: number;
+  maxParticipants?: number;
+  selectedServer?: WatchPartyServerId;
+  effectiveMaxAgeBand?: UltraAgeBand;
+  content?: ContentItem;
+  playbackState?: {
+    playing: boolean;
+    seasonNumber?: number;
+    episodeNumber?: number;
+  };
+  permissions?: WatchPartyPermissions;
+}
+
+export interface QuickReactionEvent {
+  id: string;
+  roomId?: string;
+  emoji: string;
+  participantId: string;
+  participantName: string;
+  timestamp: number;
+}
+
+export interface WatchPartyPlaybackSyncEvent {
+  roomId: string;
+  action: 'play' | 'pause' | 'seek' | 'sync' | 'heartbeat' | 'buffer' | 'episode_change';
+  time: number;
+  playbackRate?: number;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  bufferStatus?: 'buffering' | 'ready' | 'playing';
+  commandId: string;
+  revision?: number;
+  senderId: string;
+  senderName: string;
+  sentAt?: number;
+  serverReceiptTime?: number;
+  playbackState?: WatchPartyPlaybackState;
+}

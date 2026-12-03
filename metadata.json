@@ -1,0 +1,6 @@
+{
+  "name": "ULTRA+",
+  "description": "ULTRA+ — Next-generation cinematic streaming discovery, personalized entertainment, TMDB metadata intelligence, synchronized live Watch Parties, and Google Meet integration.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

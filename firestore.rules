@@ -1,0 +1,229 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =============================================================
+    // GLOBAL SAFETY NET (DEFAULT DENY)
+    // =============================================================
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =============================================================
+    // SECURITY HELPER FUNCTIONS
+    // =============================================================
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidLabRecordId(recordId) {
+      return recordId is string && recordId.size() >= 8 && recordId.size() <= 64 && recordId.matches('^(cinezo|cinesrc)_[0-9]+$');
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'victoradesina418@gmail.com' ||
+        request.auth.token.email == 'ultraglitchsupport@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidLabAdmin(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
+        data.uid is string && data.uid == userId && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 200 &&
+        data.role is string && data.role == 'admin' &&
+        data.createdAt == request.time;
+    }
+
+    function isValidLabVerification(data, recordId) {
+      return data.keys().hasAll([
+          'id', 'tmdbId', 'title', 'provider', 'status',
+          'testedByUid', 'testedByEmail', 'testedAt', 'updatedAt',
+          'serverCreatedAt', 'serverUpdatedAt', 'history'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'tmdbId', 'title', 'releaseYear', 'posterPath', 'rating', 'genres',
+          'provider', 'serverUsed', 'observedResolution', 'status', 'notes',
+          'testedByUid', 'testedByEmail', 'testedAt', 'updatedAt',
+          'serverCreatedAt', 'serverUpdatedAt', 'history'
+        ]) &&
+        isValidLabRecordId(data.id) &&
+        data.id == recordId &&
+        data.tmdbId is int && data.tmdbId > 0 &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 300 &&
+        (!('releaseYear' in data) || (data.releaseYear is int && data.releaseYear >= 1880 && data.releaseYear <= 2100)) &&
+        (!('posterPath' in data) || (data.posterPath is string && data.posterPath.size() <= 500)) &&
+        (!('rating' in data) || (data.rating is number && data.rating >= 0 && data.rating <= 10)) &&
+        (!('genres' in data) || (data.genres is list && data.genres.size() <= 15 && (data.genres.size() == 0 || data.genres[0] is string))) &&
+        data.provider is string && data.provider in ['cinezo', 'cinesrc'] &&
+        (!('serverUsed' in data) || (data.serverUsed is string && data.serverUsed.size() <= 120)) &&
+        (!('observedResolution' in data) || (data.observedResolution is string && data.observedResolution.size() <= 40)) &&
+        data.status is string && data.status in [
+          'Not tested',
+          '4K available',
+          '4K playback verified',
+          'No 4K available',
+          'Playback/server error'
+        ] &&
+        (!('notes' in data) || (data.notes is string && data.notes.size() <= 2000)) &&
+        data.testedByUid is string && data.testedByUid == request.auth.uid && isValidId(data.testedByUid) &&
+        data.testedByEmail is string && data.testedByEmail.size() >= 3 && data.testedByEmail.size() <= 200 &&
+        data.testedAt is string && data.testedAt.size() >= 10 && data.testedAt.size() <= 64 &&
+        data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64 &&
+        data.serverUpdatedAt == request.time &&
+        data.history is list && data.history.size() <= 50 && (data.history.size() == 0 || data.history[0] is map);
+    }
+
+    function isValidLabAuditLog(data, logId) {
+      return data.keys().hasAll(['id', 'adminUid', 'adminEmail', 'action', 'details', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'adminUid', 'adminEmail', 'action', 'targetId', 'details', 'createdAt']) &&
+        isValidId(data.id) &&
+        data.id == logId &&
+        data.adminUid is string && data.adminUid == request.auth.uid && isValidId(data.adminUid) &&
+        data.adminEmail is string && data.adminEmail.size() >= 3 && data.adminEmail.size() <= 200 &&
+        data.action is string && data.action.size() >= 2 && data.action.size() <= 80 &&
+        (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128)) &&
+        data.details is string && data.details.size() >= 1 && data.details.size() <= 1000 &&
+        data.createdAt == request.time;
+    }
+
+    // =============================================================
+    // DISCOVERY LAB ADMIN ROLES, VERIFICATION RECORDS & AUDIT LOGS
+    // =============================================================
+
+    match /admins/{userId} {
+      allow get: if isSignedIn() && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(userId) && isValidLabAdmin(incoming(), userId);
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(userId) && userId != request.auth.uid;
+    }
+
+    match /lab_verifications/{recordId} {
+      allow get: if isAdmin() && isValidLabRecordId(recordId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() &&
+        isValidLabRecordId(recordId) &&
+        isValidLabVerification(incoming(), recordId) &&
+        incoming().serverCreatedAt == request.time;
+      allow update: if isAdmin() &&
+        isValidLabRecordId(recordId) &&
+        isValidLabVerification(incoming(), recordId) &&
+        incoming().id == existing().id &&
+        incoming().tmdbId == existing().tmdbId &&
+        incoming().provider == existing().provider &&
+        incoming().serverCreatedAt == existing().serverCreatedAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'releaseYear', 'posterPath', 'rating', 'genres',
+          'serverUsed', 'observedResolution', 'status', 'notes',
+          'testedByUid', 'testedByEmail', 'testedAt', 'updatedAt',
+          'serverUpdatedAt', 'history'
+        ]);
+      allow delete: if isAdmin() && isValidLabRecordId(recordId);
+    }
+
+    match /lab_audit_logs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(logId) && isValidLabAuditLog(incoming(), logId);
+      allow update, delete: if false;
+    }
+
+    // =============================================================
+    // FIRESTORE CONNECTION HEALTH CHECK
+    // =============================================================
+
+    match /test/{docId} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // =============================================================
+    // USER ACCOUNTS & SUBCOLLECTIONS (PROFILES, USERDATA, SESSIONS)
+    // =============================================================
+
+    match /users/{userId} {
+      allow read, write: if isOwner(userId) || isAdmin();
+
+      match /{allSubcollections=**} {
+        allow read, write: if isOwner(userId) || isAdmin();
+      }
+    }
+
+    // =============================================================
+    // WATCH PARTY SESSIONS (PRESERVED FOR EXISTING ULTRA+ APP)
+    // =============================================================
+
+    match /watch_parties/{partyId} {
+      allow read: if true;
+      allow create, update: if isValidId(partyId);
+      allow delete: if isAdmin() || (isSignedIn() && resource.data.hostId == request.auth.uid);
+
+      match /{allSubcollections=**} {
+        allow read: if true;
+        allow create, update, delete: if isValidId(partyId);
+      }
+    }
+
+    // =============================================================
+    // ADMIN MESSAGES, ANNOUNCEMENTS & LEGAL CONFIG
+    // =============================================================
+
+    match /admin_messages/{messageId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /announcements/{announcementId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    match /legal_config/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // =============================================================
+    // COPYRIGHT & DMCA INTAKE NOTICES (PUBLIC SUBMISSION)
+    // =============================================================
+
+    match /copyright_notices/{noticeId} {
+      allow create: if isValidId(noticeId) && incoming().keys().hasAll(['id', 'claimantEmail', 'status']);
+      allow read, update, delete: if isAdmin();
+    }
+
+    // =============================================================
+    // SERVER AUDIT LOGS (IMMUTABLE)
+    // =============================================================
+
+    match /admin_audit_logs/{logId} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+  }
+}
