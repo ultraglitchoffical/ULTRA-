@@ -464,7 +464,9 @@ export function AppContent() {
       !currentRoute.startsWith('/party/create') &&
       !currentRoute.startsWith('/watch-party/create') &&
       !currentRoute.startsWith('/party/hub') &&
-      !currentRoute.startsWith('/watch-party/hub')
+      !currentRoute.startsWith('/watch-party/hub') &&
+      !currentRoute.startsWith('/party/join') &&
+      !currentRoute.startsWith('/watch-party/join')
   );
 
   const isWatching =

@@ -309,72 +309,88 @@ CREATE TABLE IF NOT EXISTS public.imdb_imports (
   raw_summary JSONB DEFAULT '{}'
 );
 
--- 11. WATCH PARTIES TABLE
+-- 11. WATCH PARTIES TABLE (Aligned with Live Supabase UUID Schema & 2026_watch_party_supabase_integration.sql)
 CREATE TABLE IF NOT EXISTS public.watch_parties (
-  id TEXT PRIMARY KEY,
-  party_name TEXT NOT NULL,
-  custom_code TEXT UNIQUE,
-  custom_link TEXT,
-  host_id TEXT NOT NULL,
-  host_name TEXT NOT NULL,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  room_code TEXT NOT NULL,
+  title TEXT NOT NULL,
+  party_name TEXT,
+  description TEXT DEFAULT '',
+  host_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  host_participant_id TEXT,
+  host_profile_id TEXT,
+  host_name TEXT,
   host_avatar TEXT,
-  content_id INTEGER,
-  content_type TEXT,
-  title TEXT,
-  poster_path TEXT,
-  backdrop_path TEXT,
-  season_number INTEGER,
-  episode_number INTEGER,
-  current_time NUMERIC DEFAULT 0,
-  is_playing BOOLEAN DEFAULT FALSE,
+  host_is_guest BOOLEAN DEFAULT FALSE,
+  media_id TEXT,
+  media_type TEXT,
+  is_private BOOLEAN DEFAULT TRUE,
   status TEXT DEFAULT 'OPEN',
-  privacy TEXT DEFAULT 'public',
-  max_participants INTEGER DEFAULT 50,
-  requires_approval BOOLEAN DEFAULT FALSE,
+  max_participants INTEGER DEFAULT 12,
+  password_hash TEXT,
+  selected_server TEXT DEFAULT 'vidzen',
+  effective_max_age_band TEXT,
+  content_snapshot JSONB DEFAULT '{}'::jsonb,
+  settings JSONB DEFAULT '{}'::jsonb,
+  playback_state JSONB DEFAULT '{}'::jsonb,
+  queue JSONB DEFAULT '[]'::jsonb,
+  activity_log JSONB DEFAULT '[]'::jsonb,
   scheduled_time TIMESTAMPTZ,
   started_at TIMESTAMPTZ,
   locked_at TIMESTAMPTZ,
-  ended_at TIMESTAMPTZ,
-  selected_server TEXT DEFAULT 'vidcore',
-  meet_url TEXT,
-  content JSONB DEFAULT '{}',
-  settings JSONB DEFAULT '{}',
-  playback_state JSONB DEFAULT '{}',
-  queue JSONB DEFAULT '[]',
-  chat JSONB DEFAULT '[]',
-  activity_log JSONB DEFAULT '[]',
-  participants JSONB DEFAULT '[]',
-  version INTEGER DEFAULT 1,
+  expires_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ DEFAULT NOW(),
-  updated_at TIMESTAMPTZ DEFAULT NOW()
+  updated_at TIMESTAMPTZ DEFAULT NOW(),
+  ended_at TIMESTAMPTZ
 );
-CREATE INDEX IF NOT EXISTS idx_watch_parties_status ON public.watch_parties(status, privacy);
+CREATE INDEX IF NOT EXISTS idx_watch_parties_directory ON public.watch_parties(is_private, status, updated_at DESC);
 
 -- 12. WATCH PARTY MEMBERS TABLE
 CREATE TABLE IF NOT EXISTS public.watch_party_members (
-  id TEXT PRIMARY KEY,
-  party_id TEXT NOT NULL REFERENCES public.watch_parties(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL,
-  display_name TEXT NOT NULL,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  party_id UUID NOT NULL REFERENCES public.watch_parties(id) ON DELETE CASCADE,
+  user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  participant_id TEXT,
+  profile_id TEXT,
+  guest_name TEXT,
+  display_name TEXT,
   avatar TEXT,
+  role TEXT DEFAULT 'participant',
   is_host BOOLEAN DEFAULT FALSE,
-  is_muted BOOLEAN DEFAULT FALSE,
-  joined_at TIMESTAMPTZ DEFAULT NOW()
+  is_co_host BOOLEAN DEFAULT FALSE,
+  is_guest BOOLEAN DEFAULT FALSE,
+  status TEXT DEFAULT 'connected',
+  is_muted BOOLEAN DEFAULT TRUE,
+  is_camera_on BOOLEAN DEFAULT FALSE,
+  mic_allowed_by_host BOOLEAN DEFAULT TRUE,
+  camera_allowed_by_host BOOLEAN DEFAULT TRUE,
+  max_age_band TEXT,
+  rating_region TEXT,
+  joined_at TIMESTAMPTZ DEFAULT NOW(),
+  last_seen_at TIMESTAMPTZ DEFAULT NOW(),
+  left_at TIMESTAMPTZ,
+  updated_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_party_members ON public.watch_party_members(party_id);
+CREATE INDEX IF NOT EXISTS idx_watch_party_members_party_status ON public.watch_party_members(party_id, status);
 
 -- 13. WATCH PARTY MESSAGES TABLE
 CREATE TABLE IF NOT EXISTS public.watch_party_messages (
-  id TEXT PRIMARY KEY,
-  party_id TEXT NOT NULL REFERENCES public.watch_parties(id) ON DELETE CASCADE,
-  user_id TEXT NOT NULL,
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  party_id UUID NOT NULL REFERENCES public.watch_parties(id) ON DELETE CASCADE,
+  sender_id UUID REFERENCES auth.users(id) ON DELETE SET NULL,
+  participant_id TEXT,
+  profile_id TEXT,
   sender_name TEXT NOT NULL,
   sender_avatar TEXT,
-  message TEXT NOT NULL,
+  is_host BOOLEAN DEFAULT FALSE,
+  is_co_host BOOLEAN DEFAULT FALSE,
+  is_guest BOOLEAN DEFAULT FALSE,
+  message TEXT NOT NULL CHECK (char_length(message) <= 500),
   message_type TEXT DEFAULT 'chat',
+  is_spoiler BOOLEAN DEFAULT FALSE,
   created_at TIMESTAMPTZ DEFAULT NOW()
 );
-CREATE INDEX IF NOT EXISTS idx_party_messages ON public.watch_party_messages(party_id, created_at ASC);
+CREATE INDEX IF NOT EXISTS idx_watch_party_messages_party_created ON public.watch_party_messages(party_id, created_at ASC);
 
 -- 14. ADMIN AUDIT LOGS TABLE
 CREATE TABLE IF NOT EXISTS public.admin_audit_logs (
@@ -496,15 +512,9 @@ CREATE POLICY "Users manage their own fero_messages" ON public.fero_messages
   FOR ALL USING (auth.uid() = user_id OR (auth.jwt()->>'email' = 'victoradesina418@gmail.com'))
   WITH CHECK (auth.uid() = user_id OR (auth.jwt()->>'email' = 'victoradesina418@gmail.com'));
 
--- Watch Party: Open for all viewers to read and create
-CREATE POLICY "Public can view and join watch parties" ON public.watch_parties
-  FOR ALL USING (true);
-
-CREATE POLICY "Public can view and send watch party members" ON public.watch_party_members
-  FOR ALL USING (true);
-
-CREATE POLICY "Public can view and send watch party messages" ON public.watch_party_messages
-  FOR ALL USING (true);
+-- Watch Party: Scoped via non-recursive SECURITY DEFINER helpers in
+-- supabase/migrations/2026_watch_party_supabase_integration.sql (covers all 7 Watch Party tables).
+-- Never use open USING (true) write/private-read policies on Watch Party tables.
 
 -- ============================================================
 -- PROFILE AVATAR STORAGE BUCKET & OWNER-SCOPED RLS POLICIES

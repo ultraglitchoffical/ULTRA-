@@ -560,14 +560,33 @@ export function canProfileAccessContent(
  * with a Kids / Teen member cannot expose content above that member's ceiling.
  */
 export function getStrictestWatchPartyPolicy(policies: ProfileAgePolicy[]): ProfileAgePolicy {
-  if (!policies || policies.length === 0) {
+  const validPolicies = (Array.isArray(policies) ? policies : []).filter(
+    (p): p is ProfileAgePolicy => Boolean(p && typeof p === 'object')
+  );
+  if (validPolicies.length === 0) {
     return DEFAULT_ADULT_POLICY;
   }
 
-  return policies.reduce<ProfileAgePolicy>((strictest, candidate) => {
+  const normalizeCandidate = (p: ProfileAgePolicy): ProfileAgePolicy => ({
+    ...DEFAULT_ADULT_POLICY,
+    ...p,
+    maxAgeBand: p.maxAgeBand && p.maxAgeBand in ULTRA_BAND_ORDER ? p.maxAgeBand : DEFAULT_ADULT_POLICY.maxAgeBand,
+    ratingRegion: p.ratingRegion || DEFAULT_ADULT_POLICY.ratingRegion,
+    profileType: p.profileType || (p.isKids ? 'child' : DEFAULT_ADULT_POLICY.profileType),
+    unknownRatingPolicy:
+      p.unknownRatingPolicy && p.unknownRatingPolicy in UNKNOWN_RATING_ORDER
+        ? p.unknownRatingPolicy
+        : DEFAULT_ADULT_POLICY.unknownRatingPolicy,
+    blockedTmdbIds: Array.isArray(p.blockedTmdbIds) ? p.blockedTmdbIds : []
+  });
+
+  const first = normalizeCandidate(validPolicies[0]);
+
+  return validPolicies.slice(1).reduce<ProfileAgePolicy>((strictest, rawCandidate) => {
+    const candidate = normalizeCandidate(rawCandidate);
     const maxAgeBand = stricterUltraBand(strictest.maxAgeBand, candidate.maxAgeBand);
-    const isKids = strictest.isKids || candidate.isKids;
-    const kidsModeLocked = strictest.kidsModeLocked || candidate.kidsModeLocked;
+    const isKids = Boolean(strictest.isKids || candidate.isKids);
+    const kidsModeLocked = Boolean(strictest.kidsModeLocked || candidate.kidsModeLocked);
     const profileType: ProfileAgeType =
       strictest.profileType === 'child' || candidate.profileType === 'child' || isKids
         ? 'child'
@@ -582,7 +601,12 @@ export function getStrictestWatchPartyPolicy(policies: ProfileAgePolicy[]): Prof
         ? strictest.unknownRatingPolicy
         : candidate.unknownRatingPolicy;
 
-    const blockedTmdbIds = Array.from(new Set([...strictest.blockedTmdbIds, ...candidate.blockedTmdbIds]));
+    const blockedTmdbIds = Array.from(
+      new Set([
+        ...(Array.isArray(strictest.blockedTmdbIds) ? strictest.blockedTmdbIds : []),
+        ...(Array.isArray(candidate.blockedTmdbIds) ? candidate.blockedTmdbIds : [])
+      ])
+    );
 
     return {
       ...strictest,
@@ -593,5 +617,5 @@ export function getStrictestWatchPartyPolicy(policies: ProfileAgePolicy[]): Prof
       unknownRatingPolicy,
       blockedTmdbIds
     };
-  }, policies[0]);
+  }, first);
 }

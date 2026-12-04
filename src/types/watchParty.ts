@@ -13,6 +13,9 @@ export type WatchPartyConnectionState =
   | 'connected'
   | 'reconnecting'
   | 'disconnected'
+  | 'connection_failed'
+  | 'auth_rejected'
+  | 'room_unavailable'
   | 'unconfigured'
   | 'unavailable';
 
@@ -220,3 +223,32 @@ export interface WatchPartyPlaybackSyncEvent {
   serverReceiptTime?: number;
   playbackState?: WatchPartyPlaybackState;
 }
+
+export interface WatchPartyInvitationSummary {
+  id: string;
+  partyId: string;
+  invitedEmail?: string | null;
+  invitedProfileId?: string | null;
+  tokenPrefix: string;
+  status: 'active' | 'accepted' | 'revoked' | 'expired';
+  role: 'participant' | 'cohost';
+  maxUses: number;
+  usesCount: number;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface WatchPartyReportSummary {
+  id: string;
+  partyId: string;
+  reportedParticipantId?: string | null;
+  reportedName?: string | null;
+  reporterParticipantId?: string | null;
+  reporterName?: string | null;
+  reason: string;
+  category: string;
+  details?: string | null;
+  status: string;
+  createdAt: string;
+}
+

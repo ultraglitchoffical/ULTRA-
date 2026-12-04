@@ -107,6 +107,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     reachable: boolean;
     url: string | null;
     storageMode?: string;
+    supabasePersistence?: { enabled: boolean; mode: string; jwksConfigured?: boolean };
     error?: string;
   }>({ checked: false, reachable: false, url: resolveWatchPartyServerUrl().url });
   const [showServerConfig, setShowServerConfig] = useState(false);
@@ -148,6 +149,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       reachable: res.reachable,
       url: res.url,
       storageMode: res.storageMode,
+      supabasePersistence: res.supabasePersistence,
       error: res.error
     });
   };
@@ -257,13 +259,19 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     showToast('Watch Party server endpoint updated.', 'success');
   };
 
-  // Handle Quick Join by Code or URL
+  // Handle Quick Join by Code or URL (preserves ?invite= token if present)
   const handleJoinByCode = (e: React.FormEvent) => {
     e.preventDefault();
     const raw = joinCodeInput.trim();
     if (!raw) return;
 
     let code = raw;
+    let inviteParam = '';
+    if (raw.includes('invite=')) {
+      const m = raw.match(/[?&]invite=([a-zA-Z0-9_-]+)/);
+      if (m?.[1]) inviteParam = m[1];
+    }
+
     if (code.includes('code=')) {
       code = code.split('code=')[1].split('&')[0];
     } else if (code.includes('/watch-party/')) {
@@ -274,7 +282,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
 
     code = code.replace(/[^a-zA-Z0-9_-]/g, '');
     if (code) {
-      onNavigate(`/watch-party/${code}`);
+      onNavigate(inviteParam ? `/watch-party/${code}?invite=${encodeURIComponent(inviteParam)}` : `/watch-party/${code}`);
     }
   };
 
@@ -317,26 +325,20 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       return;
     }
 
-    const isGuest = !user;
-    let hostId: string;
-    let hostProfileId: string;
-    let hostName: string;
-    let hostAvatar: string | undefined;
-
-    if (user) {
-      hostId = user.id;
-      hostProfileId = activeProfile?.id || (user as any).activeProfileId || user.id;
-      hostName = activeProfile?.displayName || activeProfile?.name || user.name || 'ULTRA+ Host';
-      hostAvatar = activeProfile?.avatar || (user as any)?.avatar;
-    } else {
-      const guest = watchPartyService.getOrCreateGuestIdentity(guestDisplayName, activeAgePolicy);
-      if (guestDisplayName.trim()) {
-        watchPartyService.saveGuestDisplayName(guestDisplayName.trim());
-      }
-      hostId = guest.id;
-      hostProfileId = guest.profileId;
-      hostName = guest.name;
+    const identity = watchPartyService.resolveMemberIdentity(
+      user,
+      activeProfile,
+      activeAgePolicy,
+      guestDisplayName
+    );
+    const isGuest = identity.isGuest;
+    if (isGuest && guestDisplayName.trim()) {
+      watchPartyService.saveGuestDisplayName(guestDisplayName.trim());
     }
+    const hostId = identity.id;
+    const hostProfileId = identity.profileId;
+    const hostName = identity.name;
+    const hostAvatar = identity.avatar;
 
     setIsCreating(true);
     try {
@@ -380,7 +382,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     : 'Guest access enabled — no sign-in required';
 
   return (
-    <div className="min-h-screen bg-[#06070A] text-slate-100 px-4 sm:px-6 lg:px-8 py-6 sm:py-10 max-w-7xl mx-auto space-y-6">
+    <div className="wp-full-min-h bg-[#06070A] text-slate-100 px-4 sm:px-6 lg:px-10 py-6 sm:py-10 max-w-[1600px] 2xl:max-w-[1800px] mx-auto space-y-6">
       {/* Backend Infrastructure Status Strip */}
       <div
         className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
@@ -400,15 +402,18 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
           <div className="min-w-0">
             <p className="text-xs font-semibold text-white flex items-center gap-2 flex-wrap">
               <span>
-                {serverHealth.reachable
-                  ? 'Watch Party Realtime Server Connected'
-                  : !serverHealth.url
+                {!serverHealth.url
                   ? 'Watch Party Server Not Configured'
+                  : connectionState === 'connection_failed'
+                  ? 'Watch Party Socket Connection Failed'
+                  : serverHealth.reachable
+                  ? 'Watch Party Realtime Server Connected'
                   : 'Watch Party Server Unreachable'}
               </span>
               {serverHealth.storageMode && (
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/10 text-slate-200 uppercase">
-                  {serverHealth.storageMode} store • {connectionState}
+                  {serverHealth.supabasePersistence?.enabled ? 'supabase db' : `${serverHealth.storageMode} store`} •{' '}
+                  {connectionState.replace(/_/g, ' ')}
                 </span>
               )}
             </p>
@@ -416,7 +421,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
               {serverHealth.reachable
                 ? `Socket.IO active at ${serverHealth.url} • ${identityLabel}`
                 : serverHealth.url
-                ? `Cannot reach ${serverHealth.url}. Deploy ultra-watch-party-server or verify CORS/URL.`
+                ? `Cannot reach ${serverHealth.url}. Verify the Railway Watch Party backend or endpoint settings.`
                 : 'Set VITE_WATCH_PARTY_SERVER_URL to your deployed Railway Watch Party backend URL to host or join live rooms.'}
             </p>
           </div>

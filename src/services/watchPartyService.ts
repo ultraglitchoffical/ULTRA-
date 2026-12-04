@@ -12,7 +12,9 @@ import {
   QuickReactionEvent,
   WatchPartyConnectionState,
   WatchPartyParticipant,
-  WatchPartyServerId
+  WatchPartyServerId,
+  WatchPartyInvitationSummary,
+  WatchPartyReportSummary
 } from '../types/watchParty';
 import { ContentItem } from '../types';
 import { ProfileAgePolicy } from '../types/classification';
@@ -98,6 +100,71 @@ export class WatchPartyService {
     } catch {}
   }
 
+  resolveMemberIdentity(
+    user: { id: string; name?: string; email?: string; avatar?: string } | null | undefined,
+    activeProfile: {
+      id: string;
+      name?: string;
+      displayName?: string;
+      username?: string;
+      avatar?: string;
+      customAvatarUrl?: string;
+      privacySettings?: {
+        showWatchPartyIdentity?: boolean;
+      };
+      watchPartyIdentity?: {
+        displayNameType?: 'profile_name' | 'username' | 'custom';
+        customPartyName?: string;
+        avatarType?: 'profile' | 'temporary';
+        temporaryAvatarUrl?: string;
+      };
+    } | null | undefined,
+    agePolicy?: ProfileAgePolicy,
+    guestPreferredName?: string
+  ): WatchPartyIdentity {
+    const safeUrl = (candidate?: string | null): string | undefined => {
+      if (!candidate || typeof candidate !== 'string') return undefined;
+      const trimmed = candidate.trim();
+      return trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:image/')
+        ? trimmed
+        : undefined;
+    };
+
+    if (user?.id) {
+      const showWpIdentity = activeProfile?.privacySettings?.showWatchPartyIdentity !== false;
+      const wpId = showWpIdentity ? activeProfile?.watchPartyIdentity : undefined;
+      let resolvedName =
+        activeProfile?.displayName ||
+        activeProfile?.name ||
+        user.name ||
+        'ULTRA+ Member';
+
+      if (wpId?.displayNameType === 'custom' && wpId.customPartyName?.trim()) {
+        resolvedName = wpId.customPartyName.trim();
+      } else if (wpId?.displayNameType === 'username' && activeProfile?.username?.trim()) {
+        resolvedName = activeProfile.username.trim();
+      }
+
+      const resolvedAvatar =
+        wpId?.avatarType === 'temporary' && safeUrl(wpId.temporaryAvatarUrl)
+          ? safeUrl(wpId.temporaryAvatarUrl)
+          : safeUrl(activeProfile?.customAvatarUrl) ||
+            safeUrl(activeProfile?.avatar) ||
+            safeUrl(user.avatar);
+
+      return {
+        id: user.id,
+        profileId: activeProfile?.id || user.id,
+        name: resolvedName,
+        avatar: resolvedAvatar,
+        isGuest: false,
+        agePolicy
+      };
+    }
+
+    return this.getOrCreateGuestIdentity(guestPreferredName, agePolicy);
+  }
+
   getStoredGuestName(): string {
     if (typeof window === 'undefined') return '';
     try {
@@ -162,42 +229,80 @@ export class WatchPartyService {
     }
   }
 
-  private async getOptionalSupabaseAccessToken(): Promise<string | null> {
+  private async getOptionalSupabaseAccessToken(forceRefresh = false): Promise<string | null> {
     if (!isSupabaseConfigured) return null;
     try {
+      if (forceRefresh) {
+        const refreshed = await supabase.auth.refreshSession();
+        return refreshed.data?.session?.access_token || null;
+      }
       const { data } = await supabase.auth.getSession();
-      return data?.session?.access_token || null;
+      const session = data?.session;
+      if (!session) return null;
+
+      // Proactively refresh if token is within 30s of expiry
+      if (session.expires_at && session.expires_at * 1000 - Date.now() < 30_000) {
+        const refreshed = await supabase.auth.refreshSession();
+        return refreshed.data?.session?.access_token || session.access_token || null;
+      }
+      return session.access_token || null;
     } catch {
       return null;
     }
   }
 
-  private async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  private async request<T>(
+    path: string,
+    init: RequestInit = {},
+    options?: { roomSessionRoomId?: string; retryOnAuthExpired?: boolean }
+  ): Promise<T> {
     const { url } = resolveWatchPartyServerUrl();
     if (!url) {
       throw new Error('Watch Party backend server URL is not configured (VITE_WATCH_PARTY_SERVER_URL).');
     }
 
-    const token = await this.getOptionalSupabaseAccessToken();
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...((init.headers as Record<string, string>) || {})
+    const executeFetch = async (forceRefreshToken: boolean): Promise<{ response: Response; data: any }> => {
+      const token = await this.getOptionalSupabaseAccessToken(forceRefreshToken);
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...((init.headers as Record<string, string>) || {})
+      };
+      if (token) {
+        headers['Authorization'] = `Bearer ${token}`;
+      }
+      if (options?.roomSessionRoomId) {
+        const roomSession = this.getStoredRoomSession(options.roomSessionRoomId);
+        if (roomSession?.sessionToken) {
+          headers['X-Watch-Party-Session'] = roomSession.sessionToken;
+        }
+      }
+
+      let response: Response;
+      try {
+        response = await fetch(`${url}${path}`, {
+          ...init,
+          headers
+        });
+      } catch {
+        throw new Error(`Unable to reach Watch Party server at ${url}. Ensure the backend is running.`);
+      }
+
+      const data = await response.json().catch(() => ({}));
+      return { response, data };
     };
-    if (token) {
-      headers['Authorization'] = `Bearer ${token}`;
+
+    let { response, data } = await executeFetch(false);
+
+    // Retry once automatically if Supabase JWT expired in flight
+    if (
+      response.status === 401 &&
+      data?.code === 'AUTH_EXPIRED' &&
+      options?.retryOnAuthExpired !== false &&
+      isSupabaseConfigured
+    ) {
+      ({ response, data } = await executeFetch(true));
     }
 
-    let response: Response;
-    try {
-      response = await fetch(`${url}${path}`, {
-        ...init,
-        headers
-      });
-    } catch {
-      throw new Error(`Unable to reach Watch Party server at ${url}. Ensure the backend is running.`);
-    }
-
-    const data = await response.json().catch(() => ({}));
     if (!response.ok || data?.ok === false) {
       const err: any = new Error(data?.error || `Watch Party request failed (${response.status})`);
       err.status = response.status;
@@ -211,6 +316,7 @@ export class WatchPartyService {
     reachable: boolean;
     url: string | null;
     storageMode?: string;
+    supabasePersistence?: { enabled: boolean; mode: string; jwksConfigured?: boolean };
     publicRoomCount?: number;
     error?: string;
   }> {
@@ -228,6 +334,7 @@ export class WatchPartyService {
         reachable: data?.status === 'ok',
         url,
         storageMode: data?.storageMode,
+        supabasePersistence: data?.supabasePersistence,
         publicRoomCount: data?.publicRoomCount
       };
     } catch (err: any) {
@@ -362,10 +469,23 @@ export class WatchPartyService {
       avatar?: string;
       isGuest?: boolean;
       password?: string;
+      inviteToken?: string;
       agePolicy?: ProfileAgePolicy;
     }
   ): Promise<{
-    status: 'joined' | 'waiting_approval' | 'locked' | 'ended' | 'full' | 'password_required' | 'invalid_password' | 'banned' | 'error';
+    status:
+      | 'joined'
+      | 'waiting_approval'
+      | 'locked'
+      | 'ended'
+      | 'full'
+      | 'password_required'
+      | 'invalid_password'
+      | 'invalid_invite'
+      | 'banned'
+      | 'unauthorized'
+      | 'forbidden_profile'
+      | 'error';
     party?: WatchPartyData;
     participant?: WatchPartyParticipant;
     message?: string;
@@ -386,6 +506,7 @@ export class WatchPartyService {
           avatar: participant.avatar,
           isGuest: participant.isGuest !== false,
           password: participant.password,
+          inviteToken: participant.inviteToken,
           maxAgeBand: participant.agePolicy?.maxAgeBand,
           ratingRegion: participant.agePolicy?.ratingRegion
         })
@@ -409,10 +530,13 @@ export class WatchPartyService {
       if (
         code === 'password_required' ||
         code === 'invalid_password' ||
+        code === 'invalid_invite' ||
         code === 'locked' ||
         code === 'ended' ||
         code === 'full' ||
-        code === 'banned'
+        code === 'banned' ||
+        code === 'unauthorized' ||
+        code === 'forbidden_profile'
       ) {
         return {
           status: code as any,
@@ -493,6 +617,8 @@ export class WatchPartyService {
       onRejected?: (reason: string) => void;
       onKicked?: (reason: string) => void;
       onRoomEnded?: (reason: string) => void;
+      onAuthRejected?: (reason: string) => void;
+      onRoomUnavailable?: (reason: string) => void;
       onError?: (err: Error) => void;
     }
   ): () => void {
@@ -502,11 +628,27 @@ export class WatchPartyService {
       return () => {};
     }
 
+    let disposed = false;
+
     const subscribeRoom = () => {
+      if (disposed) return;
       socket.emit('room:subscribe', { roomId, sessionToken }, (ack: any) => {
+        if (disposed) return;
         if (!ack?.ok) {
-          callbacks.onError?.(new Error(ack?.error || 'Failed to subscribe to Watch Party room.'));
+          const code = String(ack?.code || '').toUpperCase();
+          const message = ack?.error || 'Failed to subscribe to Watch Party room.';
+          if (code === 'UNAUTHORIZED' || code === 'FORBIDDEN') {
+            watchPartySocketClient.setConnectionStatus('auth_rejected', message);
+            callbacks.onAuthRejected?.(message);
+          } else if (code === 'NOT_FOUND') {
+            watchPartySocketClient.setConnectionStatus('room_unavailable', message);
+            callbacks.onRoomUnavailable?.(message);
+          } else {
+            watchPartySocketClient.setConnectionStatus('connection_failed', message);
+          }
+          callbacks.onError?.(new Error(message));
         } else if (ack.data) {
+          watchPartySocketClient.setConnectionStatus('connected', null);
           callbacks.onSnapshot(this.normalizeRoomData(ack.data));
         }
       });
@@ -538,13 +680,25 @@ export class WatchPartyService {
       }
     };
     const onRejected = (payload: any) => {
-      if (payload?.roomId === roomId) callbacks.onRejected?.(payload.reason || 'Request rejected.');
+      if (payload?.roomId === roomId) {
+        const reason = payload.reason || 'Request rejected.';
+        watchPartySocketClient.setConnectionStatus('auth_rejected', reason);
+        callbacks.onRejected?.(reason);
+      }
     };
     const onKicked = (payload: any) => {
-      if (payload?.roomId === roomId) callbacks.onKicked?.(payload.reason || 'Removed by host.');
+      if (payload?.roomId === roomId) {
+        const reason = payload.reason || 'Removed by host.';
+        watchPartySocketClient.setConnectionStatus('auth_rejected', reason);
+        callbacks.onKicked?.(reason);
+      }
     };
     const onEnded = (payload: any) => {
-      if (payload?.roomId === roomId) callbacks.onRoomEnded?.(payload.reason || 'Watch Party ended.');
+      if (payload?.roomId === roomId) {
+        const reason = payload.reason || 'Watch Party ended.';
+        watchPartySocketClient.setConnectionStatus('room_unavailable', reason);
+        callbacks.onRoomEnded?.(reason);
+      }
     };
 
     socket.on('room:snapshot', onSnapshot);
@@ -564,6 +718,7 @@ export class WatchPartyService {
     }
 
     return () => {
+      disposed = true;
       socket.off('room:snapshot', onSnapshot);
       socket.off('room:playback_sync', onPlayback);
       socket.off('room:chat_message', onChat);
@@ -725,6 +880,77 @@ export class WatchPartyService {
     return res.ok;
   }
 
+  async fetchPersistedMessages(roomId: string): Promise<WatchPartyChatMessage[]> {
+    const res = await this.request<{ messages: WatchPartyChatMessage[] }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/messages`,
+      { method: 'GET' },
+      { roomSessionRoomId: roomId }
+    );
+    return res.messages || [];
+  }
+
+  async listInvitations(roomId: string): Promise<WatchPartyInvitationSummary[]> {
+    const res = await this.request<{ invitations: WatchPartyInvitationSummary[] }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/invitations`,
+      { method: 'GET' },
+      { roomSessionRoomId: roomId }
+    );
+    return res.invitations || [];
+  }
+
+  async createInvitation(
+    roomId: string,
+    options?: {
+      invitedEmail?: string;
+      invitedProfileId?: string;
+      role?: 'participant' | 'cohost';
+      maxUses?: number;
+      expiresInHours?: number;
+    }
+  ): Promise<{ invitation: WatchPartyInvitationSummary; inviteToken: string }> {
+    const res = await this.request<{ invitation: WatchPartyInvitationSummary; inviteToken: string }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/invitations`,
+      {
+        method: 'POST',
+        body: JSON.stringify(options || {})
+      },
+      { roomSessionRoomId: roomId }
+    );
+    return {
+      invitation: res.invitation,
+      inviteToken: res.inviteToken
+    };
+  }
+
+  async revokeInvitation(roomId: string, invitationId: string): Promise<void> {
+    await this.request(
+      `/api/rooms/${encodeURIComponent(roomId)}/invitations/${encodeURIComponent(invitationId)}/revoke`,
+      { method: 'POST', body: '{}' },
+      { roomSessionRoomId: roomId }
+    );
+  }
+
+  async submitReport(
+    roomId: string,
+    payload: {
+      reportedParticipantId?: string;
+      reportedMessageId?: string;
+      reason: string;
+      category?: string;
+      details?: string;
+    }
+  ): Promise<WatchPartyReportSummary> {
+    const res = await this.request<{ report: WatchPartyReportSummary }>(
+      `/api/rooms/${encodeURIComponent(roomId)}/reports`,
+      {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      },
+      { roomSessionRoomId: roomId }
+    );
+    return res.report;
+  }
+
   async askFeroQueueSuggestion(roomId: string, currentTitle: string): Promise<boolean> {
     try {
       const trending = await api.getTrending('all', 'day');
@@ -741,29 +967,122 @@ export class WatchPartyService {
   }
 
   private normalizeRoomData(raw: any): WatchPartyData {
-    const roomCode = raw.roomCode || raw.customCode || raw.id;
+    const roomCode = raw?.roomCode || raw?.customCode || raw?.id || '';
+    const rawSettings = raw?.settings && typeof raw.settings === 'object' ? raw.settings : {};
+    const rawPermissions =
+      rawSettings.permissions && typeof rawSettings.permissions === 'object' ? rawSettings.permissions : {};
+    const rawPlayback = raw?.playbackState && typeof raw.playbackState === 'object' ? raw.playbackState : {};
+    const rawContent = raw?.content && typeof raw.content === 'object' ? raw.content : {};
+    const selectedServer: WatchPartyServerId = isWatchPartySupportedProvider(raw?.selectedServer)
+      ? raw.selectedServer
+      : 'vidzen';
+
     return {
       ...raw,
       roomCode,
       customCode: roomCode,
-      customLink: raw.customLink || `/watch-party/${roomCode}`,
-      selectedServer: isWatchPartySupportedProvider(raw.selectedServer) ? raw.selectedServer : 'vidzen',
-      participants: Array.isArray(raw.participants)
-        ? raw.participants.map((p: any) => ({
-            ...p,
-            agePolicy:
-              p.agePolicy ||
-              (p.maxAgeBand
-                ? {
-                    maxAgeBand: p.maxAgeBand,
-                    ratingRegion: p.ratingRegion || 'US'
-                  }
-                : undefined)
-          }))
+      customLink: raw?.customLink || `/watch-party/${roomCode}`,
+      selectedServer,
+      content: {
+        id: Number(rawContent.id) || Number(rawContent.tmdbId) || 0,
+        tmdbId: Number(rawContent.tmdbId) || Number(rawContent.id) || 0,
+        type: rawContent.type === 'tv' ? 'tv' : 'movie',
+        title: String(rawContent.title || raw?.partyName || 'Watch Party'),
+        posterPath: rawContent.posterPath ?? null,
+        backdropPath: rawContent.backdropPath ?? null,
+        overview: rawContent.overview || '',
+        releaseDate: rawContent.releaseDate || '',
+        year: rawContent.year,
+        rating: rawContent.rating,
+        certification: rawContent.certification || rawContent.contentRating
+      },
+      settings: {
+        allowLateJoin: rawSettings.allowLateJoin !== false,
+        lockWhenStarted: Boolean(rawSettings.lockWhenStarted),
+        voiceAvailable: rawSettings.voiceAvailable !== false,
+        videoAvailable: rawSettings.videoAvailable !== false,
+        chatAvailable: rawSettings.chatAvailable !== false,
+        publicDiscovery: Boolean(rawSettings.publicDiscovery),
+        customCode: rawSettings.customCode || roomCode,
+        customLink: rawSettings.customLink || `/watch-party/${roomCode}`,
+        defaultServer: isWatchPartySupportedProvider(rawSettings.defaultServer)
+          ? rawSettings.defaultServer
+          : selectedServer,
+        permissions: {
+          globalMicAllowed: rawPermissions.globalMicAllowed !== false,
+          globalCameraAllowed: rawPermissions.globalCameraAllowed !== false,
+          hostApprovalRequired: Boolean(rawPermissions.hostApprovalRequired),
+          followersCanControlPlayback: Boolean(rawPermissions.followersCanControlPlayback)
+        },
+        maxParticipants: Number(rawSettings.maxParticipants || 12),
+        hasPassword: Boolean(rawSettings.hasPassword),
+        effectiveMaxAgeBand: rawSettings.effectiveMaxAgeBand,
+        queue: Array.isArray(rawSettings.queue) ? rawSettings.queue : []
+      },
+      playbackState: {
+        playing: Boolean(rawPlayback.playing),
+        currentTime: Number(rawPlayback.currentTime || 0),
+        duration: Number(rawPlayback.duration || 0),
+        playbackRate: Number(rawPlayback.playbackRate || 1),
+        seasonNumber: rawPlayback.seasonNumber,
+        episodeNumber: rawPlayback.episodeNumber,
+        updatedAt: Number(rawPlayback.updatedAt || Date.now()),
+        serverUpdatedAt: Number(rawPlayback.serverUpdatedAt || Date.now()),
+        updatedBy: String(rawPlayback.updatedBy || raw?.hostName || 'Host'),
+        updatedById: String(rawPlayback.updatedById || raw?.hostId || ''),
+        revision: Number(rawPlayback.revision || 1),
+        commandId: rawPlayback.commandId,
+        providerId: isWatchPartySupportedProvider(rawPlayback.providerId) ? rawPlayback.providerId : selectedServer,
+        selectedServer: isWatchPartySupportedProvider(rawPlayback.selectedServer)
+          ? rawPlayback.selectedServer
+          : selectedServer
+      },
+      participants: Array.isArray(raw?.participants)
+        ? raw.participants.map((p: any) => {
+            const band = p?.maxAgeBand;
+            const isKidsBand = band === 'All' || band === '7+';
+            const completeAgePolicy: ProfileAgePolicy | undefined = p?.agePolicy
+              ? {
+                  profileId: String(p.agePolicy.profileId || p.profileId || p.id || 'participant'),
+                  isGuest: Boolean(p.agePolicy.isGuest ?? p.isGuest),
+                  profileType: p.agePolicy.profileType || (isKidsBand ? 'child' : band === '13+' || band === '16+' ? 'teen' : 'adult'),
+                  isKids: Boolean(p.agePolicy.isKids ?? isKidsBand),
+                  kidsModeLocked: Boolean(p.agePolicy.kidsModeLocked),
+                  age: p.agePolicy.age ?? null,
+                  birthYear: p.agePolicy.birthYear ?? null,
+                  maxAgeBand: p.agePolicy.maxAgeBand || band || '18+',
+                  ratingRegion: p.agePolicy.ratingRegion || p.ratingRegion || 'US',
+                  unknownRatingPolicy: p.agePolicy.unknownRatingPolicy || (isKidsBand ? 'block' : 'conservative_13_plus'),
+                  blockedTmdbIds: Array.isArray(p.agePolicy.blockedTmdbIds) ? p.agePolicy.blockedTmdbIds : [],
+                  hasPin: Boolean(p.agePolicy.hasPin)
+                }
+              : band
+              ? {
+                  profileId: String(p.profileId || p.id || 'participant'),
+                  isGuest: Boolean(p.isGuest),
+                  profileType: isKidsBand ? 'child' : band === '13+' || band === '16+' ? 'teen' : 'adult',
+                  isKids: isKidsBand,
+                  kidsModeLocked: false,
+                  age: null,
+                  birthYear: null,
+                  maxAgeBand: band,
+                  ratingRegion: p.ratingRegion || 'US',
+                  unknownRatingPolicy: isKidsBand ? 'block' : 'conservative_13_plus',
+                  blockedTmdbIds: [],
+                  hasPin: false
+                }
+              : undefined;
+
+            return {
+              ...p,
+              name: String(p?.name || 'ULTRA+ Viewer'),
+              agePolicy: completeAgePolicy
+            };
+          })
         : [],
-      waitingRoom: Array.isArray(raw.waitingRoom) ? raw.waitingRoom : [],
-      chat: Array.isArray(raw.chat) ? raw.chat : [],
-      activityLog: Array.isArray(raw.activityLog) ? raw.activityLog : []
+      waitingRoom: Array.isArray(raw?.waitingRoom) ? raw.waitingRoom : [],
+      chat: Array.isArray(raw?.chat) ? raw.chat : [],
+      activityLog: Array.isArray(raw?.activityLog) ? raw.activityLog : []
     };
   }
 }

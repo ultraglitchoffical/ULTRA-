@@ -1,8 +1,27 @@
-// ULTRA+ Watch Party Room Settings & Host Control Modal
+// ULTRA+ Watch Party Room Settings, Host Controls, Durable Invitations & Room Reporting Modal
 
-import React, { useState, useEffect } from 'react';
-import { X, Settings, Shield, Lock, Unlock, Mic, Video, Check, Copy, Power } from 'lucide-react';
-import { WatchPartyData, WatchPartyPrivacy, WatchPartyServerId } from '../../types/watchParty';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  X,
+  Settings,
+  Shield,
+  Lock,
+  Unlock,
+  Mic,
+  Video,
+  Check,
+  Copy,
+  Power,
+  Link2,
+  Trash2,
+  Flag
+} from 'lucide-react';
+import {
+  WatchPartyData,
+  WatchPartyInvitationSummary,
+  WatchPartyPrivacy,
+  WatchPartyServerId
+} from '../../types/watchParty';
 import { watchPartyService } from '../../services/watchPartyService';
 import { WATCH_PARTY_SUPPORTED_PROVIDERS } from '../../services/playback/watchPartyAdapterFactory';
 import { useToast } from '../../context/ToastContext';
@@ -35,6 +54,27 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
   const [isSaving, setIsSaving] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  // Personal Invitations Management (Host)
+  const [invitations, setInvitations] = useState<WatchPartyInvitationSummary[]>([]);
+  const [isCreatingInvite, setIsCreatingInvite] = useState(false);
+  const [latestInviteLink, setLatestInviteLink] = useState<string | null>(null);
+
+  // Room Reporting (Participants)
+  const [showReportForm, setShowReportForm] = useState(false);
+  const [reportReason, setReportReason] = useState('Inappropriate content or spam');
+  const [reportDetails, setReportDetails] = useState('');
+  const [isSubmittingReport, setIsSubmittingReport] = useState(false);
+
+  const loadInvitations = useCallback(async () => {
+    if (!isHost) return;
+    try {
+      const list = await watchPartyService.listInvitations(party.id);
+      setInvitations(list);
+    } catch {
+      // Ignore quietly if invitations unavailable
+    }
+  }, [isHost, party.id]);
+
   useEffect(() => {
     if (isOpen) {
       setPartyName(party.partyName);
@@ -46,8 +86,11 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
       setFollowersCanControlPlayback(Boolean(party.settings.permissions.followersCanControlPlayback));
       setChatAvailable(party.settings.chatAvailable !== false);
       setIsLocked(party.status === 'LOCKED');
+      setLatestInviteLink(null);
+      setShowReportForm(false);
+      loadInvitations();
     }
-  }, [isOpen, party]);
+  }, [isOpen, party, loadInvitations]);
 
   const roomCode = party.roomCode || party.customCode || party.id;
   const inviteUrl = `${window.location.origin}/#/watch-party/${roomCode}`;
@@ -56,6 +99,58 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
     navigator.clipboard.writeText(inviteUrl).catch(() => {});
     setCopiedCode(true);
     setTimeout(() => setCopiedCode(false), 2500);
+  };
+
+  const handleGeneratePersonalInvite = async (maxUses = 1) => {
+    if (!isHost) return;
+    setIsCreatingInvite(true);
+    try {
+      const { inviteToken } = await watchPartyService.createInvitation(party.id, {
+        maxUses,
+        expiresInHours: 24,
+        role: 'participant'
+      });
+      const fullLink = `${window.location.origin}/#/watch-party/${roomCode}?invite=${encodeURIComponent(inviteToken)}`;
+      setLatestInviteLink(fullLink);
+      navigator.clipboard.writeText(fullLink).catch(() => {});
+      showToast('Personal invite link created & copied.', 'success');
+      await loadInvitations();
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to generate invitation link.', 'error');
+    } finally {
+      setIsCreatingInvite(false);
+    }
+  };
+
+  const handleRevokeInvite = async (invitationId: string) => {
+    if (!isHost) return;
+    try {
+      await watchPartyService.revokeInvitation(party.id, invitationId);
+      showToast('Invitation revoked.', 'info');
+      await loadInvitations();
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to revoke invitation.', 'error');
+    }
+  };
+
+  const handleSubmitRoomReport = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reportReason.trim()) return;
+    setIsSubmittingReport(true);
+    try {
+      await watchPartyService.submitReport(party.id, {
+        reason: reportReason.trim(),
+        category: 'room',
+        details: reportDetails.trim() || undefined
+      });
+      showToast('Watch Party report submitted for moderation review.', 'success');
+      setShowReportForm(false);
+      setReportDetails('');
+    } catch (err: any) {
+      showToast(err?.message || 'Unable to submit report.', 'error');
+    } finally {
+      setIsSubmittingReport(false);
+    }
   };
 
   if (!isOpen) return null;
@@ -113,7 +208,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
             </div>
             <div>
               <h3 className="text-base font-bold text-white">Room Settings</h3>
-              <p className="text-xs text-slate-400">Host controls and privacy configuration</p>
+              <p className="text-xs text-slate-400">Host controls, invitations, and privacy</p>
             </div>
           </div>
           <button
@@ -125,7 +220,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
           </button>
         </div>
 
-        <div className="p-4 rounded-xl bg-black/50 border border-white/10 space-y-2.5">
+        <div className="p-4 rounded-xl bg-black/50 border border-white/10 space-y-3">
           <span className="text-[11px] font-mono uppercase tracking-wider text-slate-400">Room Invite Code</span>
           <div className="flex items-center justify-between gap-3">
             <span className="text-xl font-bold font-mono tracking-widest text-white select-all">
@@ -140,6 +235,63 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
               <span>{copiedCode ? 'Copied Link' : 'Copy Invite'}</span>
             </button>
           </div>
+
+          {isHost && (
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-400">Single-use / trackable invitation pass (24h)</span>
+                <button
+                  type="button"
+                  disabled={isCreatingInvite}
+                  onClick={() => handleGeneratePersonalInvite(1)}
+                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.15] text-white text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  <Link2 className="w-3 h-3" />
+                  <span>{isCreatingInvite ? 'Generating...' : 'New Invite Pass'}</span>
+                </button>
+              </div>
+
+              {latestInviteLink && (
+                <p className="text-[10px] font-mono text-emerald-300 break-all bg-emerald-500/10 border border-emerald-500/20 p-2 rounded-lg">
+                  {latestInviteLink}
+                </p>
+              )}
+
+              {invitations.length > 0 && (
+                <div className="space-y-1.5 max-h-28 overflow-y-auto pt-1">
+                  {invitations.slice(0, 5).map((inv) => (
+                    <div
+                      key={inv.id}
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] border border-white/5 text-[11px]"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-mono text-slate-300">{inv.tokenPrefix}...</span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded text-[10px] font-mono uppercase ${
+                            inv.status === 'active'
+                              ? 'bg-emerald-500/15 text-emerald-300'
+                              : 'bg-white/10 text-slate-400'
+                          }`}
+                        >
+                          {inv.status} ({inv.usesCount}/{inv.maxUses || '∞'})
+                        </span>
+                      </div>
+                      {inv.status === 'active' && (
+                        <button
+                          type="button"
+                          onClick={() => handleRevokeInvite(inv.id)}
+                          className="p-1 text-rose-300 hover:text-rose-200 cursor-pointer"
+                          title="Revoke invite"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <form onSubmit={handleSave} className="space-y-4">
@@ -255,7 +407,14 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                 <span>End Room</span>
               </button>
             ) : (
-              <span className="text-xs text-slate-500">View-only (Host controls disabled)</span>
+              <button
+                type="button"
+                onClick={() => setShowReportForm((v) => !v)}
+                className="px-3 py-2 rounded-lg bg-white/[0.05] hover:bg-rose-500/15 border border-white/10 text-slate-300 hover:text-rose-200 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Flag className="w-3.5 h-3.5" />
+                <span>Report Room</span>
+              </button>
             )}
 
             <div className="flex items-center gap-2">
@@ -278,6 +437,46 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
             </div>
           </div>
         </form>
+
+        {showReportForm && !isHost && (
+          <form onSubmit={handleSubmitRoomReport} className="p-4 rounded-xl bg-rose-500/5 border border-rose-500/20 space-y-3">
+            <p className="text-xs font-bold text-rose-200">Submit Room Moderation Report</p>
+            <select
+              value={reportReason}
+              onChange={(e) => setReportReason(e.target.value)}
+              className="w-full py-2 px-3 rounded-lg bg-black/70 border border-white/15 text-xs text-white"
+            >
+              <option value="Inappropriate content or spam">Inappropriate content or spam</option>
+              <option value="Abusive host or harassment">Abusive host or harassment</option>
+              <option value="Misleading age rating / unsafe content">Misleading age rating / unsafe content</option>
+              <option value="Other safety issue">Other safety issue</option>
+            </select>
+            <textarea
+              maxLength={400}
+              rows={2}
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              placeholder="Optional details for moderation review..."
+              className="w-full p-2.5 rounded-lg bg-black/70 border border-white/15 text-xs text-white focus:outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowReportForm(false)}
+                className="px-3 py-1.5 rounded-lg bg-white/10 text-xs text-slate-300 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={isSubmittingReport}
+                className="px-3 py-1.5 rounded-lg bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {isSubmittingReport ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </div>
+          </form>
+        )}
       </div>
     </div>
   );

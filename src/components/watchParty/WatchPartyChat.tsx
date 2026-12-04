@@ -64,14 +64,15 @@ export const WatchPartyChat: React.FC<WatchPartyChatProps> = ({
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#080A0F]">
-      <div className="flex-1 overflow-y-auto p-4 space-y-3 custom-scrollbar">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080A0F]">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3.5 space-y-3 custom-scrollbar">
         {messages.length === 0 ? (
           <div className="text-center py-12 text-slate-500 text-xs">
             No messages yet. Say hello to the room.
           </div>
         ) : (
           messages.map((msg) => {
+            const safeSenderName = msg.senderName || 'Viewer';
             const isSelf = msg.senderId === currentUser.id;
             const isSystem = msg.senderId === 'system';
             const isSpoilerRevealed = revealedSpoilers[msg.id];
@@ -93,15 +94,23 @@ export const WatchPartyChat: React.FC<WatchPartyChatProps> = ({
               >
                 <div className="w-7 h-7 rounded-full bg-white/10 border border-white/15 overflow-hidden flex items-center justify-center text-[11px] font-semibold text-white shrink-0">
                   {msg.senderAvatar ? (
-                    <img src={msg.senderAvatar} alt={msg.senderName} className="w-full h-full object-cover" />
+                    <img
+                      src={msg.senderAvatar}
+                      alt={safeSenderName}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
+                      className="w-full h-full object-cover"
+                    />
                   ) : (
-                    msg.senderName.charAt(0).toUpperCase()
+                    safeSenderName.charAt(0).toUpperCase()
                   )}
                 </div>
 
-                <div className={`max-w-[80%] space-y-1 ${isSelf ? 'items-end text-right' : 'items-start text-left'}`}>
+                <div className={`max-w-[82%] space-y-1 ${isSelf ? 'items-end text-right' : 'items-start text-left'}`}>
                   <div className={`flex items-center gap-1.5 text-[11px] text-slate-400 ${isSelf ? 'justify-end' : ''}`}>
-                    <span className="font-semibold text-slate-200">{msg.senderName}</span>
+                    <span className="font-semibold text-slate-200 truncate max-w-[140px]">{safeSenderName}</span>
                     {msg.isHost && (
                       <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 font-mono text-[10px]">
                         Host
@@ -110,7 +119,7 @@ export const WatchPartyChat: React.FC<WatchPartyChatProps> = ({
                     {!msg.isHost && msg.isGuest && (
                       <span className="text-[10px] text-slate-500 font-mono">Guest</span>
                     )}
-                    <span className="text-[10px] text-slate-500 tabular-nums">
+                    <span className="text-[10px] text-slate-500 tabular-nums shrink-0">
                       {msg.createdAt ? new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
                     </span>
                   </div>
@@ -143,11 +152,11 @@ export const WatchPartyChat: React.FC<WatchPartyChatProps> = ({
         <div ref={messagesEndRef} />
       </div>
 
-      <form onSubmit={handleSendMessage} className="p-3 bg-[#0C0F16] border-t border-white/10 flex items-center gap-2">
+      <form onSubmit={handleSendMessage} className="p-3 bg-[#0C0F16] border-t border-white/10 flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={() => setIsSpoiler(!isSpoiler)}
-          className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border transition-colors cursor-pointer ${
+          className={`min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg border transition-colors shrink-0 cursor-pointer ${
             isSpoiler
               ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
               : 'bg-white/[0.04] border-white/10 text-slate-400 hover:text-white'
@@ -163,13 +172,13 @@ export const WatchPartyChat: React.FC<WatchPartyChatProps> = ({
           value={inputText}
           onChange={(e) => setInputText(e.target.value)}
           placeholder={isSpoiler ? 'Type spoiler message...' : 'Message the room...'}
-          className="flex-1 min-h-[38px] px-3 rounded-lg bg-black/70 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-white/30"
+          className="flex-1 min-w-0 min-h-[38px] px-3 rounded-lg bg-black/70 border border-white/10 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-white/30"
         />
 
         <button
           type="submit"
           disabled={!inputText.trim() || isSending}
-          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white text-black hover:bg-slate-200 disabled:opacity-40 transition-colors cursor-pointer"
+          className="min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg bg-white text-black hover:bg-slate-200 disabled:opacity-40 transition-colors shrink-0 cursor-pointer"
           aria-label="Send message"
         >
           <Send className="w-4 h-4" />

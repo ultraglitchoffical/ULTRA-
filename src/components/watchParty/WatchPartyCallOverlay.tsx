@@ -29,11 +29,14 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
 
   useEffect(() => {
     let active = true;
-    watchPartyWebRTC.initRoom(partyId, memberId).then(() => {
-      if (!active) return;
-      watchPartyWebRTC.applyHostPermissions(micAllowedByHost, cameraAllowedByHost);
-      watchPartyWebRTC.syncParticipants(participants);
-    });
+    watchPartyWebRTC
+      .initRoom(partyId, memberId)
+      .then(() => {
+        if (!active) return;
+        watchPartyWebRTC.applyHostPermissions(micAllowedByHost, cameraAllowedByHost);
+        watchPartyWebRTC.syncParticipants(participants);
+      })
+      .catch(() => {});
 
     const unsubscribe = watchPartyWebRTC.subscribeState((states) => {
       setMediaStates(states);
@@ -93,27 +96,27 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
   const exceedsMeshLimit = participants.length > maxRecommendedMeshPeers;
 
   return (
-    <div className="space-y-3">
-      <div className="bg-[#0C0F16] border border-white/10 rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 text-xs font-medium text-slate-200">
-          <Volume2 className="w-4 h-4 text-slate-400" />
-          <span className="font-semibold text-white">Voice &amp; Camera Mesh</span>
-          <span className="text-[11px] font-mono text-slate-400">
-            {hasTurn ? 'STUN + TURN' : 'STUN Direct'}
+    <div className="space-y-2">
+      <div className="bg-[#0C0F16] border border-white/10 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-200 min-w-0">
+          <Volume2 className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="font-semibold text-white truncate">Voice &amp; Camera Mesh</span>
+          <span className="text-[11px] font-mono text-slate-400 hidden sm:inline whitespace-nowrap">
+            · {hasTurn ? 'STUN + TURN' : 'STUN Direct'}
           </span>
           {exceedsMeshLimit && (
-            <span className="text-[11px] text-amber-300">
-              • Media mesh capped at {maxRecommendedMeshPeers} peers
+            <span className="text-[11px] text-amber-300 hidden md:inline whitespace-nowrap">
+              · Mesh capped at {maxRecommendedMeshPeers} peers
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={handleToggleMic}
             disabled={!micAllowedByHost}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+            className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
               !micAllowedByHost
                 ? 'bg-slate-900 text-slate-500 border-white/5 cursor-not-allowed'
                 : isMicOn
@@ -130,7 +133,7 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
             type="button"
             onClick={handleToggleCamera}
             disabled={!cameraAllowedByHost}
-            className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border ${
+            className={`min-h-[34px] px-3 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors cursor-pointer border ${
               !cameraAllowedByHost
                 ? 'bg-slate-900 text-slate-500 border-white/5 cursor-not-allowed'
                 : isCameraOn
@@ -146,19 +149,19 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
       </div>
 
       {errorMessage && (
-        <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
+        <div className="px-3 py-2 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0">
             <ShieldAlert className="w-4 h-4 shrink-0 text-rose-400" />
-            <span>{errorMessage}</span>
+            <span className="truncate">{errorMessage}</span>
           </div>
-          <button type="button" onClick={() => setErrorMessage(null)} className="text-slate-300 hover:text-white text-xs cursor-pointer">
+          <button type="button" onClick={() => setErrorMessage(null)} className="text-slate-300 hover:text-white text-xs shrink-0 cursor-pointer">
             Dismiss
           </button>
         </div>
       )}
 
       {activeTiles.length > 0 && (
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+        <div className="max-h-[155px] lg:max-h-[190px] xl:max-h-[220px] 2xl:max-h-[260px] overflow-y-auto custom-scrollbar pr-0.5 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6 gap-2.5">
           {activeTiles.map((tile) => {
             const matched = participants.find((p) => p.id === tile.participantId);
             return (
@@ -187,6 +190,18 @@ interface ParticipantTileProps {
 const ParticipantTile: React.FC<ParticipantTileProps> = ({ state, isSelf, displayName, avatarUrl }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
+
+  const safeName = displayName || 'Viewer';
+  const hasVideoTrack =
+    Boolean(state.isCameraOn) &&
+    Boolean(state.stream) &&
+    typeof state.stream?.getVideoTracks === 'function' &&
+    state.stream.getVideoTracks().length > 0;
+
+  useEffect(() => {
+    setAvatarFailed(false);
+  }, [avatarUrl]);
 
   useEffect(() => {
     if (videoRef.current && state.stream && state.isCameraOn) {
@@ -212,7 +227,7 @@ const ParticipantTile: React.FC<ParticipantTileProps> = ({ state, isSelf, displa
       {/* Hidden audio output for remote peers so WebRTC voice actually plays */}
       {!isSelf && state.stream && <audio ref={audioRef} autoPlay playsInline className="hidden" />}
 
-      {state.isCameraOn && state.stream && state.stream.getVideoTracks().length > 0 ? (
+      {hasVideoTrack ? (
         <video
           ref={videoRef}
           autoPlay
@@ -221,18 +236,24 @@ const ParticipantTile: React.FC<ParticipantTileProps> = ({ state, isSelf, displa
           className={`w-full h-full object-cover ${isSelf ? '-scale-x-100' : ''}`}
         />
       ) : (
-        <div className="w-10 h-10 rounded-full bg-white/10 border border-white/15 overflow-hidden flex items-center justify-center text-xs font-semibold text-white">
-          {avatarUrl ? (
-            <img src={avatarUrl} alt={displayName} className="w-full h-full object-cover" />
+        <div className="w-9 h-9 rounded-full bg-white/10 border border-white/15 overflow-hidden flex items-center justify-center text-xs font-semibold text-white">
+          {avatarUrl && !avatarFailed ? (
+            <img
+              src={avatarUrl}
+              alt={safeName}
+              referrerPolicy="no-referrer"
+              onError={() => setAvatarFailed(true)}
+              className="w-full h-full object-cover"
+            />
           ) : (
-            displayName.charAt(0).toUpperCase() || <User className="w-4 h-4 text-slate-300" />
+            safeName.charAt(0).toUpperCase() || <User className="w-4 h-4 text-slate-300" />
           )}
         </div>
       )}
 
-      <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between px-2 py-1 rounded-md bg-black/75 border border-white/10 text-[11px] text-white">
+      <div className="absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between px-2 py-0.5 rounded-md bg-black/75 border border-white/10 text-[11px] text-white">
         <span className="truncate font-medium">
-          {displayName}
+          {safeName}
           {isSelf ? ' (You)' : ''}
         </span>
         <div className="flex items-center gap-1.5 shrink-0">

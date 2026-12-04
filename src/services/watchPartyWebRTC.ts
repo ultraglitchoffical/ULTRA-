@@ -640,6 +640,12 @@ export class WatchPartyWebRTCService {
       this.audioAnimFrame = null;
     }
 
+    if (this.audioContext) {
+      this.audioContext.close().catch(() => {});
+      this.audioContext = null;
+      this.analyser = null;
+    }
+
     if (this.localStream) {
       this.localStream.getTracks().forEach((track) => track.stop());
       this.localStream = null;

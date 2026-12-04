@@ -47,6 +47,12 @@ export class SafeBoundary extends Component<SafeBoundaryProps, SafeBoundaryState
     this.setState((prev) => ({ errorCount: prev.errorCount + 1 }));
   }
 
+  public componentDidUpdate(prevProps: SafeBoundaryProps): void {
+    if (this.state.hasError && prevProps.componentName !== this.props.componentName) {
+      this.setState({ hasError: false });
+    }
+  }
+
   public handleRetry = (): void => {
     this.setState({ hasError: false });
   };

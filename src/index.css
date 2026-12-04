@@ -12,6 +12,7 @@
     --sab: env(safe-area-inset-bottom, 0px);
     --sal: env(safe-area-inset-left, 0px);
     --sar: env(safe-area-inset-right, 0px);
+    --ultra-zoom: 1;
   }
 
   html {
@@ -22,8 +23,12 @@
   }
 
   @media (min-width: 768px) {
+    :root {
+      --ultra-zoom: 0.70;
+    }
+
     html {
-      zoom: 0.70; /* Simulates a crisp 70% browser zoom level on desktop */
+      zoom: var(--ultra-zoom); /* Simulates a crisp 70% browser zoom level on desktop */
     }
   }
 
@@ -41,6 +46,10 @@
 
   /* Strict natural 100% viewport and touch ergonomics on mobile phones */
   @media (max-width: 767px) {
+    :root {
+      --ultra-zoom: 1;
+    }
+
     html {
       zoom: 1 !important;
       transform: none !important;
@@ -51,6 +60,7 @@
 
   /* Force true 1:1 full-viewport scale when Auto-FS or immersive fullscreen is active */
   html.ultra-auto-fs-active {
+    --ultra-zoom: 1;
     zoom: 1 !important;
     transform: none !important;
     width: 100% !important;
@@ -68,7 +78,7 @@
     color: var(--ultra-text-primary, #FFFFFF);
     overflow-x: hidden;
     min-height: 100vh;
-    min-height: 100dvh;
+    min-height: calc(100dvh / var(--ultra-zoom, 1));
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -94,6 +104,23 @@
 
 .pr-safe {
   padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+
+/* Watch Party viewport sizing compensated for ULTRA+ desktop 0.70 zoom */
+.wp-full-min-h {
+  min-height: calc(100dvh / var(--ultra-zoom, 1));
+}
+
+.wp-desktop-screen-lock {
+  min-height: calc(100dvh / var(--ultra-zoom, 1));
+}
+
+@media (min-width: 1024px) {
+  .wp-desktop-screen-lock {
+    height: calc(100dvh / var(--ultra-zoom, 1));
+    max-height: calc(100dvh / var(--ultra-zoom, 1));
+    overflow: hidden;
+  }
 }
 
 /* Touch-friendly target sizing */

@@ -83,15 +83,15 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden bg-[#080A0F] p-4 space-y-4">
-      <div className="relative">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080A0F] p-3.5 space-y-3">
+      <div className="relative shrink-0">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
         <input
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search catalog to queue next..."
-          className="w-full min-h-[40px] bg-[#0C0F16] border border-white/10 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:outline-none focus:border-white/30 placeholder:text-slate-500"
+          className="w-full min-h-[38px] bg-[#0C0F16] border border-white/10 rounded-lg py-2 pl-9 pr-4 text-xs text-white focus:outline-none focus:border-white/30 placeholder:text-slate-500"
         />
 
         {(isSearching || searchResults.length > 0) && (
@@ -108,11 +108,19 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
                     {item.posterPath && (
-                      <img src={item.posterPath} alt={item.title} className="w-8 h-11 object-cover rounded bg-slate-800 shrink-0" />
+                      <img
+                        src={item.posterPath}
+                        alt={item.title}
+                        referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          e.currentTarget.style.display = 'none';
+                        }}
+                        className="w-8 h-11 object-cover rounded bg-slate-800 shrink-0"
+                      />
                     )}
                     <div className="min-w-0">
                       <p className="text-xs font-semibold text-white truncate">{item.title}</p>
-                      <p className="text-[10px] text-slate-400">{item.year} • {item.type === 'movie' ? 'Movie' : 'Series'}</p>
+                      <p className="text-[10px] text-slate-400">{item.year} · {item.type === 'movie' ? 'Movie' : 'Series'}</p>
                     </div>
                   </div>
                   <Plus className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -127,7 +135,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
         type="button"
         onClick={handleAskFero}
         disabled={isFeroSuggesting}
-        className="w-full min-h-[40px] py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 cursor-pointer"
+        className="w-full min-h-[38px] py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
       >
         {isFeroSuggesting ? (
           <Loader2 className="w-4 h-4 animate-spin text-slate-300" />
@@ -137,7 +145,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
         <span>Suggest Next Title</span>
       </button>
 
-      <div className="flex-1 overflow-y-auto space-y-2 custom-scrollbar pr-1">
+      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar pr-1">
         <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 tabular-nums">
           Up Next Queue ({queue.length})
         </h4>
@@ -148,7 +156,8 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
           </div>
         ) : (
           queue.map((item, idx) => {
-            const hasVoted = item.votes.includes(currentUserId);
+            const votes = Array.isArray(item.votes) ? item.votes : [];
+            const hasVoted = votes.includes(currentUserId);
             return (
               <div
                 key={item.id}
@@ -161,14 +170,18 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
                   {item.posterPath && (
                     <img
                       src={item.posterPath}
-                      alt={item.title}
+                      alt={item.title || 'Queued title'}
+                      referrerPolicy="no-referrer"
+                      onError={(e) => {
+                        e.currentTarget.style.display = 'none';
+                      }}
                       className="w-9 h-12 object-cover rounded bg-slate-800 shrink-0"
                     />
                   )}
                   <div className="min-w-0">
-                    <p className="text-xs font-semibold text-white truncate">{item.title}</p>
+                    <p className="text-xs font-semibold text-white truncate">{item.title || 'Untitled'}</p>
                     <p className="text-[10px] text-slate-400 truncate">
-                      Added by {item.suggestedBy}
+                      Added by {item.suggestedBy || 'Viewer'}
                     </p>
                   </div>
                 </div>
@@ -184,7 +197,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
                     }`}
                   >
                     <ThumbsUp className="w-3 h-3" />
-                    <span>{item.votes.length}</span>
+                    <span>{votes.length}</span>
                   </button>
 
                   {isHost && (
