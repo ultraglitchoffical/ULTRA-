@@ -100,7 +100,7 @@ export async function createWatchPartyServer(): Promise<WatchPartyServerInstance
     })
   );
 
-  app.use(express.json({ limit: '64kb' }));
+  app.use(express.json({ limit: '256kb' }));
   app.use(attachOptionalAuth);
 
   // Root status & health/readiness endpoints (strictly zero secrets)
@@ -150,9 +150,11 @@ export async function createWatchPartyServer(): Promise<WatchPartyServerInstance
 
   app.get('/api/rooms', async (_req, res) => {
     const rooms = await roomService.listPublicRooms();
+    const summary = roomService.getPublicDirectorySummary(rooms);
     res.status(200).json({
       ok: true,
-      rooms
+      rooms,
+      summary
     });
   });
 

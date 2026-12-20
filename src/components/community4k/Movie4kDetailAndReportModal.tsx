@@ -282,6 +282,7 @@ export const Movie4kDetailAndReportModal: React.FC<Movie4kDetailAndReportModalPr
       className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
+      data-tv-modal="true"
       aria-labelledby="community-4k-modal-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -322,6 +323,7 @@ export const Movie4kDetailAndReportModal: React.FC<Movie4kDetailAndReportModalPr
           <button
             type="button"
             onClick={onClose}
+            data-tv-modal-close="true"
             className={`w-10 h-10 rounded-lg border inline-flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
               isLight
                 ? 'border-black/15 hover:bg-black/5 text-black'

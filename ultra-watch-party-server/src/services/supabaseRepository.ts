@@ -1101,6 +1101,7 @@ export class SupabaseWatchPartyRepository {
         videoAvailable: rawSettings.videoAvailable !== false,
         chatAvailable: rawSettings.chatAvailable !== false,
         publicDiscovery: row.is_private === false,
+        autoFullscreenOnJoin: Boolean(rawSettings.autoFullscreenOnJoin),
         customCode: roomCode,
         customLink: rawSettings.customLink || `/watch-party/${roomCode}`,
         defaultServer: server,

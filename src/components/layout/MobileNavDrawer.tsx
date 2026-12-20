@@ -1,5 +1,7 @@
-// ULTRA+ Dedicated Mobile Navigation Drawer
-// High-performance, touch-first drawer with safe areas, profile switching, and complete navigation hierarchy
+// ULTRA+ Dedicated Mobile & Tablet Navigation Drawer
+// Applies EXCLUSIVELY to mobile devices (md:hidden).
+// High-performance, touch-first drawer with safe areas, profile switching,
+// and all 12 key destinations requested for mobile and tablet browsing.
 
 import React, { useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -8,24 +10,23 @@ import {
   Home,
   Film,
   Tv,
-  Bookmark,
   Sparkles,
-  Flame,
   Compass,
-  Bell,
+  Layers,
+  Grid,
+  Bookmark,
+  Heart,
+  Clock,
+  Popcorn,
   Settings,
   User,
   LogIn,
   LogOut,
   Users,
   Lock,
-  Shield,
-  Globe,
-  Clock,
+  ChevronRight,
   Activity,
   Trophy,
-  ChevronRight,
-  Download,
   MonitorPlay,
   Play
 } from 'lucide-react';
@@ -36,8 +37,6 @@ import { PatreonSupportButton } from '../ui/PatreonSupportButton';
 import { useAuth } from '../../context/AuthContext';
 import { useModal } from '../../context/ModalContext';
 import { useTheme } from '../../context/ThemeContext';
-import { useNotifications } from '../../context/NotificationContext';
-import { EASINGS, MOTION_DURATIONS } from '../../utils/motion';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
 
 interface MobileNavDrawerProps {
@@ -52,8 +51,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
   isOpen,
   onClose,
   currentPath,
-  onNavigate,
-  onOpenSearch
+  onNavigate
 }) => {
   const {
     user,
@@ -74,7 +72,6 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
     loop: true,
     onEscape: onClose
   });
-  const { unreadCount } = useNotifications();
 
   // Prevent background page scrolling when drawer is open
   useEffect(() => {
@@ -125,28 +122,43 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
     }
   };
 
-  const primaryNav = [
+  // Exactly the 12 core destinations requested for mobile and tablet navigation
+  const primaryDestinations = [
     { name: 'Home', path: '/', icon: Home },
-    { name: 'TV Shows', path: '/tv', icon: Tv },
     { name: 'Movies', path: '/movies', icon: Film },
+    { name: 'TV Shows', path: '/tv', icon: Tv },
+    { name: 'Anime', path: '/anime', icon: Sparkles },
+    { name: 'Browse by Provider', path: '/browse-providers', icon: Compass },
+    { name: 'Collections', path: '/collections', icon: Layers },
+    { name: 'Genres', path: '/genres', icon: Grid },
     { name: 'My List', path: '/my-list', icon: Bookmark },
-    { name: 'Trending Now', path: '/trending', icon: Flame },
-    { name: '4K Discovery', path: '/4k-discovery', icon: MonitorPlay },
-    { name: '4K Watch Test', path: '/4k-watch-test', icon: Play },
-    { name: 'Discovery Hub', path: '/discover', icon: Compass }
+    { name: 'Favorites', path: '/favorites', icon: Heart },
+    { name: 'Continue Watching', path: '/continue-watching', icon: Clock },
+    { name: 'Watch Party', path: '/watch-party', icon: Popcorn },
+    { name: 'Settings', path: '/settings', icon: Settings }
   ];
 
-  const intelligenceNav = [
+  // Secondary Intelligence & Discovery tools
+  const secondaryIntelligence = [
     { name: 'Fero AI Cinema Assistant', path: '/fero', icon: Sparkles, isFero: true },
-    { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
+    { name: 'Catalog Explorer', path: '/discover', icon: Compass },
     { name: 'Taste Analytics', path: '/taste-analytics', icon: Activity },
+    { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
+    { name: '4K Discovery Hub', path: '/4k-discovery', icon: MonitorPlay },
+    { name: '4K Watch Test', path: '/4k-watch-test', icon: Play },
     { name: 'Year in ULTRA+', path: '/year-in-review', icon: Trophy }
   ];
 
   return (
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-50 md:hidden flex justify-end" role="dialog" aria-modal="true" aria-label="Mobile Navigation Menu">
+        <div
+          className="fixed inset-0 z-50 md:hidden flex justify-end"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Mobile Navigation Menu"
+          data-tv-modal="true"
+        >
           {/* Backdrop Dismissal */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -158,13 +170,13 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
             aria-hidden="true"
           />
 
-          {/* Slide-in Panel */}
+          {/* Slide-in Panel - adapted for mobile and tablet widths */}
           <motion.div
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ duration: 0.32, ease: [0.16, 1, 0.3, 1] }}
-            className={`relative w-full max-w-[340px] h-full border-l flex flex-col justify-between shadow-2xl z-10 overflow-hidden ${
+            className={`relative w-full max-w-[340px] sm:max-w-[380px] md:max-w-[420px] h-full border-l flex flex-col justify-between shadow-2xl z-10 overflow-hidden ${
               isLight
                 ? 'bg-white border-black/10 text-black'
                 : 'bg-[#07090F] border-white/10 text-white'
@@ -175,21 +187,25 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
             }}
           >
             {/* Drawer Header */}
-            <div className={`flex items-center justify-between px-5 pb-4 border-b shrink-0 ${
-              isLight ? 'border-black/10' : 'border-white/10'
-            }`}>
+            <div
+              className={`flex items-center justify-between px-5 pb-4 border-b shrink-0 ${
+                isLight ? 'border-black/10' : 'border-white/10'
+              }`}
+            >
               <button
                 onClick={() => {
                   onClose();
                   onNavigate('/');
                 }}
-                className="flex items-center focus:outline-none"
+                className="flex items-center focus:outline-none cursor-pointer"
+                aria-label="ULTRA+ Home"
               >
                 <UltraPlusLogo size="sm" />
               </button>
 
               <button
                 onClick={onClose}
+                data-tv-modal-close="true"
                 className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
                   isLight
                     ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
@@ -209,9 +225,11 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
             >
               {/* Profile / Authentication Banner */}
               {user ? (
-                <div className={`p-3.5 rounded-2xl border space-y-3 ${
-                  isLight ? 'bg-black/[0.03] border-black/10' : 'bg-white/[0.04] border-white/10'
-                }`}>
+                <div
+                  className={`p-3.5 rounded-2xl border space-y-3 ${
+                    isLight ? 'bg-black/[0.03] border-black/10' : 'bg-white/[0.04] border-white/10'
+                  }`}
+                >
                   <div className="flex items-center justify-between">
                     <div className="flex items-center gap-3 min-w-0">
                       <ProfileAvatar profile={activeProfile} size="sm" showFrame={false} />
@@ -231,9 +249,11 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                           KIDS
                         </span>
                       )}
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                        isLight ? 'bg-black/10 text-black' : 'bg-white/15 text-white'
-                      }`}>
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                          isLight ? 'bg-black/10 text-black' : 'bg-white/15 text-white'
+                        }`}
+                      >
                         {activeAgePolicy.maxAgeBand}
                       </span>
                     </div>
@@ -242,16 +262,20 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                   {/* Switch Profile Quick Selector */}
                   {profiles.length > 1 && (
                     <div className={`pt-2 border-t space-y-1.5 ${isLight ? 'border-black/10' : 'border-white/10'}`}>
-                      <div className={`flex items-center justify-between text-[10px] font-bold uppercase tracking-wider ${
-                        isLight ? 'text-black/70' : 'text-slate-400'
-                      }`}>
+                      <div
+                        className={`flex items-center justify-between text-[10px] font-bold uppercase tracking-wider ${
+                          isLight ? 'text-black/70' : 'text-slate-400'
+                        }`}
+                      >
                         <span>Switch Profile</span>
                         <button
                           onClick={() => {
                             onClose();
                             returnToProfilePicker();
                           }}
-                          className={`flex items-center gap-1 cursor-pointer ${isLight ? 'text-black' : 'text-white hover:text-slate-300'}`}
+                          className={`flex items-center gap-1 cursor-pointer ${
+                            isLight ? 'text-black font-bold' : 'text-white hover:text-slate-300 font-bold'
+                          }`}
                         >
                           <Users className="w-3 h-3" />
                           <span>All</span>
@@ -277,7 +301,9 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                             >
                               <ProfileAvatar profile={p} size="sm" showFrame={false} />
                               <span className="truncate flex-1 text-[11px]">{p.displayName || p.name}</span>
-                              {(p.hasPin || p.isLocked) && <Lock className={`w-2.5 h-2.5 shrink-0 ${isLight ? 'text-black/60' : 'text-slate-400'}`} />}
+                              {(p.hasPin || p.isLocked) && (
+                                <Lock className={`w-2.5 h-2.5 shrink-0 ${isLight ? 'text-black/60' : 'text-slate-400'}`} />
+                              )}
                             </button>
                           );
                         })}
@@ -286,14 +312,16 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                   )}
                 </div>
               ) : (
-                <div className={`p-4 rounded-2xl border text-center space-y-3 ${
-                  isLight
-                    ? 'bg-black/[0.03] border-black/10'
-                    : 'bg-gradient-to-br from-white/10 to-white/5 border-white/15'
-                }`}>
+                <div
+                  className={`p-4 rounded-2xl border text-center space-y-3 ${
+                    isLight
+                      ? 'bg-black/[0.03] border-black/10'
+                      : 'bg-gradient-to-br from-white/10 to-white/5 border-white/15'
+                  }`}
+                >
                   <p className={`text-sm font-black ${isLight ? 'text-black' : 'text-white'}`}>Experience ULTRA+ Everywhere</p>
                   <p className={`text-xs ${isLight ? 'text-black/75' : 'text-slate-300'}`}>
-                    Sign in to sync watch history, personal ratings, and personalized Fero cinema intelligence.
+                    Sign in to sync watch history, personal ratings, and personalized cinema intelligence.
                   </p>
                   <button
                     onClick={() => {
@@ -313,31 +341,45 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                 </div>
               )}
 
-              {/* Primary Navigation Links */}
+              {/* 12 Primary Navigation Destinations */}
               <div className="space-y-1">
-                <p className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${isLight ? 'text-black/60' : 'text-slate-500'}`}>
-                  Browse
+                <p
+                  className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${
+                    isLight ? 'text-black/60' : 'text-slate-500'
+                  }`}
+                >
+                  Explore Catalog
                 </p>
-                {primaryNav.map((link) => {
-                  const isActive = currentPath === link.path;
+                {primaryDestinations.map((link) => {
+                  const isActive =
+                    link.path === '/'
+                      ? currentPath === '/'
+                      : currentPath === link.path || currentPath.startsWith(`${link.path}/`);
                   const Icon = link.icon;
+
                   return (
                     <button
                       key={link.path}
                       data-arrow-item="true"
                       onClick={() => handleLinkClick(link.path)}
-                      className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
                         isLight
                           ? isActive
-                            ? 'bg-black/10 text-black border border-black/15 shadow-xs'
-                            : 'text-black hover:bg-black/5'
+                            ? 'bg-black/10 text-black border border-black/15 shadow-xs font-black'
+                            : 'text-black/85 hover:bg-black/5 hover:text-black'
                           : isActive
-                          ? 'bg-white/20 text-white border border-white/30 shadow-md'
+                          ? 'bg-white/20 text-white border border-white/30 shadow-md font-black'
                           : 'text-slate-300 hover:text-white hover:bg-white/5 active:bg-white/10'
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <Icon className={`w-4 h-4 ${isLight ? 'text-black' : isActive ? 'text-white' : 'text-slate-400'}`} />
+                        <Icon
+                          className={`w-4.5 h-4.5 shrink-0 ${
+                            isLight
+                              ? isActive ? 'text-black stroke-[2.5]' : 'text-black/70 stroke-[2]'
+                              : isActive ? 'text-white stroke-[2.5]' : 'text-slate-400 stroke-[2]'
+                          }`}
+                        />
                         <span className="text-sm">{link.name}</span>
                       </div>
                       <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
@@ -346,12 +388,16 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                 })}
               </div>
 
-              {/* Cinema Intelligence & Curation */}
-              <div className="space-y-1">
-                <p className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${isLight ? 'text-black/60' : 'text-slate-500'}`}>
+              {/* Intelligence & Curation Section */}
+              <div className="space-y-1 pt-2">
+                <p
+                  className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${
+                    isLight ? 'text-black/60' : 'text-slate-500'
+                  }`}
+                >
                   Intelligence & Discovery
                 </p>
-                {intelligenceNav.map((link) => {
+                {secondaryIntelligence.map((link) => {
                   const isActive = currentPath === link.path;
                   const Icon = link.icon;
                   return (
@@ -359,64 +405,62 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                       key={link.path}
                       data-arrow-item="true"
                       onClick={() => handleLinkClick(link.path)}
-                      className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
+                      className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
                         isLight
                           ? isActive
-                            ? 'bg-black/10 text-black border border-black/15 shadow-xs'
+                            ? 'bg-black/10 text-black border border-black/15 shadow-xs font-black'
                             : link.isFero
                             ? 'bg-amber-500/15 border border-amber-500/30 text-black hover:bg-amber-500/25'
-                            : 'text-black hover:bg-black/5'
+                            : 'text-black/85 hover:bg-black/5'
                           : isActive
-                          ? 'bg-white/20 text-white border border-white/30 shadow-md'
+                          ? 'bg-white/20 text-white border border-white/30 shadow-md font-black'
                           : link.isFero
                           ? 'bg-amber-500/10 border border-amber-500/20 text-amber-300 hover:bg-amber-500/20'
                           : 'text-slate-300 hover:text-white hover:bg-white/5 active:bg-white/10'
                       }`}
                     >
                       <div className="flex items-center gap-3">
-                        <Icon className={`w-4 h-4 ${link.isFero ? (isLight ? 'text-amber-700' : 'text-amber-400') : isLight ? 'text-black' : isActive ? 'text-white' : 'text-slate-400'}`} />
+                        <Icon
+                          className={`w-4.5 h-4.5 shrink-0 ${
+                            link.isFero
+                              ? isLight ? 'text-amber-700' : 'text-amber-400'
+                              : isLight ? 'text-black/70' : isActive ? 'text-white' : 'text-slate-400'
+                          }`}
+                        />
                         <span className="text-sm">{link.name}</span>
                       </div>
-                      {link.isFero && (
+                      {link.isFero ? (
                         <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-400 text-black">
                           AI
                         </span>
+                      ) : (
+                        <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
                       )}
                     </button>
                   );
                 })}
               </div>
 
-              {/* Utilities & Settings */}
-              <div className="space-y-1">
-                <p className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${isLight ? 'text-black/60' : 'text-slate-500'}`}>
-                  Preferences & App
-                </p>
-
-                <button
-                  data-arrow-item="true"
-                  onClick={() => handleLinkClick('/settings')}
-                  className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
-                    isLight ? 'text-black hover:bg-black/5' : 'text-slate-300 hover:text-white hover:bg-white/5 active:bg-white/10'
+              {/* Preferences & Utilities */}
+              <div className="space-y-1 pt-2">
+                <p
+                  className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${
+                    isLight ? 'text-black/60' : 'text-slate-500'
                   }`}
                 >
-                  <div className="flex items-center gap-3">
-                    <Settings className={`w-4 h-4 ${isLight ? 'text-black/70' : 'text-slate-400'}`} />
-                    <span className="text-sm">Settings & Experience</span>
-                  </div>
-                  <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
-                </button>
+                  App & Support
+                </p>
 
                 {user && (
                   <button
                     data-arrow-item="true"
                     onClick={() => handleLinkClick('/profile')}
-                    className={`w-full flex items-center justify-between px-3.5 py-3 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
                       isLight ? 'text-black hover:bg-black/5' : 'text-slate-300 hover:text-white hover:bg-white/5 active:bg-white/10'
                     }`}
                   >
                     <div className="flex items-center gap-3">
-                      <User className={`w-4 h-4 ${isLight ? 'text-black/70' : 'text-slate-400'}`} />
+                      <User className={`w-4.5 h-4.5 ${isLight ? 'text-black/70' : 'text-slate-400'}`} />
                       <span className="text-sm">Profile Customization</span>
                     </div>
                     <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
@@ -449,7 +493,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                 </button>
               ) : (
                 <div className={`text-center text-[11px] ${isLight ? 'text-black/60' : 'text-slate-500'}`}>
-                  <span>ULTRA+ Next-Generation Cinema</span>
+                  <span>ULTRA+ Universal Cinema Experience</span>
                 </div>
               )}
             </div>

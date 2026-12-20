@@ -52,16 +52,30 @@ import {
   WatchProgress
 } from '../types/index';
 import { api } from '../services/api';
-import { playbackService, buildMovieUrl, buildEpisodeUrl, getProviderSandboxPolicy } from '../services/playback/playbackService';
-import { getProvidersListForUI, getNextFallbackProvider } from '../services/playback/providerRegistry';
+import {
+  playbackService,
+  buildMovieUrl,
+  buildEpisodeUrl,
+  getProviderSandboxPolicy,
+  isAvengersDoomsday,
+  AVENGERS_DOOMSDAY_LOCK_MESSAGE
+} from '../services/playback/playbackService';
+import { getProvidersListForUI, getNextFallbackProvider, getProviderById } from '../services/playback/providerRegistry';
 import { VidCorePlayer } from '../components/player/VidCorePlayer';
 import { ContentRow } from '../components/carousels/ContentRow';
 import { TitleInfoCard } from '../components/ui/TitleInfoCard';
 import { CertificationBadge } from '../components/ui/CertificationBadge';
-import { BrowserProtectionRecommendation } from '../components/player/BrowserProtectionRecommendation';
-import { PlaybackProtectionModal } from '../components/player/PlaybackProtectionModal';
+import { PlayerProtectionScreen } from '../components/player/PlayerProtectionScreen';
+import {
+  PlaybackProtectionModal,
+  type ProtectionModalTab
+} from '../components/player/PlaybackProtectionModal';
 import { StreamDiagnosticsModal } from '../components/player/StreamDiagnosticsModal';
-import { browserProtectionService, BrowserDetectionResult } from '../services/browserProtectionService';
+import {
+  browserProtectionService,
+  BrowserDetectionResult,
+  isProviderProtectionScreenEligible
+} from '../services/browserProtectionService';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useClassification } from '../hooks/useCertification';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
@@ -70,9 +84,13 @@ import { useAuth } from '../context/AuthContext';
 import { useModal } from '../context/ModalContext';
 import { useToast } from '../context/ToastContext';
 import { CineSRCProgressAdapter } from '../services/playback/CineSRCProgressAdapter';
+import { CinezoProgressAdapter } from '../services/playback/CinezoProgressAdapter';
+import { VidyProgressAdapter } from '../services/playback/VidyProgressAdapter';
+import { VIDY_DEFAULT_ACCENT_COLOR } from '../services/playback/VidyProvider';
 import { playbackProgressManager } from '../services/playback/PlaybackProgressManager';
 import { buildProgressKey, formatPlaybackTime } from '../services/playback/PlaybackProgressResolver';
-import { getOptimizedImageUrl } from '../utils/performance';
+import { getOptimizedImageUrl, usePerformanceProfile } from '../utils/performance';
+import { SafeBoundary } from '../components/maintenance/SafeBoundary';
 import { UltraLoadingScreen } from '../components/ui/UltraLoadingScreen';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import {
@@ -80,6 +98,23 @@ import {
   isPolicyRestricted
 } from '../services/classification/contentPolicyEnforcer';
 import { normalizeClassification } from '../services/classification/classificationEngine';
+import {
+  animeDetectionService,
+  shouldPrioritizeCineSrcWave
+} from '../services/anime/animeDetectionService';
+import {
+  anilistMappingService,
+  type AniListMappingResolution
+} from '../services/anime/anilistMappingService';
+import {
+  AnimeCineSrcSessionTracker,
+  CINESRC_STAGE_TIMEOUT_MS,
+  CINESRC_REMAINING_TIMEOUT_MS,
+  resolveCineSrcPriorityParamForStage,
+  formatCineSrcServerLabel
+} from '../services/playback/animeCineSrcFallback';
+import type { AnimeCineSrcStage, AnimePlaybackSessionDiagnostics } from '../types/index';
+import { useAnimeDetection } from '../hooks/useAnimeDetection';
 
 interface WatchPageProps {
   type: 'movie' | 'tv';
@@ -96,6 +131,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   episodeNumber = 1,
   onNavigate
 }) => {
+  const { effectiveProfile } = usePerformanceProfile();
   const {
     isInMyList,
     addToMyList,
@@ -124,7 +160,26 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   const [movie, setMovie] = useState<MovieDetails | null>(null);
   const [tvShow, setTvShow] = useState<TVShowDetails | null>(null);
   const itemForTitle = type === 'movie' ? movie : tvShow;
-  useDocumentTitle(itemForTitle?.title ? `Watch ${itemForTitle.title} — ULTRA+` : 'ULTRA+');
+
+  // Validate TMDB ID early
+  const validTmdbId = useMemo(() => {
+    const id = Number(tmdbId);
+    return Number.isInteger(id) && id > 0 ? id : null;
+  }, [tmdbId]);
+
+  // Avengers: Doomsday gatekeeper lock (evaluated unconditionally before any early returns)
+  const isDoomsdayLocked = useMemo(() => {
+    const titleToCheck = itemForTitle?.title || (itemForTitle as any)?.name || '';
+    return isAvengersDoomsday(validTmdbId ?? tmdbId, titleToCheck, itemForTitle?.imdbId, type);
+  }, [validTmdbId, tmdbId, itemForTitle, type]);
+
+  useDocumentTitle(
+    isDoomsdayLocked
+      ? 'Locked — Avengers: Doomsday — ULTRA+'
+      : itemForTitle?.title
+      ? `Watch ${itemForTitle.title} — ULTRA+`
+      : 'ULTRA+'
+  );
   const [currentSeason, setCurrentSeason] = useState<SeasonDetails | null>(null);
   const [allSeasons, setAllSeasons] = useState<{ seasonNumber: number; name: string; episodeCount: number }[]>([]);
   const [similarItems, setSimilarItems] = useState<ContentItem[]>([]);
@@ -133,12 +188,6 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
   // Active item reference (Movie or TV)
   const item = type === 'movie' ? movie : tvShow;
-
-  // Validate TMDB ID early
-  const validTmdbId = useMemo(() => {
-    const id = Number(tmdbId);
-    return Number.isInteger(id) && id > 0 ? id : null;
-  }, [tmdbId]);
 
   const propSeasonNumber = useMemo(() => {
     const num = Number(seasonNumber);
@@ -173,7 +222,17 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   const requestedProviderFromUrl = useMemo(() => {
     try {
       const p = new URLSearchParams(hashQueryString).get('provider');
-      return p && p.trim() ? p.trim().toLowerCase() : null;
+      if (!p || !p.trim()) return null;
+      const normalized = p.trim().toLowerCase();
+      if (
+        normalized.includes('vidcore') ||
+        normalized.includes('moviesapi') ||
+        normalized.includes('vidspark') ||
+        normalized.includes('strigil')
+      ) {
+        return null;
+      }
+      return getProviderById(normalized).id;
     } catch {
       return null;
     }
@@ -194,13 +253,54 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   // - Movies: Cinezo primary by default, unless CineSRC supports 4K for this specific movie
   const hasManualServerOverrideRef = useRef<boolean>(Boolean(requestedProviderFromUrl));
   const [selectedServer, setSelectedServer] = useState<string>(
-    () => requestedProviderFromUrl || qualityClassificationService.getEffectiveProviderForContent(type, validTmdbId)
+    () =>
+      requestedProviderFromUrl ||
+      getProviderById(qualityClassificationService.getEffectiveProviderForContent(type, validTmdbId)).id
   );
   const [isAutoplayEnabled, setIsAutoplayEnabled] = useState<boolean>(true);
   const [isProtectionModalOpen, setIsProtectionModalOpen] = useState<boolean>(false);
+  const [protectionModalTab, setProtectionModalTab] = useState<ProtectionModalTab>('help');
+  const [protectionPrefVersion, setProtectionPrefVersion] = useState<number>(0);
   const [isDiagnosticsModalOpen, setIsDiagnosticsModalOpen] = useState<boolean>(false);
   const [protectionReport, setProtectionReport] = useState<BrowserDetectionResult | null>(null);
+
+  useEffect(() => {
+    return browserProtectionService.subscribe(() => {
+      setProtectionPrefVersion((v) => v + 1);
+    });
+  }, []);
+
+  const showPrePlaybackProtection = useMemo(() => {
+    void protectionPrefVersion;
+    return browserProtectionService.shouldShowPrePlaybackProtection(
+      selectedServer,
+      activeProfile?.id
+    ).shouldShow;
+  }, [selectedServer, activeProfile?.id, protectionPrefVersion]);
+
+  const handleProtectionContinue = useCallback(
+    (dontShowAgain: boolean) => {
+      if (dontShowAgain) {
+        browserProtectionService.setProtectionDismissed(true, activeProfile?.id);
+      }
+      browserProtectionService.acknowledgeForSession(activeProfile?.id);
+    },
+    [activeProfile?.id]
+  );
+
+  const handleOpenProtectionHelpCentre = useCallback(() => {
+    setProtectionModalTab('help');
+    setIsProtectionModalOpen(true);
+  }, []);
   const [qualityTick, setQualityTick] = useState(0);
+  const [cinesrcActiveSource, setCinesrcActiveSource] = useState<string | null>(null);
+  const [manualCineSrcServer, setManualCineSrcServer] = useState<string | null>(null);
+  const [animeStage, setAnimeStage] = useState<AnimeCineSrcStage>('wave');
+  const [animeSessionSnapshot, setAnimeSessionSnapshot] = useState<AnimePlaybackSessionDiagnostics | null>(null);
+  const animeTrackerRef = useRef<AnimeCineSrcSessionTracker | null>(null);
+
+  const animeClassification = useAnimeDetection(item);
+  const shouldPrioritizeWave = shouldPrioritizeCineSrcWave(animeClassification);
 
   useEffect(() => {
     return qualityClassificationService.subscribe(() => {
@@ -220,6 +320,8 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   useEffect(() => {
     const currentKey = `${type}_${validTmdbId}_${requestedProviderFromUrl || ''}`;
     if (validTmdbId && prevTitleKeyRef.current !== currentKey) {
+      setCinesrcActiveSource(null);
+      setManualCineSrcServer(null);
       if (requestedProviderFromUrl) {
         hasManualServerOverrideRef.current = true;
         setSelectedServer(requestedProviderFromUrl);
@@ -233,12 +335,16 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     }
   }, [type, validTmdbId, requestedProviderFromUrl]);
 
-  // Reflect real-time CineSRC 4K promotion/demotion on this movie unless user manually switched server
+  // Reflect CineSRC 4K promotion OR confirmed Anime film CineSrc+Wave prioritisation unless manually overridden
   useEffect(() => {
     if (!validTmdbId || hasManualServerOverrideRef.current || requestedProviderFromUrl) return;
+    if (type === 'movie' && item && shouldPrioritizeWave) {
+      setSelectedServer((prev) => (prev !== 'cinesrc' ? 'cinesrc' : prev));
+      return;
+    }
     const effective = qualityClassificationService.getEffectiveProviderForContent(type, validTmdbId);
     setSelectedServer((prev) => (prev !== effective ? effective : prev));
-  }, [type, validTmdbId, qualityTick, requestedProviderFromUrl]);
+  }, [type, validTmdbId, item?.id, shouldPrioritizeWave, qualityTick, requestedProviderFromUrl]);
 
   // Auto-Fullscreen State (synced with UserDataContext preferences and localStorage)
   const [isAutoFullscreen, setIsAutoFullscreen] = useState<boolean>(() => {
@@ -295,12 +401,137 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     return () => window.removeEventListener('keydown', handleKey);
   }, []);
 
-  // Live CineSRC iframe tracking & resume anchor state (kept stable during active playback)
+  // Live CineSRC / Cinezo / Vidy iframe tracking & resume anchor state (kept stable during active playback)
   const [playerIframeElement, setPlayerIframeElement] = useState<HTMLIFrameElement | null>(null);
   const cinesrcAdapterRef = useRef<CineSRCProgressAdapter | null>(null);
+  const cinezoAdapterRef = useRef<CinezoProgressAdapter | null>(null);
+  const vidyAdapterRef = useRef<VidyProgressAdapter | null>(null);
   const [restartToken, setRestartToken] = useState<number>(0);
 
-  // Anchor embed params on explicit route/server/restart changes only (never on internalNavigation)
+  const isConfirmedAnime = animeClassification?.classification === 'anime';
+  const shouldRouteVidyAnime = selectedServer === 'vidy' && isConfirmedAnime;
+  const [vidyAniListState, setVidyAniListState] = useState<{
+    requestKey: string;
+    status: 'idle' | 'loading' | 'resolved' | 'unresolved';
+    resolution: AniListMappingResolution | null;
+  }>({ requestKey: '', status: 'idle', resolution: null });
+
+  const vidyAniListRequestKey = useMemo(() => {
+    if (!shouldRouteVidyAnime || !validTmdbId) return '';
+    return type === 'tv' ? `tv:${validTmdbId}:s${propSeasonNumber}` : `movie:${validTmdbId}`;
+  }, [shouldRouteVidyAnime, validTmdbId, type, propSeasonNumber]);
+
+  useEffect(() => {
+    if (!shouldRouteVidyAnime || !validTmdbId || !item || !vidyAniListRequestKey) {
+      setVidyAniListState({ requestKey: '', status: 'idle', resolution: null });
+      return;
+    }
+
+    const cached = anilistMappingService.getCachedMapping(
+      type,
+      validTmdbId,
+      type === 'tv' ? propSeasonNumber : 1
+    );
+    if (cached && cached.status === 'resolved' && cached.anilistId) {
+      setVidyAniListState({
+        requestKey: vidyAniListRequestKey,
+        status: 'resolved',
+        resolution: cached
+      });
+      return;
+    }
+
+    // For TV Season > 1, wait for TMDB season metadata if still loading so year/episode matching is exact
+    const seasonMetaForTarget =
+      type === 'tv' && currentSeason?.seasonNumber === propSeasonNumber ? currentSeason : null;
+    if (type === 'tv' && propSeasonNumber > 1 && !seasonMetaForTarget) {
+      setVidyAniListState({
+        requestKey: vidyAniListRequestKey,
+        status: 'loading',
+        resolution: null
+      });
+      return;
+    }
+
+    let active = true;
+    setVidyAniListState({
+      requestKey: vidyAniListRequestKey,
+      status: 'loading',
+      resolution: null
+    });
+
+    anilistMappingService
+      .resolveAniListId({
+        tmdbId: validTmdbId,
+        type,
+        title: item.title,
+        originalTitle: item.originalTitle,
+        releaseDate: item.releaseDate,
+        seasonNumber: type === 'tv' ? propSeasonNumber : undefined,
+        episodeNumber: type === 'tv' ? propEpisodeNumber : undefined,
+        seasonAirDate: seasonMetaForTarget?.airDate,
+        seasonEpisodeCount: seasonMetaForTarget?.episodes?.length,
+        isConfirmedAnime: true
+      })
+      .then((resolution) => {
+        if (!active) return;
+        setVidyAniListState({
+          requestKey: vidyAniListRequestKey,
+          status: resolution.status === 'resolved' && resolution.anilistId ? 'resolved' : 'unresolved',
+          resolution
+        });
+      })
+      .catch(() => {
+        if (!active) return;
+        setVidyAniListState({
+          requestKey: vidyAniListRequestKey,
+          status: 'unresolved',
+          resolution: null
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    shouldRouteVidyAnime,
+    validTmdbId,
+    item?.id,
+    item?.title,
+    item?.originalTitle,
+    item?.releaseDate,
+    type,
+    propSeasonNumber,
+    propEpisodeNumber,
+    currentSeason?.seasonNumber,
+    currentSeason?.airDate,
+    currentSeason?.episodes?.length,
+    vidyAniListRequestKey
+  ]);
+
+  const resolvedVidyAnilistId = useMemo(() => {
+    if (!shouldRouteVidyAnime) return null;
+    if (
+      vidyAniListState.requestKey === vidyAniListRequestKey &&
+      vidyAniListState.status === 'resolved' &&
+      vidyAniListState.resolution?.anilistId
+    ) {
+      return vidyAniListState.resolution.anilistId;
+    }
+    if (validTmdbId) {
+      const syncCached = anilistMappingService.getCachedMapping(
+        type,
+        validTmdbId,
+        type === 'tv' ? propSeasonNumber : 1
+      );
+      if (syncCached?.status === 'resolved' && syncCached.anilistId) {
+        return syncCached.anilistId;
+      }
+    }
+    return null;
+  }, [shouldRouteVidyAnime, vidyAniListState, vidyAniListRequestKey, validTmdbId, type, propSeasonNumber]);
+
+  // Anchor embed params on explicit route/server/restart/anime-stage changes only (never on internalNavigation)
   const [iframeAnchor, setIframeAnchor] = useState<{
     type: 'movie' | 'tv';
     tmdbId: number | null;
@@ -308,14 +539,47 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     episode: number;
     provider: string;
     restartToken: number;
+    prioritizeWave: boolean;
+    animeStage: AnimeCineSrcStage;
+    manualCineSrcServer: string | null;
+    vidyAnime: boolean;
+    vidyAnilistId: number | null;
   }>(() => ({
     type,
     tmdbId: validTmdbId,
     season: propSeasonNumber,
     episode: propEpisodeNumber,
     provider: selectedServer,
-    restartToken: 0
+    restartToken: 0,
+    prioritizeWave: false,
+    animeStage: 'wave',
+    manualCineSrcServer: null,
+    vidyAnime: false,
+    vidyAnilistId: null
   }));
+
+  // Initialize / reset the Wave -> Orbit -> Aurora -> Remaining session tracker when starting a title/episode
+  useEffect(() => {
+    if (!validTmdbId || selectedServer !== 'cinesrc' || !shouldPrioritizeWave) {
+      animeTrackerRef.current = null;
+      setAnimeSessionSnapshot(null);
+      setAnimeStage('wave');
+      return;
+    }
+
+    const tracker = new AnimeCineSrcSessionTracker({
+      tmdbId: validTmdbId,
+      mediaType: type,
+      seasonNumber: type === 'tv' ? propSeasonNumber : undefined,
+      episodeNumber: type === 'tv' ? propEpisodeNumber : undefined,
+      animeFallbackActive: !manualCineSrcServer,
+      manualServerId: manualCineSrcServer
+    });
+    animeTrackerRef.current = tracker;
+    const initialSnap = tracker.getSnapshot();
+    setAnimeStage(initialSnap.activeStage);
+    setAnimeSessionSnapshot(initialSnap);
+  }, [type, validTmdbId, propSeasonNumber, propEpisodeNumber, selectedServer, shouldPrioritizeWave, restartToken, manualCineSrcServer]);
 
   useEffect(() => {
     setIframeAnchor({
@@ -324,9 +588,26 @@ export const WatchPage: React.FC<WatchPageProps> = ({
       season: propSeasonNumber,
       episode: propEpisodeNumber,
       provider: selectedServer,
-      restartToken
+      restartToken,
+      prioritizeWave: selectedServer === 'cinesrc' && shouldPrioritizeWave,
+      animeStage,
+      manualCineSrcServer,
+      vidyAnime: shouldRouteVidyAnime,
+      vidyAnilistId: shouldRouteVidyAnime ? resolvedVidyAnilistId : null
     });
-  }, [type, validTmdbId, propSeasonNumber, propEpisodeNumber, selectedServer, restartToken]);
+  }, [
+    type,
+    validTmdbId,
+    propSeasonNumber,
+    propEpisodeNumber,
+    selectedServer,
+    restartToken,
+    shouldPrioritizeWave,
+    animeStage,
+    manualCineSrcServer,
+    shouldRouteVidyAnime,
+    resolvedVidyAnilistId
+  ]);
 
   // Resolve resume position synchronously from scoped localStorage when anchor changes (never mutating on 5s ticks)
   const progressRecordsRef = useRef(allProgressRecords);
@@ -335,7 +616,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   }, [allProgressRecords]);
 
   const anchorResumeSeconds = useMemo(() => {
-    if (!iframeAnchor.tmdbId || iframeAnchor.provider !== 'cinesrc') return 0;
+    if (!iframeAnchor.tmdbId || (iframeAnchor.provider !== 'cinesrc' && iframeAnchor.provider !== 'vidy')) return 0;
     if (isRestartInUrl || iframeAnchor.restartToken > 0) return 0;
 
     const syncSec = playbackProgressManager.getItemResumeSecondsSync(
@@ -467,16 +748,39 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   // Generate dynamic Player URL via selected ULTRA+ Server Provider using central adapter layer
   // Never emit any playback embed URL while restricted or while age classification is pending
   const embedUrl = useMemo(() => {
-    if (!iframeAnchor.tmdbId || !accessDecision.allowed) return '';
+    if (
+      !iframeAnchor.tmdbId ||
+      !accessDecision.allowed ||
+      isDoomsdayLocked ||
+      showPrePlaybackProtection ||
+      (isProviderProtectionScreenEligible(iframeAnchor.provider) && showPrePlaybackProtection)
+    ) {
+      return '';
+    }
     try {
       if (iframeAnchor.provider === 'ultraplayer' && !item?.imdbId) {
         return '';
       }
+      if (iframeAnchor.provider === 'vidy' && iframeAnchor.vidyAnime && !iframeAnchor.vidyAnilistId) {
+        return '';
+      }
+      const animePriorityServer =
+        iframeAnchor.provider === 'cinesrc' && iframeAnchor.prioritizeWave
+          ? resolveCineSrcPriorityParamForStage(iframeAnchor.animeStage, iframeAnchor.manualCineSrcServer)
+          : undefined;
+      const supportsResumeQuery = iframeAnchor.provider === 'cinesrc' || iframeAnchor.provider === 'vidy';
       return iframeAnchor.type === 'movie'
         ? buildMovieUrl(iframeAnchor.provider, iframeAnchor.tmdbId, item?.imdbId, {
             autoPlay: isAutoplayEnabled,
-            resumeSeconds: iframeAnchor.provider === 'cinesrc' && anchorResumeSeconds >= 5 ? anchorResumeSeconds : undefined,
-            disableContinuePrompt: true
+            resumeSeconds: supportsResumeQuery && anchorResumeSeconds >= 5 ? anchorResumeSeconds : undefined,
+            disableContinuePrompt: true,
+            prioritizeServer: animePriorityServer,
+            isAnime: iframeAnchor.provider === 'vidy' ? iframeAnchor.vidyAnime : undefined,
+            anilistId:
+              iframeAnchor.provider === 'vidy' && iframeAnchor.vidyAnime
+                ? iframeAnchor.vidyAnilistId || undefined
+                : undefined,
+            vidyColor: iframeAnchor.provider === 'vidy' ? VIDY_DEFAULT_ACCENT_COLOR : undefined
           })
         : buildEpisodeUrl(
             iframeAnchor.provider,
@@ -487,15 +791,22 @@ export const WatchPage: React.FC<WatchPageProps> = ({
             {
               autoPlay: isAutoplayEnabled,
               autoNext: preferences.autoplayNextEpisode,
-              resumeSeconds: iframeAnchor.provider === 'cinesrc' && anchorResumeSeconds >= 5 ? anchorResumeSeconds : undefined,
-              disableContinuePrompt: true
+              resumeSeconds: supportsResumeQuery && anchorResumeSeconds >= 5 ? anchorResumeSeconds : undefined,
+              disableContinuePrompt: true,
+              prioritizeServer: animePriorityServer,
+              isAnime: iframeAnchor.provider === 'vidy' ? iframeAnchor.vidyAnime : undefined,
+              anilistId:
+                iframeAnchor.provider === 'vidy' && iframeAnchor.vidyAnime
+                  ? iframeAnchor.vidyAnilistId || undefined
+                  : undefined,
+              vidyColor: iframeAnchor.provider === 'vidy' ? VIDY_DEFAULT_ACCENT_COLOR : undefined
             }
           );
     } catch (err) {
       console.warn('[WatchPage] URL generation error:', err);
       return '';
     }
-  }, [iframeAnchor, accessDecision.allowed, isAutoplayEnabled, preferences.autoplayNextEpisode, item?.imdbId, anchorResumeSeconds]);
+  }, [iframeAnchor, accessDecision.allowed, isDoomsdayLocked, showPrePlaybackProtection, isAutoplayEnabled, preferences.autoplayNextEpisode, item?.imdbId, anchorResumeSeconds]);
 
   // Load Metadata from TMDB
   useEffect(() => {
@@ -720,6 +1031,65 @@ export const WatchPage: React.FC<WatchPageProps> = ({
           onNavigateRef.current(`/watch/tv/${validTmdbId}/${payload.season}/${payload.episode}`);
         }
       },
+      onReady: () => {
+        if (animeTrackerRef.current) {
+          animeTrackerRef.current.handleReady();
+          setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+        }
+      },
+      onLoadedMetadata: (dur) => {
+        if (animeTrackerRef.current) {
+          animeTrackerRef.current.handleLoadedMetadata(dur);
+          setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+        }
+      },
+      onPlay: () => {
+        if (animeTrackerRef.current) {
+          animeTrackerRef.current.handlePlay();
+          setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+        }
+      },
+      onTimeUpdate: (pos) => {
+        if (animeTrackerRef.current) {
+          animeTrackerRef.current.handleTimeUpdate(pos);
+          setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+        }
+      },
+      onSourceUsed: (sourceId) => {
+        setCinesrcActiveSource(sourceId);
+        if (animeTrackerRef.current) {
+          const res = animeTrackerRef.current.handleSourceUsed(sourceId);
+          setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+          if (res.shouldAdvance) {
+            setAnimeStage(res.nextStage);
+            if (res.nextStage !== 'exhausted') {
+              const nextLabel =
+                res.nextStage === 'remaining'
+                  ? 'Remaining CineSrc servers'
+                  : formatCineSrcServerLabel(res.nextStage);
+              showToast(`${res.reason || 'Server unavailable'} — switching to ${nextLabel}`, 'info');
+            }
+          }
+        }
+      },
+      onError: (msg) => {
+        if (animeTrackerRef.current) {
+          const res = animeTrackerRef.current.handleError(msg);
+          setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+          if (res.shouldAdvance) {
+            setAnimeStage(res.nextStage);
+            if (res.nextStage !== 'exhausted') {
+              const nextLabel =
+                res.nextStage === 'remaining'
+                  ? 'Remaining CineSrc servers'
+                  : formatCineSrcServerLabel(res.nextStage);
+              showToast(`${nextLabel} fallback active`, 'info');
+            } else {
+              showToast('All CineSrc anime servers failed. Choose another server or provider.', 'error');
+            }
+          }
+        }
+      },
       onClose: () => {
         onNavigateRef.current(`/${type}/${validTmdbId}`);
       }
@@ -745,12 +1115,328 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     iframeAnchor.restartToken,
     anchorResumeSeconds,
     isRestartInUrl,
-    movie?.runtime
+    movie?.runtime,
+    showToast
+  ]);
+
+  // Anime stage readiness watchdog: never leave anime playback stuck indefinitely waiting on a dead server
+  useEffect(() => {
+    if (
+      selectedServer !== 'cinesrc' ||
+      !shouldPrioritizeWave ||
+      !accessDecision.allowed ||
+      !playerIframeElement ||
+      manualCineSrcServer ||
+      animeStage === 'manual' ||
+      animeStage === 'exhausted' ||
+      animeSessionSnapshot?.playbackConfirmed ||
+      animeSessionSnapshot?.userManuallyChangedServer
+    ) {
+      return;
+    }
+
+    const timeoutMs =
+      animeStage === 'remaining' ? CINESRC_REMAINING_TIMEOUT_MS : CINESRC_STAGE_TIMEOUT_MS;
+    const timer = window.setTimeout(() => {
+      const tracker = animeTrackerRef.current;
+      if (!tracker) return;
+      const res = tracker.handleTimeout(timeoutMs);
+      setAnimeSessionSnapshot(tracker.getSnapshot());
+      if (res.shouldAdvance) {
+        setAnimeStage(res.nextStage);
+        if (res.nextStage !== 'exhausted') {
+          const nextLabel =
+            res.nextStage === 'remaining'
+              ? 'Remaining CineSrc servers'
+              : formatCineSrcServerLabel(res.nextStage);
+          showToast(`${formatCineSrcServerLabel(animeStage)} timed out — trying ${nextLabel}`, 'info');
+        } else {
+          showToast('CineSrc anime fallback sequence exhausted. Select another provider or retry.', 'error');
+        }
+      }
+    }, timeoutMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    selectedServer,
+    shouldPrioritizeWave,
+    accessDecision.allowed,
+    playerIframeElement,
+    manualCineSrcServer,
+    animeStage,
+    animeSessionSnapshot?.playbackConfirmed,
+    animeSessionSnapshot?.userManuallyChangedServer,
+    showToast
+  ]);
+
+  // Verified Cinezo postMessage Progress Synchronization (PLAYER_EVENT + MEDIA_DATA)
+  useEffect(() => {
+    if (
+      selectedServer !== 'cinezo' ||
+      !playerIframeElement ||
+      !validTmdbId ||
+      !itemRef.current ||
+      !accessDecision.allowed
+    ) {
+      cinezoAdapterRef.current?.destroy();
+      cinezoAdapterRef.current = null;
+      return;
+    }
+
+    const syncSavedSec = playbackProgressManager.getItemResumeSecondsSync(
+      activeScopeRef.current,
+      type,
+      validTmdbId,
+      type === 'tv' ? iframeAnchor.season : undefined,
+      type === 'tv' ? iframeAnchor.episode : undefined
+    );
+    const key = buildProgressKey(
+      validTmdbId,
+      type,
+      type === 'tv' ? iframeAnchor.season : undefined,
+      type === 'tv' ? iframeAnchor.episode : undefined
+    );
+    const storedFallback = progressRecordsRef.current.find(
+      (r) => buildProgressKey(r.tmdbId, r.type, r.seasonNumber, r.episodeNumber) === key
+    );
+    const priorSavedSeconds =
+      syncSavedSec >= 5
+        ? syncSavedSec
+        : storedFallback &&
+          !storedFallback.completed &&
+          storedFallback.currentTime >= 5 &&
+          storedFallback.percentage < 90
+        ? Math.floor(storedFallback.currentTime)
+        : 0;
+
+    const adapter = new CinezoProgressAdapter({
+      tmdbId: validTmdbId,
+      type,
+      seasonNumber: type === 'tv' ? iframeAnchor.season : undefined,
+      episodeNumber: type === 'tv' ? iframeAnchor.episode : undefined,
+      getIframeElement: () => playerIframeElement,
+      priorSavedPositionSeconds: priorSavedSeconds,
+      checkpointIntervalMs: 5000,
+      onCheckpoint: (cp) => {
+        const activeMeta = itemRef.current;
+        if (!activeMeta) return;
+        const epList = currentSeasonRef.current?.episodes || [];
+        const matchedEp =
+          cp.type === 'tv'
+            ? epList.find(
+                (e) => e.seasonNumber === cp.seasonNumber && e.episodeNumber === cp.episodeNumber
+              )
+            : undefined;
+
+        const dur =
+          cp.duration > 0
+            ? cp.duration
+            : cp.type === 'movie'
+            ? (activeMeta.runtime || 0) * 60
+            : (matchedEp?.runtime || activeMeta.runtime || 0) * 60;
+        const pct = cp.explicitEnded
+          ? 100
+          : dur > 0
+          ? Math.min(100, Math.max(0, Math.round((cp.currentTime / dur) * 1000) / 10))
+          : 0;
+        const nowIso = new Date().toISOString();
+
+        void saveProgressRef.current({
+          contentId: cp.tmdbId,
+          tmdbId: cp.tmdbId,
+          type: cp.type,
+          title: activeMeta.title,
+          posterPath: activeMeta.posterPath,
+          backdropPath: activeMeta.backdropPath,
+          releaseDate: activeMeta.releaseDate,
+          seasonNumber: cp.seasonNumber,
+          episodeNumber: cp.episodeNumber,
+          episodeTitle: matchedEp?.title,
+          currentTime: cp.currentTime,
+          duration: dur,
+          percentage: pct,
+          completed: Boolean(cp.explicitEnded || (dur >= 60 && pct >= 90) || pct >= 95),
+          providerId: 'cinezo',
+          hiddenFromContinueWatching: false,
+          lastWatchedAt: nowIso,
+          updatedAt: nowIso
+        });
+      },
+      onEpisodeChange: ({ season, episode }) => {
+        if (type !== 'tv') return;
+        adapter.updateActiveEpisode(season, episode, true);
+        setInternalEpisodeOverride({ season, episode });
+        try {
+          window.history.replaceState(
+            null,
+            '',
+            `#/watch/tv/${validTmdbId}/${season}/${episode}?provider=cinezo`
+          );
+        } catch {
+          // ignore history restriction
+        }
+      }
+    });
+
+    cinezoAdapterRef.current = adapter;
+
+    return () => {
+      adapter.destroy();
+      if (cinezoAdapterRef.current === adapter) {
+        cinezoAdapterRef.current = null;
+      }
+    };
+  }, [
+    selectedServer,
+    playerIframeElement,
+    validTmdbId,
+    item?.id,
+    type,
+    accessDecision.allowed,
+    iframeAnchor.season,
+    iframeAnchor.episode
+  ]);
+
+  // Verified Vidy.st postMessage Progress Synchronization (PLAYER_EVENT + MEDIA_DATA)
+  useEffect(() => {
+    if (
+      selectedServer !== 'vidy' ||
+      !playerIframeElement ||
+      !validTmdbId ||
+      !itemRef.current ||
+      !accessDecision.allowed ||
+      (iframeAnchor.vidyAnime && !iframeAnchor.vidyAnilistId)
+    ) {
+      vidyAdapterRef.current?.destroy();
+      vidyAdapterRef.current = null;
+      return;
+    }
+
+    const syncSavedSec = playbackProgressManager.getItemResumeSecondsSync(
+      activeScopeRef.current,
+      type,
+      validTmdbId,
+      type === 'tv' ? iframeAnchor.season : undefined,
+      type === 'tv' ? iframeAnchor.episode : undefined
+    );
+    const key = buildProgressKey(
+      validTmdbId,
+      type,
+      type === 'tv' ? iframeAnchor.season : undefined,
+      type === 'tv' ? iframeAnchor.episode : undefined
+    );
+    const storedFallback = progressRecordsRef.current.find(
+      (r) => buildProgressKey(r.tmdbId, r.type, r.seasonNumber, r.episodeNumber) === key
+    );
+    const priorSavedSeconds =
+      isRestartInUrl || iframeAnchor.restartToken > 0
+        ? 0
+        : syncSavedSec >= 5
+        ? syncSavedSec
+        : storedFallback &&
+          !storedFallback.completed &&
+          storedFallback.currentTime >= 5 &&
+          storedFallback.percentage < 90
+        ? Math.floor(storedFallback.currentTime)
+        : 0;
+
+    const adapter = new VidyProgressAdapter({
+      tmdbId: validTmdbId,
+      type,
+      vidyMediaType: iframeAnchor.vidyAnime ? 'anime' : type,
+      anilistId: iframeAnchor.vidyAnime ? iframeAnchor.vidyAnilistId || undefined : undefined,
+      seasonNumber: type === 'tv' ? iframeAnchor.season : undefined,
+      episodeNumber: type === 'tv' ? iframeAnchor.episode : undefined,
+      getIframeElement: () => playerIframeElement,
+      priorSavedPositionSeconds: priorSavedSeconds,
+      checkpointIntervalMs: 5000,
+      onCheckpoint: (cp) => {
+        const activeMeta = itemRef.current;
+        if (!activeMeta) return;
+        const epList = currentSeasonRef.current?.episodes || [];
+        const matchedEp =
+          cp.type === 'tv'
+            ? epList.find(
+                (e) => e.seasonNumber === cp.seasonNumber && e.episodeNumber === cp.episodeNumber
+              )
+            : undefined;
+
+        const dur =
+          cp.duration > 0
+            ? cp.duration
+            : cp.type === 'movie'
+            ? (activeMeta.runtime || 0) * 60
+            : (matchedEp?.runtime || activeMeta.runtime || 0) * 60;
+        const pct = cp.explicitEnded
+          ? 100
+          : dur > 0
+          ? Math.min(100, Math.max(0, Math.round((cp.currentTime / dur) * 1000) / 10))
+          : 0;
+        const nowIso = new Date().toISOString();
+
+        void saveProgressRef.current({
+          contentId: cp.tmdbId,
+          tmdbId: cp.tmdbId,
+          type: cp.type,
+          title: activeMeta.title,
+          posterPath: activeMeta.posterPath,
+          backdropPath: activeMeta.backdropPath,
+          releaseDate: activeMeta.releaseDate,
+          seasonNumber: cp.seasonNumber,
+          episodeNumber: cp.episodeNumber,
+          episodeTitle: matchedEp?.title,
+          currentTime: cp.currentTime,
+          duration: dur,
+          percentage: pct,
+          completed: Boolean(cp.explicitEnded || (dur >= 60 && pct >= 90) || pct >= 95),
+          providerId: 'vidy',
+          hiddenFromContinueWatching: false,
+          lastWatchedAt: nowIso,
+          updatedAt: nowIso
+        });
+      },
+      onEpisodeChange: ({ season, episode }) => {
+        if (type !== 'tv') return;
+        adapter.updateActiveEpisode(season, episode, true);
+        setInternalEpisodeOverride({ season, episode });
+        try {
+          window.history.replaceState(
+            null,
+            '',
+            `#/watch/tv/${validTmdbId}/${season}/${episode}?provider=vidy`
+          );
+        } catch {
+          // ignore history restriction
+        }
+      }
+    });
+
+    vidyAdapterRef.current = adapter;
+
+    return () => {
+      adapter.destroy();
+      if (vidyAdapterRef.current === adapter) {
+        vidyAdapterRef.current = null;
+      }
+    };
+  }, [
+    selectedServer,
+    playerIframeElement,
+    validTmdbId,
+    item?.id,
+    type,
+    accessDecision.allowed,
+    iframeAnchor.season,
+    iframeAnchor.episode,
+    iframeAnchor.restartToken,
+    iframeAnchor.vidyAnime,
+    iframeAnchor.vidyAnilistId,
+    isRestartInUrl
   ]);
 
   // Register backend playback session with active agePolicy + overrideToken and enforce 403 AGE_RESTRICTED gate
   useEffect(() => {
-    if (!validTmdbId || !item || !accessDecision.allowed) return;
+    if (!validTmdbId || !item || !accessDecision.allowed || isDoomsdayLocked) return;
     let active = true;
 
     const recordSession = async () => {
@@ -767,7 +1453,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
           overrideToken
         });
       } catch (err: any) {
-        if (active && (err?.status === 403 || err?.code === 'AGE_RESTRICTED')) {
+        if (active && (err?.status === 403 || err?.code === 'AGE_RESTRICTED' || err?.code === 'TITLE_LOCKED')) {
           setServerAgeLockReason(
             err?.message || 'Playback blocked by active parental age restriction policy.'
           );
@@ -790,6 +1476,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     selectedServer,
     item?.imdbId,
     accessDecision.allowed,
+    isDoomsdayLocked,
     activeAgePolicy,
     overrideToken
   ]);
@@ -856,7 +1543,11 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
   const handleNavigateEpisode = (sNum: number, epNum: number) => {
     setInternalEpisodeOverride(null);
-    onNavigate(`/watch/tv/${tmdbId}/${sNum}/${epNum}`);
+    const providerSuffix =
+      hasManualServerOverrideRef.current || requestedProviderFromUrl
+        ? `?provider=${encodeURIComponent(selectedServer)}`
+        : '';
+    onNavigate(`/watch/tv/${tmdbId}/${sNum}/${epNum}${providerSuffix}`);
   };
 
   const handleRestartFromBeginning = async () => {
@@ -927,7 +1618,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     [validTmdbId, type, qualityTick]
   );
 
-  // Provider list configuration (dynamic per-movie CineSRC 4K primary + TV-exclusive CineSRC primary)
+  // Provider list configuration (dynamic per-movie CineSRC 4K / Anime Wave primary + TV-exclusive CineSRC primary)
   const PROVIDERS_LIST = useMemo(() => {
     const baseList = getProvidersListForUI();
     const adminConfigs = qualityClassificationService.getProviderConfigs();
@@ -941,14 +1632,25 @@ export const WatchPage: React.FC<WatchPageProps> = ({
       .map((p) => {
         if (type === 'tv') {
           if (p.id === 'cinesrc') {
-            return { ...p, priority: 0, tier: 'primary' as const, badge: 'Primary (TV)' };
+            return {
+              ...p,
+              priority: 0,
+              tier: 'primary' as const,
+              badge: shouldPrioritizeWave ? 'Primary (Wave)' : 'Primary (TV)'
+            };
           }
           if (p.id === 'cinezo') {
             return { ...p, priority: 1, tier: 'alternative' as const, badge: 'Choice' };
           }
-        } else if (cinesrcMoviePrimary) {
+        } else if (cinesrcMoviePrimary || shouldPrioritizeWave) {
           if (p.id === 'cinesrc') {
-            return { ...p, priority: 0, tier: 'primary' as const, badge: 'Primary (4K)', quality: '4K' };
+            return {
+              ...p,
+              priority: 0,
+              tier: 'primary' as const,
+              badge: shouldPrioritizeWave ? 'Anime · Wave' : 'Primary (4K)',
+              quality: cinesrcMoviePrimary ? '4K' : p.quality
+            };
           }
           if (p.id === 'cinezo') {
             return { ...p, priority: 1, tier: 'alternative' as const, badge: 'Alternative' };
@@ -957,13 +1659,13 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         return p;
       })
       .sort((a, b) => {
-        if (a.id === 'cinesrc' && (type === 'tv' || cinesrcMoviePrimary)) return -1;
-        if (b.id === 'cinesrc' && (type === 'tv' || cinesrcMoviePrimary)) return 1;
+        if (a.id === 'cinesrc' && (type === 'tv' || cinesrcMoviePrimary || shouldPrioritizeWave)) return -1;
+        if (b.id === 'cinesrc' && (type === 'tv' || cinesrcMoviePrimary || shouldPrioritizeWave)) return 1;
         const pa = configMap.get(a.id)?.priority ?? a.priority;
         const pb = configMap.get(b.id)?.priority ?? b.priority;
         return pa - pb;
       });
-  }, [qualityTick, selectedServer, type, cinesrcMoviePrimary]);
+  }, [qualityTick, selectedServer, type, cinesrcMoviePrimary, shouldPrioritizeWave]);
 
   const platformSettings = useMemo(() => qualityClassificationService.getPlatformSettings(), [qualityTick]);
   const cinezoQualityRecord = useMemo(
@@ -982,6 +1684,45 @@ export const WatchPage: React.FC<WatchPageProps> = ({
     () => type === 'movie' && qualityClassificationService.isMovie4KEligible(validTmdbId, 'movie', 'cinezo'),
     [validTmdbId, type, qualityTick]
   );
+
+  // Avengers: Doomsday Gatekeeper Lock (checked before loading/error so direct links are immediately blocked)
+  if (isDoomsdayLocked) {
+    return (
+      <div className="min-h-screen bg-[#07080B] text-slate-100 flex items-center justify-center p-6">
+        <div className="w-full max-w-lg rounded-3xl bg-[#0C0F16] border border-red-500/25 p-8 text-center space-y-6 shadow-2xl">
+          <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center mx-auto text-red-400">
+            <Lock className="w-8 h-8" />
+          </div>
+          <div className="space-y-3">
+            <span className="inline-flex items-center px-3 py-1 rounded-full text-[11px] font-bold tracking-wider uppercase bg-red-500/10 text-red-400 border border-red-500/20">
+              Cinema Gatekeeper
+            </span>
+            <h1 className="text-2xl font-extrabold text-white tracking-tight">
+              Locked — Cinema Viewing Only
+            </h1>
+            <p className="text-sm text-slate-300 leading-relaxed">
+              {AVENGERS_DOOMSDAY_LOCK_MESSAGE}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <button
+              onClick={handleBackToDetail}
+              className="px-6 py-3 rounded-full bg-white text-black hover:bg-slate-200 text-xs font-bold inline-flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>Back to Title</span>
+            </button>
+            <button
+              onClick={() => onNavigate('/')}
+              className="px-6 py-3 rounded-full bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer transition-colors"
+            >
+              Browse Catalog
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   // Cinematic Stream Preparation Loader (Fail closed while restricted classification is still loading)
   if (isLoading || (item && policyRestricted && isClassificationLoading && !parentalOverrideValid)) {
@@ -1016,7 +1757,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
             ULTRASTREAM couldn&apos;t load this {type === 'tv' ? 'episode' : 'title'} right now.
           </p>
         </div>
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+        <div data-tv-zone="watch-error" className="flex flex-wrap items-center justify-center gap-3 pt-2">
           <button
             onClick={() => window.location.reload()}
             className="px-5 py-2.5 rounded-xl bg-white hover:bg-slate-200 text-black text-xs font-bold flex items-center gap-2 transition-colors shadow-lg"
@@ -1041,6 +1782,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
       </div>
     );
   }
+
 
   // Hard Parental Lock Gate (never mounts iframe or player controls when blocked)
   if (!accessDecision.allowed) {
@@ -1095,9 +1837,9 @@ export const WatchPage: React.FC<WatchPageProps> = ({
               </p>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <div data-tv-zone="watch-restricted" className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
-              onClick={() => onNavigate('/')}
+              onClick={() => onNavigate('__BACK__')}
               className="px-5 py-2.5 rounded-full bg-white text-black hover:bg-slate-200 text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -1122,7 +1864,10 @@ export const WatchPage: React.FC<WatchPageProps> = ({
   return (
     <div className="min-h-screen bg-[#07080B] text-slate-100 pb-28 relative selection:bg-white selection:text-black selection:text-white">
       {/* Top Atmospheric Header Bar */}
-      <header className="sticky top-0 z-40 bg-[#07080B]/90 backdrop-blur-xl border-b border-slate-800/80 px-4 sm:px-8 py-3.5 transition-all">
+      <header
+        data-tv-zone="watch-header"
+        className="sticky top-0 z-40 bg-[#07080B]/90 backdrop-blur-xl border-b border-slate-800/80 px-4 sm:px-8 py-3.5 transition-all"
+      >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-4">
           {/* Back Button & Title Breadcrumb */}
           <div className="flex items-center gap-3 min-w-0">
@@ -1164,6 +1909,31 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 ) : (
                   <span className="hidden sm:inline-block text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-white/10 text-slate-300 border border-white/10">
                     {activeQualityRecord?.maxResolution || '1080p HD'}
+                  </span>
+                )}
+                {animeClassification?.classification === 'anime' && (
+                  <span
+                    className="hidden sm:inline-flex items-center gap-1 text-[10px] uppercase font-mono font-bold px-2 py-0.5 rounded bg-sky-500/20 text-sky-200 border border-sky-400/35"
+                    title={animeClassification.reasons.join(' • ')}
+                  >
+                    <span>Anime</span>
+                    {selectedServer === 'cinesrc' && shouldPrioritizeWave && (
+                      <span className="text-emerald-300">
+                        •{' '}
+                        {cinesrcActiveSource
+                          ? cinesrcActiveSource.toUpperCase()
+                          : animeStage === 'remaining'
+                          ? 'REMAINING'
+                          : animeStage === 'manual' && manualCineSrcServer
+                          ? manualCineSrcServer.toUpperCase()
+                          : animeStage.toUpperCase()}
+                      </span>
+                    )}
+                    {selectedServer === 'vidy' && resolvedVidyAnilistId && (
+                      <span className="text-emerald-300">
+                        • ANILIST #{resolvedVidyAnilistId}
+                      </span>
+                    )}
                   </span>
                 )}
               </div>
@@ -1241,6 +2011,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         {/* Playback Control Toolbar & Stream Server Selector */}
         <div
           id="provider-selector-section"
+          data-tv-zone="watch-providers"
           className="flex items-center justify-between flex-wrap gap-3 p-3 rounded-2xl bg-slate-900/85 border border-slate-800/90 backdrop-blur-xl shadow-xl"
         >
           {/* Stream Server Selector Pills */}
@@ -1346,28 +2117,17 @@ export const WatchPage: React.FC<WatchPageProps> = ({
               <span className="hidden sm:inline">Autoplay</span>
             </button>
 
-            {/* Playback Protection Center Button */}
+            {/* Playback Protection & Help Centre Button */}
             <button
-              onClick={() => setIsProtectionModalOpen(true)}
+              onClick={() => {
+                setProtectionModalTab('help');
+                setIsProtectionModalOpen(true);
+              }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-950/80 hover:bg-slate-800 border border-slate-700/80 text-slate-300 hover:text-white text-xs font-semibold shrink-0 transition-colors cursor-pointer"
-              title="Open Playback Protection Center"
+              title="Open Player Help & Protection Centre"
             >
-              {protectionReport?.protectionStatus === 'protected' ? (
-                <>
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-                  <span className="hidden sm:inline">Protected</span>
-                </>
-              ) : protectionReport?.isOpera ? (
-                <>
-                  <Shield className="w-3.5 h-3.5 text-indigo-400" />
-                  <span className="hidden sm:inline">Opera</span>
-                </>
-              ) : (
-                <>
-                  <Shield className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="hidden sm:inline">Shield</span>
-                </>
-              )}
+              <Shield className="w-3.5 h-3.5 text-slate-300" />
+              <span className="hidden sm:inline">Help</span>
             </button>
           </div>
         </div>
@@ -1375,7 +2135,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         {/* Honest Playback Progress Sync & Resume Status Strip */}
         <div className="flex items-center justify-between flex-wrap gap-2 px-3.5 py-2 rounded-xl bg-slate-900/60 border border-slate-800/80 text-xs">
           <div className="flex items-center gap-2.5 flex-wrap">
-            {selectedServer === 'cinesrc' ? (
+            {selectedServer === 'cinesrc' || selectedServer === 'cinezo' || selectedServer === 'vidy' ? (
               <>
                 <span
                   className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg font-bold border ${
@@ -1412,11 +2172,29 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                   </span>
                 </span>
 
-                {anchorResumeSeconds >= 5 && (
+                {(selectedServer === 'cinesrc' || selectedServer === 'vidy') && anchorResumeSeconds >= 5 && (
                   <span className="text-slate-300 font-medium">
                     Resumed at <strong className="text-white font-mono">{formatPlaybackTime(anchorResumeSeconds)}</strong>
                   </span>
                 )}
+
+                {selectedServer === 'vidy' && shouldRouteVidyAnime && resolvedVidyAnilistId && (
+                  <span className="text-sky-300 font-mono text-[11px]">
+                    AniList #{resolvedVidyAnilistId}
+                  </span>
+                )}
+
+                {selectedServer === 'cinezo' &&
+                  currentTitleProgress &&
+                  currentTitleProgress.currentTime >= 5 &&
+                  !currentTitleProgress.completed && (
+                    <span
+                      className="text-slate-300 font-medium"
+                      title="Cinezo stores its own resume position in same-browser player storage; external timestamp seek is not exposed by Cinezo."
+                    >
+                      Same-browser resume via Cinezo
+                    </span>
+                  )}
 
                 {currentTitleProgress && currentTitleProgress.currentTime >= 5 && (
                   <span className="text-slate-400 font-mono text-[11px]">
@@ -1428,31 +2206,46 @@ export const WatchPage: React.FC<WatchPageProps> = ({
               </>
             ) : (
               <span className="text-slate-400">
-                Automatic progress sync is currently active on <strong className="text-slate-200">CineSRC</strong> only.
+                Automatic progress sync is active on <strong className="text-slate-200">Cinezo</strong>, <strong className="text-slate-200">CineSRC</strong>, and <strong className="text-slate-200">Vidy</strong>.
               </span>
             )}
           </div>
 
-          {selectedServer === 'cinesrc' && currentTitleProgress && currentTitleProgress.currentTime >= 5 && (
-            <button
-              type="button"
-              onClick={handleRestartFromBeginning}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold transition-colors cursor-pointer"
-              title="Start playback from 0:00 without removing watch history"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Start Over</span>
-            </button>
+          {(selectedServer === 'cinesrc' || selectedServer === 'vidy') && currentTitleProgress && currentTitleProgress.currentTime >= 5 && (
+            <div data-tv-zone="watch-start-over">
+              <button
+                type="button"
+                onClick={handleRestartFromBeginning}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                title="Start playback from 0:00 without removing watch history"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>Start Over</span>
+              </button>
+            </div>
           )}
         </div>
 
         {/* Provider-Specific Quality & Server Status Notice */}
         {type === 'movie' && selectedServer === 'cinesrc' && (
-          <div className="px-3.5 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-3 flex-wrap">
+          <div data-tv-zone="watch-provider-notice" className="px-3.5 py-2 rounded-xl bg-slate-900/80 border border-slate-800 text-xs text-slate-300 flex items-center justify-between gap-3 flex-wrap">
             <span>
               {cinesrcMoviePrimary ? (
                 <>
                   <strong className="text-amber-300">CineSRC (Primary for this 4K Movie)</strong> is active — promoted in real time for 4K playback.
+                </>
+              ) : shouldPrioritizeWave ? (
+                <>
+                  <strong className="text-sky-300">CineSRC Anime Priority (Wave → Orbit → Aurora)</strong> is active — active server:{' '}
+                  <strong className="text-white uppercase">
+                    {cinesrcActiveSource ||
+                      (animeStage === 'remaining'
+                        ? 'Remaining Servers'
+                        : animeStage === 'manual' && manualCineSrcServer
+                        ? manualCineSrcServer
+                        : animeStage)}
+                  </strong>
+                  {animeSessionSnapshot?.playbackConfirmed ? ' (Playing)' : '.'}
                 </>
               ) : (
                 <>
@@ -1495,10 +2288,12 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
         {/* Cinema Player Viewport Container with Dynamic Ambient Glow */}
         <div className="relative w-full">
-          {/* Dynamic Ambient Atmosphere Glow (Ambilight) */}
-          {isAmbientGlow && backdropUrl && (
+          {/* Dynamic Ambient Atmosphere Glow (Scaled by Performance Profile) */}
+          {isAmbientGlow && backdropUrl && effectiveProfile !== 'low-resource' && (
             <div
-              className="absolute -inset-4 sm:-inset-8 -z-10 rounded-3xl opacity-35 blur-3xl transition-opacity duration-1000 pointer-events-none"
+              className={`absolute -inset-4 sm:-inset-8 -z-10 rounded-3xl transition-opacity duration-500 pointer-events-none ${
+                effectiveProfile === 'efficiency' ? 'opacity-20 blur-xl' : 'opacity-35 blur-3xl'
+              }`}
               style={{
                 backgroundImage: `radial-gradient(circle at 50% 50%, rgba(168, 85, 247, 0.45), rgba(99, 102, 241, 0.25) 45%, transparent 75%), url(${backdropUrl})`,
                 backgroundSize: 'cover',
@@ -1507,8 +2302,72 @@ export const WatchPage: React.FC<WatchPageProps> = ({
             />
           )}
 
-          {/* Missing IMDb ID for ULTRAPLAYER Fallback */}
-          {selectedServer === 'ultraplayer' && !item?.imdbId ? (
+          {/* Vidy Anime Verified AniList ID Resolution / Unavailable Gate */}
+          {selectedServer === 'vidy' && shouldRouteVidyAnime && !resolvedVidyAnilistId ? (
+            vidyAniListState.status === 'unresolved' ? (
+              <div className="w-full aspect-video max-h-[82vh] min-h-[260px] sm:min-h-[380px] md:min-h-[460px] lg:min-h-[540px] xl:min-h-[640px] bg-slate-950/95 rounded-2xl overflow-hidden shadow-2xl border border-amber-500/25 flex flex-col items-center justify-center p-8 text-center space-y-6">
+                <div className="w-16 h-16 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-400 flex items-center justify-center shadow-lg shadow-amber-500/10">
+                  <AlertCircle className="w-8 h-8" />
+                </div>
+                <div className="space-y-2 max-w-lg">
+                  <h3 className="text-xl font-extrabold text-white">Vidy Anime Unavailable — AniList Match Unverified</h3>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    Vidy requires a verified AniList ID for anime playback. ULTRA+ could not confidently match{' '}
+                    <strong className="text-white">{item?.title}</strong>
+                    {type === 'tv' ? ` (Season ${effectiveSeasonNumber})` : ''} without risking an incorrect stream.
+                  </p>
+                  {vidyAniListState.resolution?.failureReason && (
+                    <p className="text-[11px] font-mono text-amber-300/90">
+                      {vidyAniListState.resolution.failureReason}
+                    </p>
+                  )}
+                </div>
+                <div data-tv-zone="watch-vidy-fallback" className="flex flex-wrap items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hasManualServerOverrideRef.current = true;
+                      setSelectedServer('cinesrc');
+                      showToast('Switched to CineSRC (Wave Anime Priority)', 'info');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-white text-black hover:bg-slate-200 text-xs font-bold transition-all shadow-md cursor-pointer"
+                  >
+                    Watch on CineSRC (Wave)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hasManualServerOverrideRef.current = true;
+                      setSelectedServer('cinezo');
+                      showToast('Switched to Cinezo', 'info');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Try Cinezo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      hasManualServerOverrideRef.current = true;
+                      setSelectedServer('vidzen');
+                      showToast('Switched to VidZen', 'info');
+                    }}
+                    className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-white text-xs font-bold transition-all cursor-pointer"
+                  >
+                    Try VidZen
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="relative w-full aspect-video max-h-[82vh] min-h-[260px] sm:min-h-[380px] md:min-h-[460px] lg:min-h-[540px] xl:min-h-[640px] bg-black rounded-2xl overflow-hidden border border-slate-800/80 shadow-2xl">
+                <UltraLoadingScreen
+                  variant="contained"
+                  title={item?.title || 'Vidy Anime'}
+                  subtitle="Verifying AniList identifier for Vidy anime playback..."
+                />
+              </div>
+            )
+          ) : selectedServer === 'ultraplayer' && !item?.imdbId ? (
             <div className="w-full aspect-video max-h-[82vh] min-h-[260px] sm:min-h-[380px] md:min-h-[460px] lg:min-h-[540px] xl:min-h-[640px] bg-slate-950/90 rounded-2xl overflow-hidden shadow-2xl border border-red-500/20 flex flex-col items-center justify-center p-8 text-center space-y-6">
               <div className="w-16 h-16 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 flex items-center justify-center shadow-lg shadow-red-500/5">
                 <AlertCircle className="w-8 h-8" />
@@ -1519,26 +2378,26 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                   This title is missing a verified IMDb identifier required by ULTRAPLAYER. Choose an alternative server below to start streaming immediately:
                 </p>
               </div>
-              <div className="flex flex-wrap items-center justify-center gap-3">
+              <div data-tv-zone="watch-ultraplayer-fallback" className="flex flex-wrap items-center justify-center gap-3">
                 <button
                   onClick={() => {
                     setSelectedServer('vidfast');
                     showToast('Switched to VidFast Primary', 'info');
                   }}
-                  className="px-4 py-2 rounded-xl bg-white text-black hover:bg-slate-200 hover:bg-slate-200 text-white text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-1.5 cursor-pointer"
+                  className="px-4 py-2 rounded-xl bg-white text-black hover:bg-slate-200 text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>Try VidFast (Primary)</span>
                 </button>
                 <button
                   onClick={() => {
-                    setSelectedServer('vidcore');
-                    showToast('Switched to VidCore', 'info');
+                    setSelectedServer('nxsha');
+                    showToast('Switched to NXSHA Mirror', 'info');
                   }}
                   className="px-4 py-2 rounded-xl bg-white text-black hover:bg-slate-100 text-xs font-bold transition-all shadow-md active:scale-95 flex items-center gap-1.5 cursor-pointer"
                 >
                   <span className="w-1.5 h-1.5 rounded-full bg-slate-900 animate-pulse" />
-                  <span>Try VidCore</span>
+                  <span>Try NXSHA</span>
                 </button>
                 <button
                   onClick={() => {
@@ -1551,44 +2410,61 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 </button>
               </div>
             </div>
-          ) : (
-            <VidCorePlayer
-              key={`${type}_${validTmdbId}_${iframeAnchor.provider}_${iframeAnchor.season}_${iframeAnchor.episode}_${iframeAnchor.restartToken}`}
-              provider={iframeAnchor.provider}
-              embedUrl={embedUrl}
-              title={item?.title || 'ULTRA+ Player'}
-              type={type}
-              tmdbId={validTmdbId}
-              seasonNumber={effectiveSeasonNumber}
-              episodeNumber={effectiveEpisodeNumber}
-              episodeTitle={currentEpisode?.title}
-              allSeasons={allSeasons}
-              episodes={currentSeason?.episodes || []}
-              onSelectEpisode={handleNavigateEpisode}
-              onIframeElementChange={setPlayerIframeElement}
-              autoFullscreen={isAutoFullscreen}
-              onToggleAutoFullscreen={handleToggleAutoFullscreen}
-              allProviders={PROVIDERS_LIST}
-              hasNextEpisode={episodeNav.hasNext}
-              hasPrevEpisode={episodeNav.hasPrev}
-              onNextEpisode={() => handleNavigateEpisode(episodeNav.nextSeason, episodeNav.nextEpisode)}
-              onPrevEpisode={() => handleNavigateEpisode(episodeNav.prevSeason, episodeNav.prevEpisode)}
-              onClose={handleBackToDetail}
-              onError={() => {
-                showToast('Stream connection interrupted. Switch to another server or check adblock.', 'error');
-              }}
+          ) : showPrePlaybackProtection ? (
+            <PlayerProtectionScreen
+              providerId={selectedServer}
+              providerName={getProviderById(selectedServer).name}
+              profileId={activeProfile?.id}
+              isAutoFsActive={Boolean(platformSettings.autoFsEnabled && isAutoFullscreen)}
+              onExitAutoFs={() => handleToggleAutoFullscreen(false)}
+              onContinue={handleProtectionContinue}
+              onOpenHelpCentre={handleOpenProtectionHelpCentre}
               onSwitchProvider={(nextProviderId) => {
                 hasManualServerOverrideRef.current = true;
-                if (nextProviderId) {
-                  setSelectedServer(nextProviderId as any);
-                  showToast(`Switched to ${nextProviderId.toUpperCase()}`, 'info');
-                } else {
-                  const nextProvider = getNextFallbackProvider(selectedServer);
-                  setSelectedServer(nextProvider);
-                  showToast(`Switched provider to ${nextProvider.toUpperCase()}`, 'info');
-                }
+                setSelectedServer(nextProviderId);
+                showToast(`Switched to ${getProviderById(nextProviderId).name}`, 'info');
               }}
             />
+          ) : (
+            <SafeBoundary componentName="VidCorePlayer">
+              <VidCorePlayer
+                key={`${type}_${validTmdbId}_${iframeAnchor.provider}_${iframeAnchor.season}_${iframeAnchor.episode}_${iframeAnchor.restartToken}_${iframeAnchor.vidyAnilistId || 0}`}
+                provider={iframeAnchor.provider}
+                embedUrl={embedUrl}
+                title={item?.title || 'ULTRA+ Player'}
+                type={type}
+                tmdbId={validTmdbId}
+                seasonNumber={effectiveSeasonNumber}
+                episodeNumber={effectiveEpisodeNumber}
+                episodeTitle={currentEpisode?.title}
+                allSeasons={allSeasons}
+                episodes={currentSeason?.episodes || []}
+                onSelectEpisode={handleNavigateEpisode}
+                onIframeElementChange={setPlayerIframeElement}
+                autoFullscreen={isAutoFullscreen}
+                onToggleAutoFullscreen={handleToggleAutoFullscreen}
+                allProviders={PROVIDERS_LIST}
+                hasNextEpisode={episodeNav.hasNext}
+                hasPrevEpisode={episodeNav.hasPrev}
+                onNextEpisode={() => handleNavigateEpisode(episodeNav.nextSeason, episodeNav.nextEpisode)}
+                onPrevEpisode={() => handleNavigateEpisode(episodeNav.prevSeason, episodeNav.prevEpisode)}
+                onClose={handleBackToDetail}
+                onError={() => {
+                  showToast('Stream connection interrupted. Switch to another server or check adblock.', 'error');
+                }}
+                onSwitchProvider={(nextProviderId) => {
+                  hasManualServerOverrideRef.current = true;
+                  if (nextProviderId) {
+                    setSelectedServer(nextProviderId as any);
+                    showToast(`Switched to ${nextProviderId.toUpperCase()}`, 'info');
+                  } else {
+                    const nextProvider = getNextFallbackProvider(selectedServer);
+                    setSelectedServer(nextProvider);
+                    showToast(`Switched provider to ${nextProvider.toUpperCase()}`, 'info');
+                  }
+                }}
+              />
+            </SafeBoundary>
           )}
         </div>
 
@@ -1596,7 +2472,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         {type === 'tv' && (
           <div className="space-y-3">
             {/* Episode Navigation Bar */}
-            <div className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800/80 backdrop-blur-md">
+            <div data-tv-zone="watch-episode-nav" className="flex flex-wrap items-center justify-between gap-4 p-3.5 rounded-2xl bg-slate-900/70 border border-slate-800/80 backdrop-blur-md">
               <button
                 onClick={() => handleNavigateEpisode(episodeNav.prevSeason, episodeNav.prevEpisode)}
                 disabled={!episodeNav.hasPrev}
@@ -1641,53 +2517,65 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
             {/* Up Next Quick Play Card (if next episode is available) */}
             {episodeNav.hasNext && nextEpisodeObj && (
-              <div
-                onClick={() => handleNavigateEpisode(episodeNav.nextSeason, episodeNav.nextEpisode)}
-                className="p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-white/10 via-slate-900/60 to-slate-900/40 border border-white/20 hover:border-white/30 transition-all cursor-pointer group flex items-center justify-between gap-4"
-              >
-                <div className="flex items-center gap-3.5 min-w-0">
-                  <div className="relative w-24 h-14 rounded-xl overflow-hidden bg-slate-800 shrink-0 border border-slate-700">
-                    {nextEpisodeObj.stillPath ? (
-                      <img
-                        src={getOptimizedImageUrl(nextEpisodeObj.stillPath, 'backdrop')}
-                        alt={nextEpisodeObj.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                        loading="lazy"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-slate-600">
-                        <Tv className="w-5 h-5" />
+              <div data-tv-zone="watch-upnext">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => handleNavigateEpisode(episodeNav.nextSeason, episodeNav.nextEpisode)}
+                  onKeyDown={(e) => {
+                    if (e.target !== e.currentTarget) return;
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      handleNavigateEpisode(episodeNav.nextSeason, episodeNav.nextEpisode);
+                    }
+                  }}
+                  aria-label={`Play next episode: S${episodeNav.nextSeason} E${episodeNav.nextEpisode} ${nextEpisodeObj.title}`}
+                  className="p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-white/10 via-slate-900/60 to-slate-900/40 border border-white/20 hover:border-white/30 transition-all cursor-pointer group flex items-center justify-between gap-4"
+                >
+                  <div className="flex items-center gap-3.5 min-w-0">
+                    <div className="relative w-24 h-14 rounded-xl overflow-hidden bg-slate-800 shrink-0 border border-slate-700">
+                      {nextEpisodeObj.stillPath ? (
+                        <img
+                          src={getOptimizedImageUrl(nextEpisodeObj.stillPath, 'backdrop')}
+                          alt={nextEpisodeObj.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                          loading="lazy"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-slate-600">
+                          <Tv className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
+                        <Play className="w-4 h-4 text-white fill-current" />
                       </div>
-                    )}
-                    <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                      <Play className="w-4 h-4 text-white fill-current" />
                     </div>
-                  </div>
 
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-white/10 text-white border border-white/20">
-                        Up Next • S{episodeNav.nextSeason}:E{episodeNav.nextEpisode}
-                      </span>
-                      {nextEpisodeObj.runtime && (
-                        <span className="text-[11px] text-slate-400">{nextEpisodeObj.runtime}m</span>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2">
+                        <span className="text-[10px] uppercase font-bold tracking-wider px-2 py-0.5 rounded bg-white/10 text-white border border-white/20">
+                          Up Next • S{episodeNav.nextSeason}:E{episodeNav.nextEpisode}
+                        </span>
+                        {nextEpisodeObj.runtime && (
+                          <span className="text-[11px] text-slate-400">{nextEpisodeObj.runtime}m</span>
+                        )}
+                      </div>
+                      <h4 className="text-sm font-bold text-white truncate group-hover:text-white transition-colors mt-0.5">
+                        {nextEpisodeObj.title}
+                      </h4>
+                      {nextEpisodeObj.overview && (
+                        <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">
+                          {nextEpisodeObj.overview}
+                        </p>
                       )}
                     </div>
-                    <h4 className="text-sm font-bold text-white truncate group-hover:text-white transition-colors mt-0.5">
-                      {nextEpisodeObj.title}
-                    </h4>
-                    {nextEpisodeObj.overview && (
-                      <p className="text-xs text-slate-400 line-clamp-1 mt-0.5">
-                        {nextEpisodeObj.overview}
-                      </p>
-                    )}
                   </div>
-                </div>
 
-                <button className="px-3.5 py-1.5 rounded-xl bg-white text-black hover:bg-slate-200 group-hover:bg-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0 shadow-md">
-                  <Play className="w-3.5 h-3.5 fill-current" />
-                  <span className="hidden sm:inline">Play Next</span>
-                </button>
+                  <span className="px-3.5 py-1.5 rounded-xl bg-white text-black hover:bg-slate-200 group-hover:bg-slate-200 text-xs font-bold flex items-center gap-1.5 transition-colors shrink-0 shadow-md">
+                    <Play className="w-3.5 h-3.5 fill-current" />
+                    <span className="hidden sm:inline">Play Next</span>
+                  </span>
+                </div>
               </div>
             )}
           </div>
@@ -1696,7 +2584,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         {/* Tabbed Navigation Hub for 100x Better Details, Cast, Episodes & Stream Specs */}
         <div className="space-y-6 pt-2">
           {/* Tabs Bar */}
-          <div className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto no-scrollbar">
+          <div data-tv-zone="watch-tabs" role="tablist" aria-label="Player details sections" className="flex items-center gap-2 border-b border-slate-800 pb-3 overflow-x-auto no-scrollbar">
             <button
               onClick={() => setActiveTab('overview')}
               className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
@@ -1864,7 +2752,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 {/* Quick Cast Carousel inside Overview */}
                 {item.cast && item.cast.length > 0 && (
                   <div className="space-y-3 pt-2">
-                    <div className="flex items-center justify-between">
+                    <div data-tv-zone="watch-overview-actions" className="flex items-center justify-between">
                       <h4 className="text-xs font-bold uppercase tracking-wider text-slate-400">
                         Top Cast
                       </h4>
@@ -1965,7 +2853,7 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 </div>
 
                 {/* Season Tabs */}
-                <div className="flex gap-2 overflow-x-auto pb-1 max-w-full custom-scrollbar">
+                <div data-tv-zone="watch-season-tabs" className="flex gap-2 overflow-x-auto pb-1 max-w-full custom-scrollbar">
                   {allSeasons.map((s, sIdx) => {
                     const isActive = s.seasonNumber === effectiveSeasonNumber;
                     return (
@@ -1986,13 +2874,23 @@ export const WatchPage: React.FC<WatchPageProps> = ({
               </div>
 
               {/* Episode Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              <div data-tv-group="grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
                 {currentSeason?.episodes?.map((ep, epIdx) => {
                   const isCurrent = ep.episodeNumber === effectiveEpisodeNumber;
                   return (
                     <div
                       key={`ep_card_${ep.id || ep.episodeNumber}_${epIdx}`}
+                      data-tv-grid-item="true"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => handleNavigateEpisode(effectiveSeasonNumber, ep.episodeNumber)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          handleNavigateEpisode(effectiveSeasonNumber, ep.episodeNumber);
+                        }
+                      }}
                       className={`p-3.5 rounded-2xl border transition-all cursor-pointer group flex flex-col justify-between ${
                         isCurrent
                           ? 'bg-white/10 border-white/20 border-white/30 ring-1 ring-white/50 shadow-xl'
@@ -2146,18 +3044,20 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                     </span>
                   </div>
                 </div>
-                <button
-                  onClick={() => setIsDiagnosticsModalOpen(true)}
-                  className="w-full py-2 px-3 rounded-xl bg-white/15 border-white/20 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
-                >
-                  <Activity className="w-3.5 h-3.5" />
-                  <span>Open Stream Watchdog &amp; Telemetry Logs</span>
-                </button>
+                <div data-tv-zone="watch-specs-diagnostics">
+                  <button
+                    onClick={() => setIsDiagnosticsModalOpen(true)}
+                    className="w-full py-2 px-3 rounded-xl bg-white/15 border-white/20 hover:bg-white/20 border border-white/20 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                  >
+                    <Activity className="w-3.5 h-3.5" />
+                    <span>Open Stream Watchdog &amp; Telemetry Logs</span>
+                  </button>
+                </div>
               </div>
 
               {/* Card 2: Browser & Content Filtering Diagnostic */}
               <div className="p-5 rounded-3xl bg-slate-900/70 border border-slate-800 space-y-4">
-                <div className="flex items-center justify-between">
+                <div data-tv-zone="watch-specs-protection" className="flex items-center justify-between">
                   <div className="flex items-center gap-2.5">
                     <Shield className="w-5 h-5 text-white" />
                     <h4 className="text-sm font-bold text-white">Browser Protection &amp; Compatibility</h4>
@@ -2177,28 +3077,255 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                     </span>
                   </div>
                   <div className="flex justify-between py-1.5">
-                    <span className="text-slate-400">Opera Browser</span>
-                    <span className={protectionReport?.isOpera ? 'text-emerald-400 font-bold' : 'text-slate-400'}>
-                      {protectionReport?.isOpera ? 'Yes (Native Engine)' : 'No'}
+                    <span className="text-slate-400">Built-in Protection Info</span>
+                    <span className="text-slate-300 font-semibold">
+                      {protectionReport?.browser === 'brave'
+                        ? 'Brave Shields (Verify settings)'
+                        : protectionReport?.browser === 'opera'
+                        ? 'Opera Ad Blocker (Verify settings)'
+                        : 'Extension recommended'}
                     </span>
                   </div>
                   <div className="flex justify-between py-1.5">
-                    <span className="text-slate-400">Content Protection Status</span>
-                    <span className={`font-bold ${
-                      protectionReport?.protectionStatus === 'protected'
-                        ? 'text-emerald-400'
-                        : protectionReport?.protectionStatus === 'not-detected'
-                        ? 'text-amber-400'
-                        : 'text-slate-400'
-                    }`}>
-                      {protectionReport?.protectionStatus === 'protected'
-                        ? 'Active (Content Filtered)'
-                        : protectionReport?.protectionStatus === 'not-detected'
-                        ? 'Not Detected (Adblock Recommended)'
-                        : 'Checking...'}
+                    <span className="text-slate-400">Extension Detection</span>
+                    <span className="font-semibold text-slate-400">
+                      Not verifiable by websites
                     </span>
                   </div>
                 </div>
+              </div>
+
+              {/* Card 3: Anime Detection & CineSrc Wave Routing */}
+              <div className="md:col-span-2 p-5 rounded-3xl bg-slate-900/70 border border-slate-800 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-2.5">
+                    <Sparkles className="w-5 h-5 text-sky-300" />
+                    <h4 className="text-sm font-bold text-white">Anime Detection &amp; CineSrc Wave Prioritisation</h4>
+                  </div>
+                  {validTmdbId && (
+                    <div data-tv-zone="watch-specs-anime-override" className="flex items-center gap-1.5">
+                      <button
+                        onClick={() => {
+                          animeDetectionService.clearManualOverride(type, validTmdbId);
+                          showToast('Anime classification reset to automatic TMDB detection', 'info');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          !animeClassification?.isManualOverride
+                            ? 'bg-white text-black border-white'
+                            : 'bg-slate-950 text-slate-300 border-slate-700 hover:text-white'
+                        }`}
+                      >
+                        Auto
+                      </button>
+                      <button
+                        onClick={() => {
+                          animeDetectionService.setManualOverride(type, validTmdbId, 'anime', 'User override from WatchPage');
+                          showToast('Manual override saved: Anime (Wave prioritisation enabled)', 'info');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          animeClassification?.isManualOverride && animeClassification.classification === 'anime'
+                            ? 'bg-sky-400 text-black border-sky-300'
+                            : 'bg-slate-950 text-slate-300 border-slate-700 hover:text-white'
+                        }`}
+                      >
+                        Mark Anime
+                      </button>
+                      <button
+                        onClick={() => {
+                          animeDetectionService.setManualOverride(type, validTmdbId, 'non_anime', 'User override from WatchPage');
+                          showToast('Manual override saved: Non-Anime (Wave prioritisation disabled)', 'info');
+                        }}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                          animeClassification?.isManualOverride && animeClassification.classification === 'non_anime'
+                            ? 'bg-amber-400 text-black border-amber-300'
+                            : 'bg-slate-950 text-slate-300 border-slate-700 hover:text-white'
+                        }`}
+                      >
+                        Mark Non-Anime
+                      </button>
+                    </div>
+                  )}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800/80">
+                    <div className="text-slate-400 mb-1">Detection Result</div>
+                    <div className="font-bold text-white uppercase">
+                      {animeClassification?.classification || 'unavailable'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800/80">
+                    <div className="text-slate-400 mb-1">Confidence</div>
+                    <div className="font-bold text-white uppercase">
+                      {animeClassification?.confidence || 'low'} ({animeClassification?.score ?? 0})
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800/80">
+                    <div className="text-slate-400 mb-1">Anime Priority Order</div>
+                    <div className={`font-bold ${shouldPrioritizeWave ? 'text-emerald-400' : 'text-slate-400'}`}>
+                      {shouldPrioritizeWave ? 'Wave → Orbit → Aurora → Remaining' : 'Disabled (Standard Order)'}
+                    </div>
+                  </div>
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800/80">
+                    <div className="text-slate-400 mb-1">Selected / Final Server</div>
+                    <div className="font-mono font-bold text-white">
+                      {selectedServer === 'cinesrc'
+                        ? animeSessionSnapshot?.finalServerUsed !== 'unavailable' && animeSessionSnapshot?.finalServerUsed
+                          ? `${animeSessionSnapshot.finalServerUsed}${animeSessionSnapshot.playbackConfirmed ? ' (Playing)' : ' (Unconfirmed)'}`
+                          : cinesrcActiveSource || 'unavailable'
+                        : 'unavailable'}
+                    </div>
+                  </div>
+                </div>
+                {shouldPrioritizeWave && selectedServer === 'cinesrc' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-800/80">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="text-slate-300 font-semibold">
+                        CineSrc Anime Server Selector:
+                      </span>
+                      <div data-tv-zone="watch-specs-cinesrc-server" className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setManualCineSrcServer(null);
+                            showToast('CineSrc Anime Priority reset: Wave → Orbit → Aurora → Remaining', 'info');
+                          }}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer ${
+                            !manualCineSrcServer
+                              ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/50'
+                              : 'bg-slate-950 text-slate-300 border-slate-700 hover:text-white'
+                          }`}
+                        >
+                          Auto (Wave→Orbit→Aurora)
+                        </button>
+                        {(['wave', 'orbit', 'aurora'] as const).map((srv) => (
+                          <button
+                            key={srv}
+                            type="button"
+                            onClick={() => {
+                              setManualCineSrcServer(srv);
+                              animeTrackerRef.current?.selectManualServer(srv);
+                              if (animeTrackerRef.current) {
+                                setAnimeSessionSnapshot(animeTrackerRef.current.getSnapshot());
+                              }
+                              showToast(`Manual CineSrc server selected: ${formatCineSrcServerLabel(srv)}`, 'info');
+                            }}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition-colors cursor-pointer uppercase ${
+                              manualCineSrcServer === srv
+                                ? 'bg-sky-400 text-black border-sky-300'
+                                : 'bg-slate-950 text-slate-300 border-slate-700 hover:text-white'
+                            }`}
+                          >
+                            {srv}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {animeSessionSnapshot && (
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                        {[
+                          animeSessionSnapshot.waveResult,
+                          animeSessionSnapshot.orbitResult,
+                          animeSessionSnapshot.auroraResult,
+                          animeSessionSnapshot.remainingResult
+                        ].map((step) => (
+                          <div
+                            key={step.serverId}
+                            className="p-2.5 rounded-xl bg-slate-950/70 border border-slate-800/80 space-y-1"
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span className="font-bold text-white">{step.label}</span>
+                              <span
+                                className={`font-mono uppercase text-[10px] font-bold ${
+                                  step.status === 'playing'
+                                    ? 'text-emerald-400'
+                                    : step.status === 'attempting' || step.status === 'loaded_unconfirmed' || step.status === 'metadata_ready'
+                                    ? 'text-sky-300'
+                                    : step.status === 'failed' || step.status === 'unavailable'
+                                    ? 'text-red-300'
+                                    : 'text-slate-500'
+                                }`}
+                              >
+                                {step.status}
+                              </span>
+                            </div>
+                            <div className="text-[10px] text-slate-400">
+                              {step.playbackConfirmed
+                                ? 'Playback confirmed'
+                                : step.failureReason
+                                ? step.failureReason
+                                : step.selectedServerId
+                                ? `Server: ${step.selectedServerId}`
+                                : 'Not needed / Waiting'}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {animeSessionSnapshot && (
+                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-400">
+                        <span>
+                          Initial: <strong className="text-slate-200 font-mono">{animeSessionSnapshot.initialServerAttempted}</strong>
+                        </span>
+                        <span>
+                          Load Duration:{' '}
+                          <strong className="text-slate-200 font-mono">
+                            {animeSessionSnapshot.loadingDurationMs !== null ? `${animeSessionSnapshot.loadingDurationMs}ms` : 'pending'}
+                          </strong>
+                        </span>
+                        <span>
+                          Manual Server Change:{' '}
+                          <strong className="text-slate-200">
+                            {animeSessionSnapshot.userManuallyChangedServer ? 'Yes' : 'No'}
+                          </strong>
+                        </span>
+                        {animeSessionSnapshot.failureReasons.length > 0 && (
+                          <span className="text-amber-300">
+                            Failures: {animeSessionSnapshot.failureReasons.join(' | ')}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {selectedServer === 'vidy' && shouldRouteVidyAnime && (
+                  <div className="p-3 rounded-2xl bg-slate-950/70 border border-slate-800/80 space-y-1.5 text-xs">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-white">Vidy AniList Mapping</span>
+                      <span
+                        className={`font-mono font-bold uppercase text-[10px] px-2 py-0.5 rounded ${
+                          resolvedVidyAnilistId
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                            : vidyAniListState.status === 'unresolved'
+                            ? 'bg-red-500/20 text-red-300 border border-red-500/40'
+                            : 'bg-sky-500/20 text-sky-200 border border-sky-500/40'
+                        }`}
+                      >
+                        {resolvedVidyAnilistId
+                          ? `Verified #${resolvedVidyAnilistId}${vidyAniListState.resolution?.fromCache ? ' (Cached)' : ''}`
+                          : vidyAniListState.status}
+                      </span>
+                    </div>
+                    {vidyAniListState.resolution?.matchedTitle && (
+                      <div className="text-[11px] text-slate-300">
+                        Matched Title: <strong>{vidyAniListState.resolution.matchedTitle}</strong>{' '}
+                        ({vidyAniListState.resolution.matchedFormat || 'ANIME'} • Score {vidyAniListState.resolution.confidenceScore})
+                      </div>
+                    )}
+                    {vidyAniListState.resolution?.failureReason && (
+                      <div className="text-[11px] text-amber-300">
+                        {vidyAniListState.resolution.failureReason}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {animeClassification && animeClassification.reasons.length > 0 && (
+                  <div className="text-xs text-slate-400 space-y-1">
+                    <span className="font-semibold text-slate-300">TMDB Signals:</span>{' '}
+                    <span>{animeClassification.reasons.join(' • ')}</span>
+                  </div>
+                )}
               </div>
             </div>
           )}
@@ -2217,14 +3344,12 @@ export const WatchPage: React.FC<WatchPageProps> = ({
         )}
       </main>
 
-      {/* Non-Mandatory Browser Protection Recommendation Banner / Card */}
-      <BrowserProtectionRecommendation providerId={selectedServer} />
-
-      {/* Playback Protection Center Modal */}
+      {/* Playback Protection Center & Help Centre Modal */}
       <PlaybackProtectionModal
         isOpen={isProtectionModalOpen}
         onClose={() => setIsProtectionModalOpen(false)}
         currentProviderId={selectedServer}
+        initialTab={protectionModalTab}
       />
 
       {/* Stream Watchdog & Diagnostics Modal */}

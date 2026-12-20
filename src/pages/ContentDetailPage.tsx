@@ -1,7 +1,7 @@
 // ULTRA+ Comprehensive Title Metadata & Detail Showcase
 // Backdrops, Cast & Crew avatars, Season & Episode browser, Trailers, Recommendations, and One-Click Play
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { motion } from 'motion/react';
 import {
   Play,
@@ -42,6 +42,7 @@ import {
 import { useToast } from '../context/ToastContext';
 import { MovieDetails, TVShowDetails, SeasonDetails, ContentItem, FeroRecommendation } from '../types/index';
 import { api } from '../services/api';
+import { isAvengersDoomsday } from '../services/playback/playbackService';
 import { useAuth } from '../context/AuthContext';
 import { useUserData } from '../context/UserDataContext';
 import { useModal } from '../context/ModalContext';
@@ -60,11 +61,20 @@ import { TitleArtwork } from '../components/ui/TitleArtwork';
 import { UltraPlusRating } from '../components/ui/UltraPlusRating';
 import { CommunityReviews } from '../components/reviews/CommunityReviews';
 import { ContentRow } from '../components/carousels/ContentRow';
+import { FranchiseCollectionRow } from '../components/detail/FranchiseCollectionRow';
+import { ContentCommentsSection } from '../components/comments/ContentCommentsSection';
 import { TitleInfoCard } from '../components/ui/TitleInfoCard';
 import { usePageSEO } from '../hooks/useDocumentTitle';
-import { useHeroAtmosphere } from '../context/HeroAtmosphereContext';
+import { useAtmosphereActions } from '../context/HeroAtmosphereContext';
+import { useTheme } from '../context/ThemeContext';
+import { getOptimizedImageUrl, useBackdropQuality, usePerformanceProfile } from '../utils/performance';
+import { CinematicBackdropStage } from '../components/hero/CinematicBackdropStage';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import { formatPlaybackTime } from '../services/playback/PlaybackProgressResolver';
+import { animeDetectionService } from '../services/anime/animeDetectionService';
+import { useAnimeDetection } from '../hooks/useAnimeDetection';
+import { scoreContentItemForUser } from '../services/personalizationEngine';
+import { smartTvService } from '../services/smartTvService';
 
 interface ContentDetailPageProps {
   id: number;
@@ -84,7 +94,8 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
     removeFromWatchQueue,
     getTitleProgress,
     getEpisodeProgress,
-    restartProgress
+    restartProgress,
+    tasteProfile
   } = useUserData();
   const {
     activeProfile,
@@ -92,10 +103,21 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
     getParentalOverrideToken,
     verifyParentalPinForAction
   } = useAuth();
-  const { openShare, openTrailer, openPinModal } = useModal();
+  const { openShare, openTrailer, openPinModal, trailerData } = useModal();
   const { showToast } = useToast();
-  const { setHeroAtmosphere } = useHeroAtmosphere();
+  const { setPageDefaultAtmosphere: setHeroAtmosphere } = useAtmosphereActions();
+  const { themeMode } = useTheme();
+  const { effectiveProfile, snapshot } = usePerformanceProfile();
+  const { resolvedQuality } = useBackdropQuality();
+  const isLight = themeMode === 'white' || themeMode === 'pearl';
   const [overrideTick, setOverrideTick] = useState(0);
+  const [isTvMode, setIsTvMode] = useState(() => smartTvService.isTvModeActive());
+
+  useEffect(() => {
+    return smartTvService.subscribe((active) => {
+      setIsTvMode(active);
+    });
+  }, []);
 
   const [movie, setMovie] = useState<MovieDetails | null>(null);
   const [tvShow, setTVShow] = useState<TVShowDetails | null>(null);
@@ -105,44 +127,58 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
   const releaseYear = item?.releaseDate ? new Date(item.releaseDate).getFullYear() : '';
   const pageTitle = titleName ? `${titleName}${releaseYear ? ` (${releaseYear})` : ''} — Watch & Details | ULTRA+` : 'ULTRA+';
   const pageDescription = item?.overview || 'Watch movies and TV series with real-time synchronized Watch Parties and TMDB metadata intelligence on ULTRA+.';
-  const posterImage = item?.posterPath ? `https://image.tmdb.org/t/p/w780${item.posterPath}` : 'https://ultraplus.ai.studio/favicon.svg';
+  const posterImage = item?.posterPath ? getOptimizedImageUrl(item.posterPath, 'hero', resolvedQuality) : 'https://ultraplus.ai.studio/favicon.svg';
 
-  const directors = Array.isArray(item?.crew)
-    ? item.crew.filter(
-        (c: any, idx: number, arr: any[]) =>
-          (c.job === 'Director' || c.job === 'Series Director') &&
-          arr.findIndex((x: any) => (x.id && c.id ? x.id === c.id : x.name === c.name)) === idx
-      )
-    : [];
-  const creators = Array.isArray(item?.creators) ? item.creators : [];
+  const directors = useMemo(() => {
+    if (!Array.isArray(item?.crew)) return [];
+    return item.crew.filter(
+      (c: any, idx: number, arr: any[]) =>
+        c &&
+        (c.job === 'Director' || c.job === 'Series Director') &&
+        arr.findIndex((x: any) => x && (x.id && c.id ? x.id === c.id : x.name === c.name)) === idx
+    );
+  }, [item]);
+
+  const creators = useMemo(
+    () => (Array.isArray(item?.creators) ? item.creators.filter(Boolean) : []),
+    [item]
+  );
   const directorName = directors[0]?.name || creators[0]?.name;
 
-  const structuredData = item ? {
-    "@context": "https://schema.org",
-    "@type": type === 'movie' ? "Movie" : "TVSeries",
-    "name": titleName,
-    "description": item.overview,
-    "image": posterImage,
-    "datePublished": item.releaseDate,
-    "genre": item.genres?.map((g: any) => g.name),
-    "actor": item.cast?.slice(0, 8).map((c: any) => ({
-      "@type": "Person",
-      "name": c.name
-    })),
-    "director": directorName ? {
-      "@type": "Person",
-      "name": directorName
-    } : undefined
-  } : undefined;
+  const structuredData = useMemo(() => {
+    if (!item) return undefined;
+    return {
+      "@context": "https://schema.org",
+      "@type": type === 'movie' ? "Movie" : "TVSeries",
+      "name": titleName,
+      "description": item.overview,
+      "image": posterImage,
+      "datePublished": item.releaseDate,
+      "genre": Array.isArray(item.genres) ? item.genres.filter(Boolean).map((g: any) => g.name) : undefined,
+      "actor": Array.isArray(item.cast)
+        ? item.cast.filter(Boolean).slice(0, 8).map((c: any) => ({
+            "@type": "Person",
+            "name": c.name
+          }))
+        : undefined,
+      "director": directorName ? {
+        "@type": "Person",
+        "name": directorName
+      } : undefined
+    };
+  }, [item, type, titleName, posterImage, directorName]);
 
-  const primaryGenre = item?.genres?.[0]?.name;
+  const primaryGenre = Array.isArray(item?.genres) ? item.genres[0]?.name : undefined;
 
-  const breadcrumbs = [
-    { name: 'Home', path: '/' },
-    { name: type === 'movie' ? 'Movies' : 'TV Series', path: type === 'movie' ? '/movies' : '/series' },
-    ...(primaryGenre ? [{ name: primaryGenre, path: '/genres' }] : []),
-    { name: titleName || (type === 'movie' ? 'Movie' : 'TV Show'), path: `/${type === 'movie' ? 'movie' : 'tv'}/${id}` }
-  ];
+  const breadcrumbs = useMemo(
+    () => [
+      { name: 'Home', path: '/' },
+      { name: type === 'movie' ? 'Movies' : 'TV Series', path: type === 'movie' ? '/movies' : '/series' },
+      ...(primaryGenre ? [{ name: primaryGenre, path: '/genres' }] : []),
+      { name: titleName || (type === 'movie' ? 'Movie' : 'TV Show'), path: `/${type === 'movie' ? 'movie' : 'tv'}/${id}` }
+    ],
+    [type, primaryGenre, titleName, id]
+  );
 
   usePageSEO({
     title: pageTitle,
@@ -165,6 +201,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
 
   const seasonDropdownRef = useRef<HTMLDivElement>(null);
   const episodesRailRef = useRef<HTMLDivElement>(null);
+  const loadSeqRef = useRef<number>(0);
 
   // Watched episodes local tracking
   const [watchedEpisodes, setWatchedEpisodes] = useState<Record<string, boolean>>(() => {
@@ -175,6 +212,15 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
       return {};
     }
   });
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(`ultrastream_watched_${id}`);
+      setWatchedEpisodes(saved ? JSON.parse(saved) : {});
+    } catch {
+      setWatchedEpisodes({});
+    }
+  }, [id]);
 
   const isEpisodeWatched = (seasonNum: number, epNum: number) => {
     return Boolean(watchedEpisodes[`s${seasonNum}_e${epNum}`]);
@@ -247,6 +293,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
   
   // Background Video Trailer state (top hero layer kept on both Movies & TV Shows)
   const [isBgMuted, setIsBgMuted] = useState(true);
+  const [isBgTrailerReady, setIsBgTrailerReady] = useState(false);
 
   // AI "More Like This" Internal State
   const [aiRecs, setAiRecs] = useState<FeroRecommendation[]>([]);
@@ -254,17 +301,19 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
   const [aiThematicTags, setAiThematicTags] = useState<string[]>([]);
   const [isAiLoading, setIsAiLoading] = useState<boolean>(false);
 
-  const fetchAIMoreLikeThis = async (targetItem: any) => {
+  const fetchAIMoreLikeThis = async (targetItem: any, requestSeq: number) => {
     if (!targetItem?.title) return;
     setIsAiLoading(true);
     try {
-      const director = targetItem.crew?.find((c: any) => c.job === 'Director')?.name;
+      const director = Array.isArray(targetItem.crew)
+        ? targetItem.crew.find((c: any) => c?.job === 'Director')?.name
+        : undefined;
       const res = await api.getAIMoreLikeThis({
         id: targetItem.id,
         title: targetItem.title,
         type: targetItem.type || type,
         overview: targetItem.overview,
-        genres: targetItem.genres?.map((g: any) => g.name),
+        genres: Array.isArray(targetItem.genres) ? targetItem.genres.filter(Boolean).map((g: any) => g.name) : [],
         director,
         year: targetItem.year,
         userContext: {
@@ -278,7 +327,9 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
         }
       });
 
-      if (res && res.recommendations && res.recommendations.length > 0) {
+      if (loadSeqRef.current !== requestSeq) return;
+
+      if (res && Array.isArray(res.recommendations) && res.recommendations.length > 0) {
         setAiRecs(res.recommendations);
         setAiSummary(res.connectionSummary || '');
         setAiThematicTags(res.thematicTags || []);
@@ -286,44 +337,47 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
     } catch {
       // Handled silently
     } finally {
-      setIsAiLoading(false);
+      if (loadSeqRef.current === requestSeq) {
+        setIsAiLoading(false);
+      }
     }
   };
 
   useEffect(() => {
+    const requestSeq = ++loadSeqRef.current;
     let isMounted = true;
     async function loadData() {
       setIsLoading(true);
+      setSeasonDetails(null);
+      setIsBgTrailerReady(false);
       setAiRecs([]);
       setAiSummary('');
       setAiThematicTags([]);
       try {
         let loadedItem: any = null;
         if (type === 'movie') {
+          setTVShow(null);
           const data = await api.getMovieDetails(id, activeAgePolicy.ratingRegion);
-          if (isMounted) {
+          if (isMounted && loadSeqRef.current === requestSeq) {
             setMovie(data);
             loadedItem = data;
           }
         } else {
+          setMovie(null);
           const data = await api.getTVDetails(id, activeAgePolicy.ratingRegion);
-          if (isMounted) {
+          if (isMounted && loadSeqRef.current === requestSeq) {
             setTVShow(data);
             loadedItem = data;
-            const firstRegularSeason = data.seasons?.find((s) => s.seasonNumber >= 1)?.seasonNumber || 1;
+            const firstRegularSeason = data?.seasons?.find((s) => s.seasonNumber >= 1)?.seasonNumber || 1;
             setSelectedSeasonNumber(firstRegularSeason);
           }
         }
 
-        if (loadedItem) {
-          fetchAIMoreLikeThis(loadedItem);
+        if (loadedItem && isMounted && loadSeqRef.current === requestSeq) {
+          void fetchAIMoreLikeThis(loadedItem, requestSeq);
 
-          const bUrl = loadedItem.backdropPath
-            ? `https://image.tmdb.org/t/p/w1280${loadedItem.backdropPath}`
-            : loadedItem.posterPath
-            ? `https://image.tmdb.org/t/p/w780${loadedItem.posterPath}`
-            : '';
-          const pUrl = loadedItem.posterPath ? `https://image.tmdb.org/t/p/w780${loadedItem.posterPath}` : '';
+          const bUrl = getOptimizedImageUrl(loadedItem.backdropPath || loadedItem.posterPath || '', 'ambient', resolvedQuality);
+          const pUrl = getOptimizedImageUrl(loadedItem.posterPath || '', 'poster', resolvedQuality);
 
           setHeroAtmosphere({
             id: `${type}_${id}`,
@@ -336,12 +390,14 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
       } catch {
         // Handled
       } finally {
-        if (isMounted) setIsLoading(false);
+        if (isMounted && loadSeqRef.current === requestSeq) {
+          setIsLoading(false);
+        }
       }
     }
 
     loadData();
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
     return () => {
       isMounted = false;
     };
@@ -436,12 +492,33 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
     );
   })();
 
-  const rawMoreLikeThis: ContentItem[] =
-    aiRecs.length > 0
-      ? aiRecs.map((r) => r.item)
-      : item?.recommendations?.length
-      ? item.recommendations
-      : item?.similar || [];
+  const rawMoreLikeThis = useMemo<ContentItem[]>(() => {
+    let base: ContentItem[] = [];
+    if (aiRecs.length > 0) {
+      base = aiRecs.map((r) => r?.item).filter((x): x is ContentItem => Boolean(x && x.id));
+    } else if (Array.isArray(item?.recommendations) && item.recommendations.length > 0) {
+      base = item.recommendations.filter((x: any): x is ContentItem => Boolean(x && x.id));
+    } else if (Array.isArray(item?.similar) && item.similar.length > 0) {
+      base = item.similar.filter((x: any): x is ContentItem => Boolean(x && x.id));
+    }
+    if (base.length === 0) return [];
+
+    const notIntSet = new Set<number>(tasteProfile.notInterestedTitles || []);
+    const filtered = base.filter((x) => !notIntSet.has(x.id));
+    if (tasteProfile.personalizationSettings?.enabled === false || tasteProfile.totalSignalsCount === 0) {
+      return filtered;
+    }
+
+    // Preserve similarity ordering weighted by Personalisation 2.0 score
+    return [...filtered]
+      .map((rec, idx) => ({
+        rec,
+        blendedScore:
+          Math.max(0, 30 - idx * 2) + scoreContentItemForUser(rec, tasteProfile, 'more_like_this') * 0.45
+      }))
+      .sort((a, b) => b.blendedScore - a.blendedScore)
+      .map((x) => x.rec);
+  }, [aiRecs, item, tasteProfile]);
 
   const { filteredItems: filteredMoreLikeThis } = usePolicyFilteredItems(
     rawMoreLikeThis,
@@ -474,15 +551,90 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
       : null;
   void qualityTick;
 
-  const mainTrailer = item?.videos?.find((v: any) => v.type === 'Trailer' && v.site === 'YouTube') || item?.videos?.[0];
-  const youtubeVideos = Array.isArray(item?.videos)
-    ? item.videos.filter((v: any) => {
-        if (!v?.key || (v.site && v.site !== 'YouTube')) return false;
-        const name = (v.name || '').toLowerCase();
-        const typeStr = (v.type || '').toLowerCase();
-        return name.includes('trailer') || name.includes('teaser') || typeStr.includes('trailer') || typeStr.includes('teaser');
-      })
-    : [];
+  const mainTrailer = useMemo(
+    () => item?.videos?.find((v: any) => v?.type === 'Trailer' && v?.site === 'YouTube') || item?.videos?.[0] || null,
+    [item]
+  );
+
+  const youtubeVideos = useMemo(
+    () =>
+      Array.isArray(item?.videos)
+        ? item.videos.filter((v: any) => {
+            if (!v?.key || (v.site && v.site !== 'YouTube')) return false;
+            const name = (v.name || '').toLowerCase();
+            const typeStr = (v.type || '').toLowerCase();
+            return name.includes('trailer') || name.includes('teaser') || typeStr.includes('trailer') || typeStr.includes('teaser');
+          })
+        : [],
+    [item]
+  );
+
+  const sortedSeasons = useMemo(() => {
+    if (!Array.isArray(tvShow?.seasons)) return [];
+    return [...tvShow.seasons].sort((a, b) => {
+      if (a.seasonNumber === 0) return 1;
+      if (b.seasonNumber === 0) return -1;
+      return a.seasonNumber - b.seasonNumber;
+    });
+  }, [tvShow?.seasons]);
+
+  const sortedEpisodes = useMemo(() => {
+    if (!Array.isArray(seasonDetails?.episodes)) return [];
+    return [...seasonDetails.episodes].sort((a, b) =>
+      episodeSortOrder === 'asc'
+        ? a.episodeNumber - b.episodeNumber
+        : b.episodeNumber - a.episodeNumber
+    );
+  }, [seasonDetails?.episodes, episodeSortOrder]);
+
+  const contentItem = useMemo<ContentItem | null>(() => {
+    if (!item) return null;
+    return {
+      id: item.id,
+      tmdbId: item.id,
+      title: item.title,
+      originalTitle: item.originalTitle,
+      type: item.type || type,
+      overview: item.overview,
+      posterPath: item.posterPath,
+      backdropPath: item.backdropPath,
+      releaseDate: item.releaseDate,
+      year: item.year,
+      rating: item.rating,
+      voteCount: item.voteCount,
+      genres: Array.isArray(item.genres) ? item.genres : [],
+      genreIds: item.genreIds,
+      originalLanguage: item.originalLanguage,
+      originCountry: item.originCountry,
+      productionCountries: item.productionCountries,
+      productionCompanies: item.productionCompanies,
+      networks: item.networks,
+      keywords: item.keywords,
+      popularity: item.popularity
+    };
+  }, [item, type]);
+
+  const animeDetection = useAnimeDetection(contentItem);
+
+  useEffect(() => {
+    if (filteredMoreLikeThis.length === 0) return;
+    filteredMoreLikeThis.forEach((rec) => {
+      animeDetectionService.detectFromItem(rec);
+    });
+  }, [filteredMoreLikeThis]);
+
+  // Mount hero trailer iframe slightly after initial paint so first interaction and scrolling stay instantaneous
+  useEffect(() => {
+    if (!mainTrailer?.key || isLoading || !item || !accessDecision.allowed) {
+      setIsBgTrailerReady(false);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIsBgTrailerReady(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [mainTrailer?.key, isLoading, item, accessDecision.allowed]);
+
   const unreleasedMovie = isMovieUnreleased(item);
 
   if (isLoading || !item || (policyRestricted && isClassificationLoading)) {
@@ -548,10 +700,10 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
+          <div data-tv-zone="detail-restricted" className="flex flex-wrap items-center justify-center gap-3 pt-1">
             <button
               type="button"
-              onClick={() => onNavigate('/')}
+              onClick={() => onNavigate('__BACK__')}
               className="px-5 py-2.5 rounded-full bg-white text-black hover:bg-slate-200 text-xs font-bold inline-flex items-center gap-2 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -576,27 +728,19 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
   const inList = isInMyList(item.id);
   const inQueue = isInWatchQueue(item.id, type);
   const fav = isFavorite(item.id);
-  const backdropUrl = item.backdropPath || item.posterPath;
+  const backdropUrl = getOptimizedImageUrl(item.backdropPath || '', 'hero', resolvedQuality);
+  const posterUrl = getOptimizedImageUrl(item.posterPath || '', 'poster', resolvedQuality);
 
-  const contentItem: ContentItem = {
-    id: item.id,
-    tmdbId: item.id,
-    title: item.title,
-    type: item.type,
-    overview: item.overview,
-    posterPath: item.posterPath,
-    backdropPath: item.backdropPath,
-    releaseDate: item.releaseDate,
-    year: item.year,
-    rating: item.rating,
-    voteCount: item.voteCount,
-    genres: item.genres,
-    popularity: item.popularity
-  };
+  if (!contentItem) return null;
 
+  const isTitleLocked = isAvengersDoomsday(item.id, item.title, item.imdbId, type);
   const resumeAction = getTitleProgress(id, type);
 
   const handleWatch = () => {
+    if (isTitleLocked) {
+      onNavigate(`/watch/movie/${id}`);
+      return;
+    }
     const providerQuery =
       resumeAction.mode === 'resume' && resumeAction.record?.providerId
         ? `?provider=${encodeURIComponent(resumeAction.record.providerId)}`
@@ -611,6 +755,10 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
   };
 
   const handleStartOver = async () => {
+    if (isTitleLocked) {
+      onNavigate(`/watch/movie/${id}`);
+      return;
+    }
     const targetSeason = type === 'tv' ? (resumeAction.seasonNumber ?? selectedSeasonNumber) : undefined;
     const targetEp = type === 'tv' ? (resumeAction.episodeNumber || 1) : undefined;
     const targetProvider = resumeAction.record?.providerId;
@@ -638,65 +786,80 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
     onNavigate(`/watch/tv/${id}/${seasonNum}/${epNum}`);
   };
 
+  const detailTrailerOverlay = mainTrailer?.key && isBgTrailerReady && !trailerData ? (
+    <div className="absolute inset-0 w-full h-full scale-105 pointer-events-none select-none overflow-hidden">
+      <iframe
+        src={`https://www.youtube.com/embed/${mainTrailer.key}?autoplay=1&mute=${isBgMuted ? 1 : 0}&controls=0&loop=1&playlist=${mainTrailer.key}&showinfo=0&rel=0&iv_load_policy=3&playsinline=1`}
+        title={`${item.title} Background Trailer`}
+        className="w-full h-full object-cover border-0 scale-125"
+        allow="autoplay; encrypted-media; gyroscope"
+        style={{ pointerEvents: 'none' }}
+      />
+    </div>
+  ) : null;
+
   return (
     <div className="min-h-screen pb-24 text-slate-100 bg-transparent relative">
-      {/* Hero Backdrop Banner */}
-      <div className="relative w-full min-h-[520px] sm:min-h-[660px] h-auto sm:h-[84vh] md:h-[88vh] max-h-none sm:max-h-[880px] overflow-hidden">
-        {mainTrailer?.key ? (
-          <div className="absolute inset-0 w-full h-full scale-105 pointer-events-none select-none overflow-hidden">
-            <iframe
-              src={`https://www.youtube.com/embed/${mainTrailer.key}?autoplay=1&mute=${isBgMuted ? 1 : 0}&controls=0&loop=1&playlist=${mainTrailer.key}&showinfo=0&rel=0&iv_load_policy=3&playsinline=1`}
-              title={`${item.title} Background Trailer`}
-              className="w-full h-full object-cover border-0 scale-125"
-              allow="autoplay; encrypted-media; gyroscope"
-              style={{ pointerEvents: 'none' }}
-            />
-          </div>
-        ) : backdropUrl ? (
-          <img
-            src={backdropUrl}
-            alt={item.title}
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover object-center sm:object-[center_25%] filter brightness-95 scale-105 transition-transform duration-1000"
-          />
-        ) : null}
-
-        {/* Localized Text Contrast (Only behind text; hero artwork remains 100% sharp and intact) */}
-        <div className="absolute inset-y-0 left-0 w-full sm:w-3/5 md:w-1/2 bg-gradient-to-r from-[#060709]/75 via-[#060709]/25 to-transparent z-10 pointer-events-none" />
-
+      {/* Shared Edgeless Cinematic Hero Backdrop Stage */}
+      <CinematicBackdropStage
+        variant="detail"
+        backdropUrl={backdropUrl}
+        posterUrl={posterUrl}
+        alt={item.title}
+        isLight={isLight}
+        reducedMotion={snapshot.reducedMotion}
+        isLowResource={effectiveProfile === 'low-resource'}
+        mediaOverlay={detailTrailerOverlay}
+      >
         {/* Hero Meta & CTAs (Safe top spacing below sticky header) */}
-        <div className="relative h-full max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-24 sm:pt-32 md:pt-36 pb-5 sm:pb-7 flex flex-col justify-end space-y-3 sm:space-y-4 z-10">
-          {/* Breadcrumb Navigation Trail */}
-          <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-300/90 font-medium flex-wrap">
+        <div className="relative h-full w-full max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-28 sm:pt-36 md:pt-40 pb-8 sm:pb-10 flex flex-col justify-end space-y-3 sm:space-y-4 z-10">
+          {/* Visible Back Button & Breadcrumb Navigation Trail */}
+          <div data-tv-zone="detail-nav" className="flex items-center gap-3 flex-wrap">
             <button
-              onClick={() => onNavigate('/')}
-              className="hover:text-white transition-colors flex items-center gap-1"
+              type="button"
+              onClick={() => onNavigate('__BACK__')}
+              aria-label="Go back"
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border text-xs font-bold backdrop-blur-md transition-all cursor-pointer active:scale-95 ${
+                isLight
+                  ? 'bg-white/85 hover:bg-white border-black/15 text-black'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-white'
+              }`}
             >
-              Home
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Back</span>
             </button>
-            <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <button
-              onClick={() => onNavigate(type === 'movie' ? '/movies' : '/series')}
-              className="hover:text-white transition-colors"
-            >
-              {type === 'tv' ? 'TV Series' : 'Movies'}
-            </button>
-            {primaryGenre && (
-              <>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                <button
-                  onClick={() => onNavigate('/genres')}
-                  className="hover:text-white transition-colors"
-                >
-                  {primaryGenre}
-                </button>
-              </>
-            )}
-            <ChevronRight className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-            <span className="text-white font-semibold truncate max-w-[140px] sm:max-w-[360px]" aria-current="page">
-              {titleName || item.title}
-            </span>
-          </nav>
+
+            <nav aria-label="Breadcrumb" className={`flex items-center gap-1.5 text-[11px] sm:text-xs font-medium flex-wrap ${isLight ? 'text-neutral-700' : 'text-slate-300/90'}`}>
+              <button
+                onClick={() => onNavigate('/')}
+                className={`transition-colors flex items-center gap-1 cursor-pointer ${isLight ? 'hover:text-black' : 'hover:text-white'}`}
+              >
+                Home
+              </button>
+              <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-neutral-500' : 'text-slate-500'}`} />
+              <button
+                onClick={() => onNavigate(type === 'movie' ? '/movies' : '/series')}
+                className={`transition-colors cursor-pointer ${isLight ? 'hover:text-black' : 'hover:text-white'}`}
+              >
+                {type === 'tv' ? 'TV Series' : 'Movies'}
+              </button>
+              {primaryGenre && (
+                <>
+                  <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-neutral-500' : 'text-slate-500'}`} />
+                  <button
+                    onClick={() => onNavigate('/genres')}
+                    className={`transition-colors cursor-pointer ${isLight ? 'hover:text-black' : 'hover:text-white'}`}
+                  >
+                    {primaryGenre}
+                  </button>
+                </>
+              )}
+              <ChevronRight className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-neutral-500' : 'text-slate-500'}`} />
+              <span className={`font-semibold truncate max-w-[140px] sm:max-w-[360px] ${isLight ? 'text-black' : 'text-white'}`} aria-current="page">
+                {titleName || item.title}
+              </span>
+            </nav>
+          </div>
 
           {/* Badges */}
           <div className="flex items-center gap-2 flex-wrap">
@@ -721,12 +884,21 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 4K
               </span>
             )}
+            {animeDetection?.classification === 'anime' && (
+              <span
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-extrabold uppercase tracking-wider bg-sky-500/20 text-sky-200 border border-sky-400/35 backdrop-blur-md"
+                title={animeDetection.reasons.join(' • ')}
+              >
+                <Sparkles className="w-3 h-3" />
+                <span>Anime</span>
+              </span>
+            )}
             {liveScore.rating > 0 && <RatingBadge rating={liveScore.rating} voteCount={liveScore.voteCount} size="sm" />}
           </div>
 
           {/* Title & Tagline */}
           <div className="space-y-1">
-            <span className="block text-[10px] sm:text-xs md:text-sm font-bold tracking-[0.2em] text-white/70 uppercase">
+            <span className={`block text-[10px] sm:text-xs md:text-sm font-bold tracking-[0.2em] uppercase ${isLight ? 'text-black/70' : 'text-white/70'}`}>
               {item.title ? `WATCH ${item.title.toUpperCase()}` : (type === 'tv' ? 'WATCH TV SERIES' : 'WATCH FEATURE FILM')}
             </span>
             <TitleArtwork
@@ -735,7 +907,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
               size="hero"
             />
             {item.tagline && (
-              <p className="text-xs sm:text-sm md:text-base italic text-white/90 font-medium pt-0.5 line-clamp-1">
+              <p className={`text-xs sm:text-sm md:text-base italic font-medium pt-0.5 line-clamp-1 ${isLight ? 'text-black/85' : 'text-white/90'}`}>
                 "{item.tagline}"
               </p>
             )}
@@ -772,10 +944,10 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 <span>{item.numberOfSeasons} Season{item.numberOfSeasons > 1 ? 's' : ''}</span>
               </>
             )}
-            {item.genres.length > 0 && (
+            {Array.isArray(item.genres) && item.genres.length > 0 && (
               <>
                 <span className="text-slate-500">•</span>
-                <span>{item.genres.slice(0, 3).map((g) => g.name).join(', ')}</span>
+                <span>{item.genres.filter(Boolean).slice(0, 3).map((g: any) => g.name).filter(Boolean).join(', ')}</span>
               </>
             )}
           </div>
@@ -783,15 +955,27 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
           {/* Watch Providers Badge row */}
           {item.watchProviders && item.watchProviders.length > 0 && (
             <div className="flex flex-col gap-2 pt-1">
-              <span className="text-[10px] sm:text-xs font-bold text-white/50 uppercase tracking-widest">
+              <span className={`text-[10px] sm:text-xs font-bold uppercase tracking-widest ${isLight ? 'text-black/65' : 'text-white/50'}`}>
                 Available to Stream On
               </span>
               <div className="flex items-center gap-2 flex-wrap">
                 {item.watchProviders.map((provider: any) => (
-                  <div
+                  <button
                     key={provider.id}
-                    title={provider.name}
-                    className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 hover:border-white/20 transition-all select-none"
+                    type="button"
+                    onClick={() =>
+                      onNavigate(
+                        `/browse-providers?providerId=${provider.id}&mediaType=${item.type}&region=${encodeURIComponent(
+                          activeAgePolicy?.ratingRegion || 'US'
+                        )}`
+                      )
+                    }
+                    title={`Browse all ${item.type === 'tv' ? 'TV shows' : 'movies'} on ${provider.name}`}
+                    className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all select-none cursor-pointer ${
+                      isLight
+                        ? 'bg-white/75 border-black/15 hover:border-black/35 shadow-xs'
+                        : 'bg-white/5 border-white/10 hover:border-white/30 hover:bg-white/10'
+                    }`}
                   >
                     {provider.logoPath ? (
                       <img
@@ -803,24 +987,42 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                     ) : (
                       <span className="w-2 h-2 rounded-full bg-[var(--accent)]" />
                     )}
-                    <span className="text-[11px] font-bold text-white/95">
+                    <span className={`text-[11px] font-bold ${isLight ? 'text-black' : 'text-white/95'}`}>
                       {provider.name}
                     </span>
-                  </div>
+                  </button>
                 ))}
               </div>
             </div>
           )}
 
           {/* Action CTAs or Unreleased Movie Status Pill */}
-          <div className="flex items-center gap-2.5 sm:gap-3.5 pt-1 sm:pt-2 flex-wrap">
-            {unreleasedMovie ? (
-              <ReleaseStatusPill releaseDate={item.releaseDate} />
+          <div data-tv-zone="detail-hero" className="flex items-center gap-2.5 sm:gap-3.5 pt-1 sm:pt-2 flex-wrap">
+            {isTitleLocked ? (
+              <button
+                type="button"
+                onClick={handleWatch}
+                className={`min-h-[44px] px-6 sm:px-8 py-2.5 sm:py-3 rounded-full font-black text-xs sm:text-sm md:text-base flex items-center gap-2.5 border cursor-pointer active:scale-95 transition-all ${
+                  isLight
+                    ? 'bg-red-600 text-white border-red-700 hover:bg-red-700 shadow-lg'
+                    : 'bg-red-500/20 text-red-200 border-red-500/40 hover:bg-red-500/30 backdrop-blur-md shadow-[0_0_24px_rgba(239,68,68,0.2)]'
+                }`}
+              >
+                <Lock className="w-4 h-4 sm:w-5 sm:h-5" />
+                <span>Locked — Cinema Only</span>
+              </button>
+            ) : unreleasedMovie ? (
+              <ReleaseStatusPill releaseDate={item.releaseDate} isLight={isLight} />
             ) : (
               <>
                 <button
                   onClick={handleWatch}
-                  className="min-h-[44px] px-6 sm:px-8 py-2.5 sm:py-3 rounded-full bg-white text-black hover:bg-slate-200 font-black text-xs sm:text-sm md:text-base flex items-center gap-2.5 cursor-pointer active:scale-95 transition-all shadow-[0_0_24px_rgba(255,255,255,0.4)]"
+                  data-keep-white={isLight ? 'true' : undefined}
+                  className={`min-h-[44px] px-6 sm:px-8 py-2.5 sm:py-3 rounded-full font-black text-xs sm:text-sm md:text-base flex items-center gap-2.5 cursor-pointer active:scale-95 transition-all ${
+                    isLight
+                      ? 'bg-black text-white hover:bg-neutral-800 shadow-[0_8px_24px_rgba(0,0,0,0.22)]'
+                      : 'bg-white text-black hover:bg-slate-200 shadow-[0_0_24px_rgba(255,255,255,0.4)]'
+                  }`}
                 >
                   <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
                   <span>
@@ -836,7 +1038,11 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 {resumeAction.mode === 'resume' && (
                   <button
                     onClick={handleStartOver}
-                    className="min-h-[44px] px-4 sm:px-5 py-2.5 rounded-full bg-black/60 hover:bg-black/80 border border-white/25 text-white font-bold text-xs sm:text-sm flex items-center gap-2 backdrop-blur-md cursor-pointer active:scale-95 transition-all"
+                    className={`min-h-[44px] px-4 sm:px-5 py-2.5 rounded-full border font-bold text-xs sm:text-sm flex items-center gap-2 backdrop-blur-md cursor-pointer active:scale-95 transition-all ${
+                      isLight
+                        ? 'bg-white/90 hover:bg-white border-black/15 text-black'
+                        : 'bg-black/60 hover:bg-black/80 border-white/25 text-white'
+                    }`}
                     title="Start playback from the beginning without erasing watch history"
                   >
                     <RotateCcw className="w-4 h-4" />
@@ -850,20 +1056,24 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 )}
               </>
             )}
+
+            {mainTrailer?.key && (
+              <button
+                onClick={(e) => { e.stopPropagation(); setIsBgMuted(!isBgMuted); }}
+                className={`w-11 h-11 rounded-full border flex items-center justify-center cursor-pointer active:scale-95 transition-all shadow-lg sm:ml-auto ${
+                  isLight
+                    ? 'bg-white/85 hover:bg-white border-black/15 text-black'
+                    : 'bg-black/60 hover:bg-black/80 border-white/20 text-white'
+                }`}
+                title={isBgMuted ? "Unmute Background Trailer" : "Mute Background Trailer"}
+                aria-label={isBgMuted ? "Unmute Background Trailer" : "Mute Background Trailer"}
+              >
+                {isBgMuted ? <VolumeX className="w-5 h-5 text-slate-300" /> : <Volume2 className="w-5 h-5 text-slate-100" />}
+              </button>
+            )}
           </div>
         </div>
-
-        {/* Floating Mute Trigger for background video */}
-        {mainTrailer?.key && (
-          <button
-            onClick={(e) => { e.stopPropagation(); setIsBgMuted(!isBgMuted); }}
-            className="absolute bottom-6 right-6 sm:right-12 z-20 w-11 h-11 rounded-full bg-black/60 hover:bg-black/80 border border-white/20 text-white flex items-center justify-center cursor-pointer active:scale-95 transition-all shadow-lg"
-            title={isBgMuted ? "Unmute Background Trailer" : "Mute Background Trailer"}
-          >
-            {isBgMuted ? <VolumeX className="w-5 h-5 text-slate-300" /> : <Volume2 className="w-5 h-5 text-slate-100" />}
-          </button>
-        )}
-      </div>
+      </CinematicBackdropStage>
 
       {/* Main Content Layout */}
       <div className="max-w-7xl mx-auto px-4 sm:px-8 md:px-12 pt-2 pb-10 space-y-10">
@@ -871,7 +1081,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
         <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_300px] md:grid-cols-[minmax(0,1fr)_360px] lg:grid-cols-[minmax(0,1fr)_420px] gap-6 md:gap-8 lg:gap-10 items-start">
           <div className="space-y-4 min-w-0">
             {(directors.length > 0 || (type === 'tv' && creators.length > 0)) && (
-              <div className="text-sm sm:text-base text-slate-300 font-medium">
+              <div data-tv-zone="detail-links" className="text-sm sm:text-base text-slate-300 font-medium">
                 <span className="text-slate-400">
                   {directors.length > 0 ? 'Directed by ' : 'Created by '}
                 </span>
@@ -898,7 +1108,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
             </p>
 
             {/* ACTIONS directly beneath description so there is no empty gap */}
-            <div className="flex items-center gap-2.5 sm:gap-3 flex-wrap pt-2">
+            <div data-tv-zone="detail-actions" className="flex items-center gap-2.5 sm:gap-3 flex-wrap pt-2">
               <button
                 onClick={() => (inList ? removeFromMyList(item.id) : addToMyList(contentItem))}
                 className={`min-h-[42px] px-4 sm:px-5 py-2 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0 ${
@@ -1026,7 +1236,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
               </div>
 
               {/* Right Pill Actions Group */}
-              <div className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
+              <div data-tv-zone="detail-episodes-controls" className="flex items-center gap-2 sm:gap-2.5 flex-wrap">
                 {/* 1. Ratings Pill Button */}
                 <button
                   onClick={() => setShowRatings(prev => !prev)}
@@ -1069,6 +1279,8 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 <div className="relative" ref={seasonDropdownRef}>
                   <button
                     onClick={() => setIsSeasonDropdownOpen(prev => !prev)}
+                    aria-haspopup="menu"
+                    aria-expanded={isSeasonDropdownOpen}
                     className="px-3.5 sm:px-4 py-2 rounded-full bg-white/[0.08] hover:bg-white/[0.14] border border-white/[0.08] text-white font-medium text-xs sm:text-sm flex items-center gap-2 transition-all cursor-pointer select-none active:scale-95 shadow-sm"
                     title="Select season"
                   >
@@ -1085,15 +1297,13 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
 
                   {/* Season Dropdown Menu */}
                   {isSeasonDropdownOpen && tvShow.seasons && (
-                    <div className="absolute right-0 top-full mt-2 w-48 py-1.5 rounded-2xl bg-[#1c1a17]/95 backdrop-blur-xl border border-white/10 shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+                    <div
+                      role="menu"
+                      aria-label="Select season"
+                      className="absolute right-0 top-full mt-2 w-48 py-1.5 rounded-2xl bg-[#1c1a17]/95 backdrop-blur-xl border border-white/10 shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                    >
                       <div className="max-h-60 overflow-y-auto no-scrollbar py-1">
-                        {[...tvShow.seasons]
-                          .sort((a, b) => {
-                            if (a.seasonNumber === 0) return 1;
-                            if (b.seasonNumber === 0) return -1;
-                            return a.seasonNumber - b.seasonNumber;
-                          })
-                          .map((season) => {
+                        {sortedSeasons.map((season) => {
                             const sName =
                               season.seasonNumber === 0
                                 ? season.name || 'Specials'
@@ -1102,6 +1312,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                             return (
                               <button
                                 key={`season_opt_${season.seasonNumber}`}
+                                role="menuitem"
                                 onClick={() => {
                                   setSelectedSeasonNumber(season.seasonNumber);
                                   setIsSeasonDropdownOpen(false);
@@ -1140,9 +1351,15 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 ))}
               </div>
             ) : seasonDetails?.episodes && seasonDetails.episodes.length > 0 ? (
-              <div className="relative group/rail">
+              <div
+                data-tv-group="rail"
+                data-tv-rail-id="detail-episodes"
+                className="relative group/rail"
+              >
                 {/* Left/Right scroll nav chevrons for desktop */}
                 <button
+                  data-tv-skip="true"
+                  tabIndex={isTvMode ? -1 : 0}
                   onClick={() => {
                     if (episodesRailRef.current) {
                       episodesRailRef.current.scrollBy({ left: -380, behavior: 'smooth' });
@@ -1154,6 +1371,8 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                   <ChevronLeft className="w-5 h-5" />
                 </button>
                 <button
+                  data-tv-skip="true"
+                  tabIndex={isTvMode ? -1 : 0}
                   onClick={() => {
                     if (episodesRailRef.current) {
                       episodesRailRef.current.scrollBy({ left: 380, behavior: 'smooth' });
@@ -1167,15 +1386,11 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
 
                 <div
                   ref={episodesRailRef}
+                  role="region"
+                  aria-label="Episodes"
                   className="flex items-stretch gap-5 overflow-x-auto no-scrollbar pb-3 pt-1 snap-x scroll-smooth"
                 >
-                  {[...seasonDetails.episodes]
-                    .sort((a, b) =>
-                      episodeSortOrder === 'asc'
-                        ? a.episodeNumber - b.episodeNumber
-                        : b.episodeNumber - a.episodeNumber
-                    )
-                    .map((ep, epIdx) => {
+                  {sortedEpisodes.map((ep, epIdx) => {
                       const epProgress = getEpisodeProgress(id, selectedSeasonNumber, ep.episodeNumber);
                       const watched = isEpisodeWatched(selectedSeasonNumber, ep.episodeNumber) || Boolean(epProgress?.completed);
                       const epPct = epProgress ? Math.min(100, Math.max(0, epProgress.percentage)) : 0;
@@ -1185,8 +1400,20 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                       return (
                         <div
                           key={`detail_ep_${ep.id || ep.episodeNumber}_${epIdx}`}
+                          data-tv-card="true"
+                          data-tv-focus-key={`ep-${id}-s${selectedSeasonNumber}-e${ep.episodeNumber}`}
+                          role="button"
+                          tabIndex={0}
+                          aria-label={`Play Season ${selectedSeasonNumber} Episode ${ep.episodeNumber}: ${ep.title || `Episode ${ep.episodeNumber}`}`}
                           onClick={() => handleWatchEpisode(selectedSeasonNumber, ep.episodeNumber)}
-                          className="flex flex-col shrink-0 w-[270px] sm:w-[320px] md:w-[350px] group cursor-pointer snap-start select-none"
+                          onKeyDown={(e) => {
+                            if (e.target !== e.currentTarget) return;
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              handleWatchEpisode(selectedSeasonNumber, ep.episodeNumber);
+                            }
+                          }}
+                          className="flex flex-col shrink-0 w-[270px] sm:w-[320px] md:w-[350px] group cursor-pointer snap-start select-none rounded-2xl p-1 -m-1 focus-visible:outline-none"
                         >
                           {/* Thumbnail Container */}
                           <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-[#24211e] border border-white/5 group-hover:border-white/20 transition-all shadow-md">
@@ -1194,6 +1421,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                               <img
                                 src={ep.stillPath}
                                 alt={ep.title}
+                                loading="lazy"
                                 referrerPolicy="no-referrer"
                                 className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                               />
@@ -1204,12 +1432,12 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                             )}
 
                             {/* Top-Left Badge: E1, E2, etc. */}
-                            <div className="absolute top-3 left-3 flex items-center gap-1.5">
-                              <span className="px-2 py-0.5 rounded-lg bg-black/60 backdrop-blur-md text-white text-xs font-bold shadow-sm">
+                            <div className="absolute top-3 left-3 flex items-center gap-1.5" data-keep-white="true">
+                              <span data-keep-dark="true" className="px-2 py-0.5 rounded-lg bg-black/60 backdrop-blur-md text-white text-xs font-bold shadow-sm">
                                 E{ep.episodeNumber}
                               </span>
                               {isInProgress && epProgress && (
-                                <span className="px-2 py-0.5 rounded-lg bg-white text-black text-[10px] font-black shadow-sm">
+                                <span className="px-2 py-0.5 rounded-lg bg-white !text-black text-[10px] font-black shadow-sm">
                                   Resume • {formatPlaybackTime(epProgress.currentTime)}
                                 </span>
                               )}
@@ -1222,6 +1450,11 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
 
                             {/* Top-Right Badge: Eye Icon Button for marking watched */}
                             <button
+                              type="button"
+                              data-tv-skip="true"
+                              data-keep-white="true"
+                              data-keep-dark="true"
+                              tabIndex={isTvMode ? -1 : 0}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 toggleEpisodeWatched(selectedSeasonNumber, ep.episodeNumber);
@@ -1238,7 +1471,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                             </button>
 
                             {/* Bottom-Right Badge: Runtime (e.g. 42m) */}
-                            <div className="absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md text-white text-xs font-medium shadow-sm">
+                            <div data-keep-white="true" data-keep-dark="true" className="absolute bottom-3 right-3 px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md text-white text-xs font-medium shadow-sm">
                               {epRuntime}
                             </div>
 
@@ -1246,7 +1479,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                             {showRatings && (
                               <div className="absolute bottom-3 left-3 px-2 py-0.5 rounded-md bg-black/80 backdrop-blur-md text-amber-400 text-xs font-bold flex items-center gap-1 shadow-sm border border-amber-500/20">
                                 <Star className="w-3 h-3 fill-current text-amber-400" />
-                                <span>{ep.rating ? ep.rating.toFixed(1) : '8.0'}</span>
+                                <span>{typeof ep.rating === 'number' && !isNaN(ep.rating) ? ep.rating.toFixed(1) : '8.0'}</span>
                               </div>
                             )}
 
@@ -1288,24 +1521,27 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
           </div>
         )}
 
-        {/* CAST SECTION (Image 2 Clean Circular Layout) */}
-        {item.cast && item.cast.length > 0 && (
-          <div className="space-y-5 pt-6 border-t border-white/10">
+        {/* CAST SECTION (Floats cleanly inside continuous blurred ambient curtain) */}
+        {Array.isArray(item.cast) && item.cast.length > 0 && (
+          <div data-tv-group="rail" data-tv-rail-id="detail-cast" className="space-y-5 pt-4">
             <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               Cast
             </h3>
 
-            <div className="flex overflow-x-auto gap-6 sm:gap-8 pb-3 no-scrollbar scroll-smooth">
-              {item.cast.slice(0, 14).map((actor: any, aIdx: number) => (
+            <div role="region" aria-label="Cast" className="flex overflow-x-auto gap-6 sm:gap-8 pb-3 no-scrollbar scroll-smooth">
+              {item.cast.filter(Boolean).slice(0, 14).map((actor: any, aIdx: number) => (
                 <button
                   key={`cast_${actor.id || aIdx}_${aIdx}`}
-                  onClick={() => onNavigate(`/person/${actor.id}`)}
-                  className="w-24 sm:w-28 text-center flex flex-col items-center gap-2.5 transition-transform duration-200 hover:scale-[1.04] group shrink-0 cursor-pointer"
+                  data-tv-card="true"
+                  data-tv-focus-key={`cast-${actor.id || aIdx}`}
+                  onClick={() => actor.id && onNavigate(`/person/${actor.id}`)}
+                  className="w-24 sm:w-28 text-center flex flex-col items-center gap-2.5 transition-transform duration-200 hover:scale-[1.04] group shrink-0 cursor-pointer rounded-2xl p-1"
                 >
                   {actor.profilePath ? (
                     <img
                       src={actor.profilePath}
                       alt={actor.name}
+                      loading="lazy"
                       referrerPolicy="no-referrer"
                       className="w-24 h-24 sm:w-28 sm:h-28 rounded-full object-cover bg-slate-800 shadow-lg ring-1 ring-white/10 group-hover:ring-white/40 transition-all"
                     />
@@ -1332,17 +1568,26 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
 
         {/* TRAILERS CARDS ROW — Movies Only (Removed for TV Shows; top-layer hero trailer remains) */}
         {type === 'movie' && youtubeVideos.length > 0 && (
-          <div className="space-y-5 pt-6 border-t border-white/10">
+          <div data-tv-group="rail" data-tv-rail-id="detail-trailers" className="space-y-5 pt-6 border-t border-white/10">
             <h3 className="text-xl sm:text-2xl font-bold text-white tracking-tight">
               Trailers
             </h3>
 
-            <div className="flex overflow-x-auto gap-4 sm:gap-5 pb-2 no-scrollbar scroll-smooth">
+            <div role="region" aria-label="Trailers" className="flex overflow-x-auto gap-4 sm:gap-5 pb-2 no-scrollbar scroll-smooth">
               {youtubeVideos.slice(0, 12).map((vid: any, vIdx: number) => (
                 <button
                   key={`vid_${vid.key}_${vIdx}`}
                   type="button"
-                  onClick={() => openTrailer(vid.key, vid.name || item.title)}
+                  data-tv-card="true"
+                  data-tv-focus-key={`trailer-${vid.key}`}
+                  onClick={() =>
+                    openTrailer(vid.key, vid.name || item.title, {
+                      contentId: item.id,
+                      mediaType: type,
+                      backdropUrl,
+                      posterUrl
+                    })
+                  }
                   className="group relative aspect-video w-[260px] sm:w-[310px] lg:w-[calc((100%-2.5rem)/3)] min-w-[260px] rounded-xl overflow-hidden bg-black/80 border border-white/10 hover:border-white/30 shadow-lg shrink-0 text-left cursor-pointer transition-all duration-200"
                 >
                   <img
@@ -1363,11 +1608,11 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                       <Play className="w-4 h-4 fill-current ml-0.5" />
                     </div>
                   </div>
-                  <div className="absolute bottom-3 left-3.5 right-3.5 pointer-events-none">
+                  <div data-keep-white="true" className="absolute bottom-3 left-3.5 right-3.5 pointer-events-none">
                     <p className="text-sm font-bold text-white leading-snug line-clamp-1">
                       {vid.name}
                     </p>
-                    <p className="text-xs text-slate-300/80 font-medium mt-0.5">
+                    <p className="text-xs text-white/80 font-medium mt-0.5">
                       {vid.type || 'Trailer'}
                     </p>
                   </div>
@@ -1377,23 +1622,46 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
           </div>
         )}
 
-        {/* RATINGS & REVIEWS */}
-        <div className="space-y-4 pt-6 border-t border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-          <div>
-            <h3 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-              <Star className="w-5.5 h-5.5 text-amber-400 fill-current" />
-              <span>Ratings & Reviews</span>
-            </h3>
-            <p className="text-xs text-slate-400 mt-1">See what critics, audiences, and AI say about this title</p>
+        {/* FRANCHISE / COLLECTION ROW (Verified TMDB Movie Collections) */}
+        {type === 'movie' && (item as MovieDetails)?.collection?.id && (
+          <FranchiseCollectionRow
+            collectionId={(item as MovieDetails).collection!.id}
+            type="movie"
+            currentItemId={item.id}
+            onNavigate={onNavigate}
+          />
+        )}
+
+        {/* RATINGS & REVIEWS + TMDB COMMUNITY REVIEWS */}
+        <div className="space-y-6 pt-6 border-t border-white/10">
+          <div data-tv-zone="detail-reviews" className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div>
+              <h3 className="text-xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
+                <Star className="w-5.5 h-5.5 text-amber-400 fill-current" />
+                <span>Ratings &amp; Reviews</span>
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">See what critics, audiences, and the TMDB community say about this title</p>
+            </div>
+            <button
+              onClick={() => onNavigate(`/reviews/${type}/${item.id}`)}
+              className="px-6 py-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 hover:border-white/20 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
+            >
+              <MessageSquare className="w-4 h-4" />
+              <span>All Ratings &amp; Reviews</span>
+            </button>
           </div>
-          <button
-            onClick={() => onNavigate(`/reviews/${type}/${item.id}`)}
-            className="px-6 py-3 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 hover:border-white/20 text-white font-bold text-xs uppercase tracking-wider flex items-center justify-center gap-2 transition-all active:scale-95 cursor-pointer self-start sm:self-auto"
-          >
-            <MessageSquare className="w-4 h-4" />
-            <span>Show Ratings & Reviews</span>
-          </button>
+
+          <CommunityReviews type={type} tmdbId={item.id} title={item.title} />
         </div>
+
+        {/* ULTRA+ COMMUNITY COMMENTS */}
+        <ContentCommentsSection
+          contentId={item.id}
+          contentType={type}
+          title={item.title}
+          selectedSeasonNumber={type === 'tv' ? selectedSeasonNumber : undefined}
+          onNavigate={onNavigate}
+        />
 
         {/* More Like This (Powered by AI silently & filtered by active profile policy) */}
         {filteredMoreLikeThis.length > 0 && (

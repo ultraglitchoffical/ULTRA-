@@ -16,8 +16,18 @@ import {
   Wifi,
   WifiOff,
   Play,
-  Pause
+  Pause,
+  Volume2,
+  VolumeX,
+  Maximize,
+  Minimize,
+  RotateCcw,
+  RotateCw,
+  Video,
+  Film,
+  Tv
 } from 'lucide-react';
+import { resolveTmdbImageUrl } from '../utils/mediaUrl';
 import {
   WatchPartyData,
   WatchPartyRoomPreview,
@@ -29,7 +39,9 @@ import { watchPartyWebRTC } from '../services/watchPartyWebRTC';
 import {
   buildMovieUrl,
   buildEpisodeUrl,
-  getProviderSandboxPolicy
+  getProviderSandboxPolicy,
+  isAvengersDoomsday,
+  AVENGERS_DOOMSDAY_LOCK_MESSAGE
 } from '../services/playback/playbackService';
 import {
   createWatchPartyAdapter,
@@ -49,8 +61,23 @@ import { getStrictestWatchPartyPolicy } from '../services/classification/classif
 import { evaluateItemAccess, isPolicyRestricted } from '../services/classification/contentPolicyEnforcer';
 import { useClassification } from '../hooks/useCertification';
 import { CertificationBadge } from '../components/ui/CertificationBadge';
+import { WatchPartyAvatar } from '../components/ui/WatchPartyAvatar';
+import { PlayerProtectionScreen } from '../components/player/PlayerProtectionScreen';
+import { PlaybackProtectionModal } from '../components/player/PlaybackProtectionModal';
+import { browserProtectionService } from '../services/browserProtectionService';
 
 const QUICK_REACTION_EMOJIS = ['❤️', '😂', '😲', '👏', '🔥', '😢', '👍'];
+
+function formatMediaTimestamp(seconds: number): string {
+  const safe = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(safe / 3600);
+  const mins = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${mins}:${String(secs).padStart(2, '0')}`;
+}
 
 interface WatchPartyPageProps {
   partyId: string;
@@ -82,16 +109,32 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const [guestDisplayName, setGuestDisplayName] = useState(
     () => watchPartyService.getOrCreateGuestIdentity(undefined, activeAgePolicy).name
   );
+  const [guestAvatar, setGuestAvatar] = useState<string | undefined>(
+    () => watchPartyService.getStoredGuestAvatar()
+  );
 
-  // UI & Sync State
+  // UI, Page & Sync State (Watch, Call, Chat, Viewers & Queue are completely separate full pages)
   const [connectionState, setConnectionState] = useState<WatchPartyConnectionState>('idle');
-  const [activeTab, setActiveTab] = useState<'chat' | 'participants' | 'queue'>('chat');
+  const [activePage, setActivePage] = useState<'watch' | 'call' | 'chat' | 'participants' | 'queue'>('watch');
+  const [isLargeCallGrid, setIsLargeCallGrid] = useState(true);
+  const [isImmersiveAutoFs, setIsImmersiveAutoFs] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'seeking' | 'out_of_sync'>('synced');
   const [activeReactions, setActiveReactions] = useState<QuickReactionEvent[]>([]);
 
+  // Live Player Progress & Volume State
+  const [playbackTime, setPlaybackTime] = useState(0);
+  const [playbackDuration, setPlaybackDuration] = useState(0);
+  const [isPlayingLocal, setIsPlayingLocal] = useState(false);
+  const [playerVolume, setPlayerVolume] = useState(1);
+  const [isPlayerMuted, setIsPlayerMuted] = useState(false);
+
   // Player Adapter & Sync Guards
+  const movieStageRef = useRef<HTMLDivElement>(null);
+  const hasTriggeredAutoFsRef = useRef<boolean>(false);
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const playerAdapterRef = useRef<WatchPartyPlayerAdapter | null>(null);
   const partyRef = useRef<WatchPartyData | null>(null);
@@ -101,6 +144,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const lastProcessedCommandIdRef = useRef<string | null>(null);
   const lastProcessedRevisionRef = useRef<number>(0);
   const lastHeartbeatSentRef = useRef<number>(0);
+  const prevChatLengthRef = useRef<number>(0);
 
   // Extract effective room code/ID and optional invitation token from URL/hash query
   const { targetPartyId, inviteTokenFromUrl } = useMemo(() => {
@@ -124,8 +168,15 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
 
   // Identity (ULTRA+ Member OR Logged-Out Guest)
   const currentIdentity = useMemo(
-    () => watchPartyService.resolveMemberIdentity(user, activeProfile, activeAgePolicy, guestDisplayName),
-    [user, activeProfile, activeAgePolicy, guestDisplayName]
+    () =>
+      watchPartyService.resolveMemberIdentity(
+        user,
+        activeProfile,
+        activeAgePolicy,
+        guestDisplayName,
+        guestAvatar ?? null
+      ),
+    [user, activeProfile, activeAgePolicy, guestDisplayName, guestAvatar]
   );
 
   const effectiveSelfId = activeParticipantId || currentIdentity.id;
@@ -204,6 +255,16 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
 
   const roomContentDecision = useMemo(() => {
     if (!targetContent) return { allowed: true, reason: '' };
+    if (
+      isAvengersDoomsday(
+        targetContent.tmdbId || targetContent.id,
+        targetContent.title,
+        (targetContent as any).imdbId,
+        targetContent.type
+      )
+    ) {
+      return { allowed: false, reason: AVENGERS_DOOMSDAY_LOCK_MESSAGE };
+    }
     if (isPolicyRestricted(roomPolicy) && isRoomClassLoading) {
       return { allowed: false, reason: 'Verifying age classification against Watch Party limits...' };
     }
@@ -292,6 +353,11 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         if (!isMounted) return;
         setParty(updatedParty);
         setNotFoundError(false);
+        setPlaybackTime(Number(updatedParty.playbackState?.currentTime || 0));
+        if (Number(updatedParty.playbackState?.duration) > 0) {
+          setPlaybackDuration(Number(updatedParty.playbackState.duration));
+        }
+        setIsPlayingLocal(Boolean(updatedParty.playbackState?.playing));
 
         const selfId = effectiveSelfIdRef.current;
         const selfWaiting = updatedParty.waitingRoom?.some((p) => p.id === selfId);
@@ -313,6 +379,15 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 }
               : prev
           );
+          setIsPlayingLocal(Boolean(cmd.playbackState.playing));
+          setPlaybackTime(Number(cmd.playbackState.currentTime || cmd.time || 0));
+          if (Number(cmd.playbackState.duration) > 0) {
+            setPlaybackDuration(Number(cmd.playbackState.duration));
+          }
+        } else {
+          if (cmd.action === 'play') setIsPlayingLocal(true);
+          if (cmd.action === 'pause') setIsPlayingLocal(false);
+          if (typeof cmd.time === 'number' && isFinite(cmd.time)) setPlaybackTime(cmd.time);
         }
 
         if (cmd.senderId === effectiveSelfIdRef.current) return;
@@ -441,6 +516,16 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       playerAdapterRef.current = adapter;
 
       adapter.subscribe((event: NormalisedPlayerEvent) => {
+        if (typeof event.currentTime === 'number' && isFinite(event.currentTime)) {
+          setPlaybackTime(event.currentTime);
+        }
+        if (typeof event.duration === 'number' && isFinite(event.duration) && event.duration > 0) {
+          setPlaybackDuration(event.duration);
+        }
+        if (typeof event.playing === 'boolean') {
+          setIsPlayingLocal(event.playing);
+        }
+
         const latestParty = partyRef.current;
         if (!latestParty || isRemoteCommandInFlightRef.current || adapter.isWithinRemoteSyncWindow?.()) {
           return;
@@ -502,6 +587,23 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     [selectedProviderId]
   );
 
+  const [protectionPrefVersion, setProtectionPrefVersion] = useState(0);
+  const [isProtectionModalOpen, setIsProtectionModalOpen] = useState(false);
+
+  useEffect(() => {
+    return browserProtectionService.subscribe(() => {
+      setProtectionPrefVersion((v) => v + 1);
+    });
+  }, []);
+
+  const showPrePlaybackProtection = useMemo(() => {
+    void protectionPrefVersion;
+    return browserProtectionService.shouldShowPrePlaybackProtection(
+      selectedProviderId,
+      activeProfile?.id
+    ).shouldShow;
+  }, [selectedProviderId, activeProfile?.id, protectionPrefVersion]);
+
   const embedContentId = party?.content?.tmdbId || party?.content?.id || 0;
   const embedContentType = party?.content?.type || 'movie';
   const embedSeason = party?.playbackState?.seasonNumber || 1;
@@ -511,24 +613,29 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     : '';
 
   const embedUrl = useMemo(() => {
-    if (!embedKey || !embedContentId || !roomContentDecision.allowed) return '';
+    if (!embedKey || !embedContentId || !roomContentDecision.allowed || showPrePlaybackProtection) return '';
     if (!(embedKey in initialAutoPlayMapRef.current)) {
       initialAutoPlayMapRef.current[embedKey] = Boolean(partyRef.current?.playbackState?.playing);
     }
     const initialAutoPlay = initialAutoPlayMapRef.current[embedKey];
 
-    if (embedContentType === 'tv') {
-      return buildEpisodeUrl(
-        selectedProviderId,
-        embedContentId,
-        embedSeason,
-        embedEpisode,
-        undefined,
-        { autoPlay: initialAutoPlay }
-      );
+    try {
+      if (embedContentType === 'tv') {
+        return buildEpisodeUrl(
+          selectedProviderId,
+          embedContentId,
+          embedSeason,
+          embedEpisode,
+          undefined,
+          { autoPlay: initialAutoPlay }
+        );
+      }
+      return buildMovieUrl(selectedProviderId, embedContentId, undefined, { autoPlay: initialAutoPlay });
+    } catch (err) {
+      console.warn('[WatchPartyPage] URL generation error:', err);
+      return '';
     }
-    return buildMovieUrl(selectedProviderId, embedContentId, undefined, { autoPlay: initialAutoPlay });
-  }, [embedKey, embedContentId, embedContentType, selectedProviderId, embedSeason, embedEpisode, roomContentDecision.allowed]);
+  }, [embedKey, embedContentId, embedContentType, selectedProviderId, embedSeason, embedEpisode, roomContentDecision.allowed, showPrePlaybackProtection]);
 
   // Enter Room From Pre-Join Lobby
   const handleEnterRoom = async (options: {
@@ -543,9 +650,12 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     setIsJoining(true);
     setJoinError(null);
 
-    if (!user && options.displayName.trim()) {
-      setGuestDisplayName(options.displayName.trim());
-      watchPartyService.saveGuestDisplayName(options.displayName.trim());
+    if (!user) {
+      if (options.displayName.trim()) {
+        setGuestDisplayName(options.displayName.trim());
+        watchPartyService.saveGuestDisplayName(options.displayName.trim());
+      }
+      watchPartyService.saveGuestAvatar(guestAvatar);
     }
 
     try {
@@ -637,14 +747,92 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     watchPartyService.broadcastReaction(party.id, emoji);
   };
 
-  // Manual Host / Guest Sync Helper
+  // Smooth local timestamp tick between heartbeats while playing
+  useEffect(() => {
+    if (!isPlayingLocal) return;
+    const timer = setInterval(() => {
+      setPlaybackTime((t) => {
+        const max = playbackDuration > 0 ? playbackDuration : Infinity;
+        return Math.min(max, t + 1);
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isPlayingLocal, playbackDuration]);
+
+  // Track Fullscreen changes
+  useEffect(() => {
+    const onFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  // Host option: auto-enter immersive cinema fullscreen when users join
+  useEffect(() => {
+    if (!hasEnteredRoom || !party?.settings?.autoFullscreenOnJoin || hasTriggeredAutoFsRef.current) {
+      return;
+    }
+    hasTriggeredAutoFsRef.current = true;
+    setActivePage('watch');
+    setIsImmersiveAutoFs(true);
+  }, [hasEnteredRoom, party?.settings?.autoFullscreenOnJoin]);
+
+  // Apply/clean up document immersive fullscreen class & Escape shortcut
+  useEffect(() => {
+    if (!isImmersiveAutoFs || activePage !== 'watch') {
+      document.documentElement.classList.remove('ultra-auto-fs-active');
+      return;
+    }
+    document.documentElement.classList.add('ultra-auto-fs-active');
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsImmersiveAutoFs(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.documentElement.classList.remove('ultra-auto-fs-active');
+    };
+  }, [isImmersiveAutoFs, activePage]);
+
+  // Track unread chat messages whenever user is not on the Chat page
+  const chatLength = party?.chat?.length || 0;
+  useEffect(() => {
+    const delta = chatLength - prevChatLengthRef.current;
+    prevChatLengthRef.current = chatLength;
+    if (delta <= 0) return;
+
+    if (activePage !== 'chat') {
+      setUnreadChatCount((c) => c + delta);
+    }
+  }, [chatLength, activePage]);
+
+  const openChatPanel = useCallback(() => {
+    setIsImmersiveAutoFs(false);
+    setActivePage('chat');
+    setUnreadChatCount(0);
+  }, []);
+
+  const selectPage = useCallback((page: 'watch' | 'call' | 'chat' | 'participants' | 'queue') => {
+    if (page !== 'watch') {
+      setIsImmersiveAutoFs(false);
+    }
+    if (page === 'chat') {
+      setUnreadChatCount(0);
+    }
+    setActivePage(page);
+  }, []);
+
+  // Manual Host / Guest Sync & Seek Controls
   const handleManualSync = async (forcedAction?: 'play' | 'pause' | 'sync') => {
     if (!party) return;
     const isHost = party.hostId === effectiveSelfId;
 
     if (isHost || party.settings.permissions.followersCanControlPlayback) {
       const known = playerAdapterRef.current?.getLastKnownState?.();
-      const targetTime = known?.currentTime ?? party.playbackState.currentTime ?? 0;
+      const targetTime = known?.currentTime ?? playbackTime ?? party.playbackState.currentTime ?? 0;
       const nextPlaying =
         forcedAction === 'play'
           ? true
@@ -666,8 +854,14 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         showToast(res.error || 'Unable to broadcast playback command.', 'error');
         return;
       }
-      if (forcedAction === 'play') playerAdapterRef.current?.play(targetTime);
-      if (forcedAction === 'pause') playerAdapterRef.current?.pause(targetTime);
+      if (forcedAction === 'play') {
+        playerAdapterRef.current?.play(targetTime);
+        setIsPlayingLocal(true);
+      }
+      if (forcedAction === 'pause') {
+        playerAdapterRef.current?.pause(targetTime);
+        setIsPlayingLocal(false);
+      }
       showToast('Playback state synchronized to room.', 'success');
     } else {
       const transit = party.playbackState.playing && party.playbackState.serverUpdatedAt
@@ -681,10 +875,68 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     }
   };
 
+  const handleSeekTo = async (targetTimeSeconds: number) => {
+    if (!party) return;
+    const clamped = Math.max(0, playbackDuration > 0 ? Math.min(playbackDuration, targetTimeSeconds) : targetTimeSeconds);
+    setPlaybackTime(clamped);
+    playerAdapterRef.current?.seek(clamped);
+
+    const isHost = party.hostId === effectiveSelfId;
+    if (isHost || party.settings.permissions.followersCanControlPlayback) {
+      const res = await watchPartyService.broadcastPlaybackCommand(party.id, 'seek', clamped, {
+        seasonNumber: party.playbackState.seasonNumber,
+        episodeNumber: party.playbackState.episodeNumber,
+        bufferStatus: isPlayingLocal ? 'playing' : 'ready'
+      });
+      if (!res.ok) {
+        showToast(res.error || 'Unable to seek for room.', 'error');
+      }
+    }
+  };
+
+  const handleVolumeChange = (nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setPlayerVolume(clamped);
+    const muted = clamped === 0;
+    setIsPlayerMuted(muted);
+    playerAdapterRef.current?.setMuted?.(muted);
+    playerAdapterRef.current?.setVolume?.(clamped);
+  };
+
+  const handleTogglePlayerMute = () => {
+    const nextMuted = !isPlayerMuted;
+    setIsPlayerMuted(nextMuted);
+    playerAdapterRef.current?.setMuted?.(nextMuted);
+    if (!nextMuted && playerVolume === 0) {
+      setPlayerVolume(0.75);
+      playerAdapterRef.current?.setVolume?.(0.75);
+    }
+  };
+
+  const handleToggleFullscreen = () => {
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+      setIsImmersiveAutoFs(false);
+      return;
+    }
+    if (isImmersiveAutoFs) {
+      setIsImmersiveAutoFs(false);
+      return;
+    }
+    const el = movieStageRef.current;
+    if (el && typeof el.requestFullscreen === 'function') {
+      el.requestFullscreen().catch(() => {
+        setIsImmersiveAutoFs(true);
+      });
+    } else {
+      setIsImmersiveAutoFs(true);
+    }
+  };
+
   if (previewError && !preview && !party) {
     return (
       <div className="wp-full-min-h w-full bg-[#06070A] flex flex-col items-center p-4 sm:p-6 lg:p-10 text-center overflow-y-auto overflow-x-hidden">
-        <div className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
+        <div data-tv-zone="wp-preview-error" className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-400 flex items-center justify-center mx-auto">
             <WifiOff className="w-6 h-6" />
           </div>
@@ -716,7 +968,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   if (notFoundError && !preview && !party) {
     return (
       <div className="wp-full-min-h w-full bg-[#06070A] flex flex-col items-center p-4 sm:p-6 lg:p-10 text-center overflow-y-auto overflow-x-hidden">
-        <div className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
+        <div data-tv-zone="wp-not-found" className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
           <div className="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
             <AlertCircle className="w-6 h-6" />
           </div>
@@ -741,7 +993,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   if (waitingForHostApproval) {
     return (
       <div className="wp-full-min-h w-full bg-[#06070A] flex flex-col items-center p-4 sm:p-6 lg:p-10 text-center overflow-y-auto overflow-x-hidden">
-        <div className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
+        <div data-tv-zone="wp-waiting-approval" className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
           <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 flex items-center justify-center mx-auto">
             <Shield className="w-6 h-6 animate-pulse" />
           </div>
@@ -776,7 +1028,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     if (!preview) {
       return (
         <div className="wp-full-min-h w-full bg-[#06070A] flex flex-col items-center p-4 sm:p-6 lg:p-10 text-center overflow-y-auto overflow-x-hidden">
-          <div className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
+          <div data-tv-zone="wp-unavailable" className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
             <div className="w-12 h-12 rounded-xl bg-white/5 border border-white/10 text-slate-300 flex items-center justify-center mx-auto">
               <AlertCircle className="w-6 h-6" />
             </div>
@@ -814,11 +1066,20 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       <WatchPartyPreJoinScreen
         preview={preview}
         displayName={currentIdentity.name}
+        avatar={currentIdentity.avatar}
         isGuest={currentIdentity.isGuest}
         isHost={isLikelyHost}
         onDisplayNameChange={(name) => {
           if (!user) setGuestDisplayName(name);
         }}
+        onGuestAvatarChange={
+          !user
+            ? (av) => {
+                setGuestAvatar(av);
+                watchPartyService.saveGuestAvatar(av);
+              }
+            : undefined
+        }
         onEnterRoom={handleEnterRoom}
         onBack={() => {
           watchPartyWebRTC.leaveRoom();
@@ -840,18 +1101,387 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   }
 
   const isHost = party.hostId === effectiveSelfId;
+  const canControlPlayback = isHost || Boolean(party.settings?.permissions?.followersCanControlPlayback);
   const roomCode = party.roomCode || party.customCode || party.id;
   const safeTitle = party.content?.title || 'Watch Party';
   const safePartyName = party.partyName || 'Watch Party';
   const safeChat = party.chat || [];
   const safeParticipants = party.participants || [];
+  const maxParticipants = Math.max(party.settings?.maxParticipants || 12, safeParticipants.length);
   const safeQueue = party.settings?.queue || [];
-  const followersCanControl = Boolean(party.settings?.permissions?.followersCanControlPlayback);
+  const sliderMax = playbackDuration > 0 ? playbackDuration : Math.max(3600, playbackTime + 120);
+
+  const isWatchActive = activePage === 'watch';
+  const isCallActive = activePage === 'call';
+
+  const movieSectionElement = (
+    <section
+      ref={movieStageRef}
+      aria-hidden={!isWatchActive}
+      className={
+        isWatchActive
+          ? isImmersiveAutoFs
+            ? 'fixed inset-0 z-50 w-screen h-[100dvh] flex flex-col bg-black overflow-hidden'
+            : 'relative z-10 w-full h-full flex flex-col bg-black min-w-0 min-h-0 overflow-hidden'
+          : 'absolute inset-0 z-0 opacity-0 pointer-events-none flex flex-col bg-black min-w-0 min-h-0 overflow-hidden'
+      }
+    >
+      {/* Prominent Movie / TV Stage */}
+      <div className="relative w-full flex-1 min-h-0 bg-black flex items-center justify-center overflow-hidden">
+        {!roomContentDecision.allowed ? (
+          <div data-tv-zone="wp-age-blocked" className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#06070A] space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center">
+              <Shield className="w-6 h-6" />
+            </div>
+            <div className="space-y-1.5 max-w-md">
+              <p className="text-xs font-bold uppercase tracking-wider text-rose-300">
+                Watch Party Age Restriction
+              </p>
+              <p className="text-sm font-semibold text-white">{safeTitle}</p>
+              <p className="text-xs text-slate-300 leading-relaxed">{roomContentDecision.reason}</p>
+            </div>
+            <button
+              type="button"
+              onClick={handleLeaveRoom}
+              className="px-4 py-2 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Leave Room
+            </button>
+          </div>
+        ) : showPrePlaybackProtection ? (
+          <PlayerProtectionScreen
+            providerId={selectedProviderId}
+            providerName={providerCapability?.name || selectedProviderId}
+            profileId={activeProfile?.id}
+            isAutoFsActive={isImmersiveAutoFs && isWatchActive}
+            onExitAutoFs={() => setIsImmersiveAutoFs(false)}
+            onContinue={(dontShowAgain) => {
+              if (dontShowAgain) {
+                browserProtectionService.setProtectionDismissed(true, activeProfile?.id);
+              }
+              browserProtectionService.acknowledgeForSession(activeProfile?.id);
+            }}
+            onOpenHelpCentre={() => setIsProtectionModalOpen(true)}
+          />
+        ) : embedUrl ? (
+          <iframe
+            ref={iframeRef}
+            key={embedKey}
+            src={embedUrl}
+            onLoad={handleIframeLoad}
+            sandbox={sandboxPolicy.sandboxEnabled ? sandboxPolicy.sandboxTokens : undefined}
+            className="w-full h-full border-0"
+            allow="autoplay; fullscreen; picture-in-picture; encrypted-media; accelerometer; gyroscope"
+            allowFullScreen
+          />
+        ) : (
+          <div className="text-slate-500 text-xs font-mono">Preparing player...</div>
+        )}
+
+        {/* Floating Reactions */}
+        <div className="absolute inset-0 pointer-events-none z-20 overflow-hidden">
+          {activeReactions.map((r, i) => (
+            <div
+              key={r.id}
+              className="absolute bottom-10 text-3xl animate-bounce"
+              style={{ left: `${25 + ((i * 17) % 50)}%` }}
+            >
+              {r.emoji}
+            </div>
+          ))}
+        </div>
+
+        {/* Live Sync Status Pill */}
+        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-sm border border-white/10 text-[11px] font-mono text-slate-200 flex items-center gap-2 z-20 pointer-events-none">
+          <span
+            className={`w-2 h-2 rounded-full ${
+              syncStatus === 'seeking'
+                ? 'bg-amber-400 animate-pulse'
+                : isPlayingLocal
+                ? 'bg-emerald-400'
+                : 'bg-slate-400'
+            }`}
+          />
+          <span>
+            {syncStatus === 'seeking'
+              ? 'Synchronizing...'
+              : `${providerCapability?.name || party.selectedServer} · ${isPlayingLocal ? 'Playing' : 'Paused'}`}
+          </span>
+        </div>
+
+        {/* Floating Navigation HUD while Auto-Fullscreen is active */}
+        {isImmersiveAutoFs && isWatchActive && (
+          <div data-tv-zone="wp-auto-fs-hud" className="absolute top-3 right-3 z-30 flex items-center gap-1.5 px-2 py-1 rounded-xl bg-black/80 backdrop-blur-md border border-white/15 shadow-xl">
+            <button
+              type="button"
+              onClick={() => selectPage('call')}
+              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
+            >
+              <Video className="w-3.5 h-3.5" />
+              <span>Call ({safeParticipants.length})</span>
+            </button>
+            <button
+              type="button"
+              onClick={openChatPanel}
+              className="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1 cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5" />
+              <span>Chat{unreadChatCount > 0 ? ` (${unreadChatCount})` : ''}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsImmersiveAutoFs(false)}
+              className="px-2.5 py-1 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
+            >
+              <Minimize className="w-3.5 h-3.5" />
+              <span>Exit Fullscreen</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Movie Control Strip: Timeline Progress, Play/Pause/Seek, Volume, Fullscreen & Reactions */}
+      <div className="px-3 sm:px-4 py-2 bg-[#0C0F16] border-t border-white/10 space-y-2 shrink-0">
+        {/* Progress & Seek Scrubber */}
+        <div data-tv-zone="wp-player-timeline" className="flex items-center gap-2.5">
+          <span className="text-[11px] font-mono text-slate-300 tabular-nums shrink-0">
+            {formatMediaTimestamp(playbackTime)}
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={sliderMax}
+            value={Math.min(playbackTime, sliderMax)}
+            disabled={!canControlPlayback}
+            onChange={(e) => {
+              const val = Number(e.target.value);
+              handleSeekTo(val);
+            }}
+            aria-label="Playback timeline"
+            className={`flex-1 h-1.5 rounded-lg appearance-none bg-white/15 accent-white ${
+              canControlPlayback ? 'cursor-pointer' : 'cursor-default opacity-80'
+            }`}
+          />
+          <span className="text-[11px] font-mono text-slate-400 tabular-nums shrink-0">
+            {playbackDuration > 0 ? formatMediaTimestamp(playbackDuration) : '--:--'}
+          </span>
+        </div>
+
+        {/* Primary Playback, Volume, Fullscreen & Reactions Row */}
+        <div data-tv-zone="wp-player-actions" className="flex items-center justify-between flex-wrap gap-2">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {canControlPlayback ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => handleManualSync(isPlayingLocal ? 'pause' : 'play')}
+                  className="px-3 py-1.5 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {isPlayingLocal ? (
+                    <>
+                      <Pause className="w-3.5 h-3.5 fill-current" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                      <span>Play</span>
+                    </>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSeekTo(Math.max(0, playbackTime - 15))}
+                  title="Seek backward 15 seconds"
+                  className="px-2 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+                >
+                  <RotateCcw className="w-3 h-3" />
+                  <span>15s</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSeekTo(playbackTime + 15)}
+                  title="Seek forward 15 seconds"
+                  className="px-2 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 text-[11px] font-mono flex items-center gap-1 cursor-pointer"
+                >
+                  <span>15s</span>
+                  <RotateCw className="w-3 h-3" />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => handleManualSync('sync')}
+                className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Resync to Host</span>
+              </button>
+            )}
+
+            {/* Volume Controls */}
+            <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/[0.04] border border-white/10">
+              <button
+                type="button"
+                onClick={handleTogglePlayerMute}
+                title={isPlayerMuted ? 'Unmute player' : 'Mute player'}
+                aria-label={isPlayerMuted ? 'Unmute player' : 'Mute player'}
+                className="text-slate-300 hover:text-white cursor-pointer"
+              >
+                {isPlayerMuted || playerVolume === 0 ? (
+                  <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                ) : (
+                  <Volume2 className="w-3.5 h-3.5" />
+                )}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={isPlayerMuted ? 0 : playerVolume}
+                onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                aria-label="Player volume"
+                className="w-16 h-1 accent-white cursor-pointer"
+              />
+            </div>
+
+            {/* TV Episode Switcher */}
+            {canControlPlayback && party.content?.type === 'tv' && (
+              <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-mono text-slate-200 tabular-nums shrink-0">
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ep = Math.max(1, (party.playbackState?.episodeNumber || 1) - 1);
+                    if (ep === (party.playbackState?.episodeNumber || 1)) return;
+                    const res = await watchPartyService.broadcastPlaybackCommand(party.id, 'episode_change', 0, {
+                      seasonNumber: party.playbackState?.seasonNumber || 1,
+                      episodeNumber: ep
+                    });
+                    if (!res.ok) showToast(res.error || 'Could not change episode.', 'error');
+                  }}
+                  disabled={(party.playbackState?.episodeNumber || 1) <= 1}
+                  className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.15] disabled:opacity-40 cursor-pointer"
+                >
+                  -Ep
+                </button>
+                <span className="px-1">
+                  S{party.playbackState?.seasonNumber || 1}E{party.playbackState?.episodeNumber || 1}
+                </span>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const ep = (party.playbackState?.episodeNumber || 1) + 1;
+                    const res = await watchPartyService.broadcastPlaybackCommand(party.id, 'episode_change', 0, {
+                      seasonNumber: party.playbackState?.seasonNumber || 1,
+                      episodeNumber: ep
+                    });
+                    if (!res.ok) showToast(res.error || 'Could not change episode.', 'error');
+                  }}
+                  className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.15] cursor-pointer"
+                >
+                  +Ep
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen player'}
+              aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen player'}
+              className="p-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-slate-200 cursor-pointer"
+            >
+              {isFullscreen ? <Minimize className="w-3.5 h-3.5" /> : <Maximize className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+
+          <div className="flex items-center gap-1 overflow-x-auto max-w-full">
+            {QUICK_REACTION_EMOJIS.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                onClick={() => handleSendReaction(emoji)}
+                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.12] text-base transition-transform hover:scale-110 shrink-0 cursor-pointer"
+                title={`React ${emoji}`}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Movie Poster, Metadata & Host Info Bar */}
+        <div className="hidden sm:flex items-center justify-between gap-3 pt-1.5 border-t border-white/10 text-xs">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {party.content?.posterPath ? (
+              <img
+                src={resolveTmdbImageUrl(party.content?.posterPath, 'w185')}
+                alt={safeTitle}
+                referrerPolicy="no-referrer"
+                className="w-7 h-10 object-cover rounded bg-slate-800 shrink-0"
+              />
+            ) : (
+              <div className="w-7 h-10 rounded bg-white/[0.06] flex items-center justify-center shrink-0 text-slate-400">
+                {party.content?.type === 'tv' ? <Tv className="w-3.5 h-3.5" /> : <Film className="w-3.5 h-3.5" />}
+              </div>
+            )}
+            <div className="min-w-0">
+              <p className="font-semibold text-white truncate">
+                {safeTitle}
+                {party.content?.year ? <span className="text-slate-400 font-normal ml-1.5">({party.content.year})</span> : null}
+              </p>
+              <div className="text-[11px] text-slate-400 truncate flex items-center gap-1.5">
+                <WatchPartyAvatar name={party.hostName || 'Host'} avatar={party.hostAvatar} size="xs" />
+                <span>Host: {party.hostName || 'Host'}</span>
+                <span>·</span>
+                <span className="tabular-nums">
+                  {safeParticipants.length.toLocaleString()} / {maxParticipants.toLocaleString()} viewers
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <span className="text-[11px] font-mono text-slate-400 shrink-0">
+            Room {roomCode} · {party.privacy === 'public' ? 'Public' : 'Private'}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
+
+  const callSectionElement = (
+    <section
+      aria-hidden={!isCallActive}
+      className={
+        isCallActive
+          ? 'relative z-10 w-full h-full bg-[#0A0C12] min-w-0 min-h-0 flex flex-col overflow-hidden'
+          : 'absolute inset-0 z-0 opacity-0 pointer-events-none w-full h-full bg-[#0A0C12] min-w-0 min-h-0 flex flex-col overflow-hidden'
+      }
+    >
+      <WatchPartyCallOverlay
+        partyId={party.id}
+        memberId={effectiveSelfId}
+        memberName={currentIdentity.name}
+        memberAvatar={currentIdentity.avatar}
+        participants={safeParticipants}
+        maxParticipants={maxParticipants}
+        micAllowedByHost={party.settings?.permissions?.globalMicAllowed !== false}
+        cameraAllowedByHost={party.settings?.permissions?.globalCameraAllowed !== false}
+        unreadChatCount={unreadChatCount}
+        expanded={isLargeCallGrid}
+        onToggleExpand={() => setIsLargeCallGrid((v) => !v)}
+        onOpenChat={openChatPanel}
+        onOpenInvite={handleCopyLink}
+        onLeaveCall={handleLeaveRoom}
+      />
+    </section>
+  );
 
   return (
-    <div className="wp-desktop-screen-lock w-full bg-[#06070A] text-slate-100 flex flex-col overflow-x-hidden">
-      {/* Compact Theater Header Bar */}
-      <header className="bg-[#0C0F16] border-b border-white/10 px-3 sm:px-5 lg:px-6 py-2.5 lg:py-3 flex items-center justify-between gap-3 shrink-0 z-40">
+    <div className="wp-desktop-screen-lock w-full bg-[#06070A] text-slate-100 flex flex-col overflow-hidden">
+      {/* Compact Room Top Header */}
+      <header data-tv-zone="wp-room-header" className="bg-[#0C0F16] border-b border-white/10 px-3 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-3 shrink-0 z-40">
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
@@ -868,7 +1498,14 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
               <span>·</span>
               <span className="text-emerald-400 uppercase">{party.selectedServer || 'vidzen'}</span>
               <span>·</span>
-              <span className="text-amber-300">ULTRA+ {roomPolicy.maxAgeBand}</span>
+              <span className="text-slate-300 tabular-nums">
+                {safeParticipants.length.toLocaleString()}/{maxParticipants.toLocaleString()}
+              </span>
+              {party.settings?.autoFullscreenOnJoin && (
+                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300">
+                  Auto-FS
+                </span>
+              )}
               <CertificationBadge
                 certification={party.content?.certification || party.content?.contentRating}
                 classification={roomClassification}
@@ -881,17 +1518,12 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
             </div>
             <h1 className="text-sm lg:text-base font-bold text-white truncate mt-0.5">
               {safePartyName} <span className="text-slate-400 font-normal">· {safeTitle}</span>
-              {party.content?.type === 'tv' && (
-                <span className="text-slate-400 font-mono text-xs ml-1.5 tabular-nums">
-                  S{party.playbackState?.seasonNumber || 1}E{party.playbackState?.episodeNumber || 1}
-                </span>
-              )}
             </h1>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden md:flex items-center gap-1.5 text-[11px] font-mono text-slate-300 px-2">
+          <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-mono text-slate-300 px-1.5">
             {connectionState === 'connected' ? (
               <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             ) : (
@@ -920,219 +1552,108 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         </div>
       </header>
 
-      {/* Main Theater Workspace */}
-      <div className="flex-1 flex flex-col lg:flex-row min-h-0 overflow-hidden">
-        {/* Left/Center Stage */}
-        <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-black overflow-hidden">
-          <div className="relative w-full aspect-video lg:aspect-auto lg:flex-1 lg:min-h-0 bg-black flex items-center justify-center overflow-hidden shrink-0 lg:shrink">
-            {!roomContentDecision.allowed ? (
-              <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center bg-[#06070A] space-y-4">
-                <div className="w-12 h-12 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center">
-                  <Shield className="w-6 h-6" />
-                </div>
-                <div className="space-y-1.5 max-w-md">
-                  <p className="text-xs font-bold uppercase tracking-wider text-rose-300">
-                    Watch Party Age Restriction
-                  </p>
-                  <p className="text-sm font-semibold text-white">{safeTitle}</p>
-                  <p className="text-xs text-slate-300 leading-relaxed">{roomContentDecision.reason}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleLeaveRoom}
-                  className="px-4 py-2 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Leave Room
-                </button>
-              </div>
-            ) : embedUrl ? (
-              <iframe
-                ref={iframeRef}
-                key={embedKey}
-                src={embedUrl}
-                onLoad={handleIframeLoad}
-                sandbox={sandboxPolicy.sandboxEnabled ? sandboxPolicy.sandboxTokens : undefined}
-                className="w-full h-full border-0"
-                allow="autoplay; fullscreen; picture-in-picture; encrypted-media; accelerometer; gyroscope"
-                allowFullScreen
-              />
-            ) : (
-              <div className="text-slate-500 text-xs font-mono">Preparing player...</div>
-            )}
+      {/* Unified Separate Page Switcher across Mobile, Tablet & Desktop (no sidebar!) */}
+      <nav
+        data-tv-zone="wp-page-switcher"
+        role="tablist"
+        aria-label="Watch Party pages"
+        className="shrink-0 grid grid-cols-5 sm:flex sm:items-center sm:gap-1.5 sm:px-5 lg:px-6 border-b border-white/10 bg-[#0C0F16] z-30"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePage === 'watch'}
+          onClick={() => selectPage('watch')}
+          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            activePage === 'watch'
+              ? 'border-white text-white bg-white/[0.06]'
+              : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <Film className="w-3.5 h-3.5 shrink-0" />
+          <span>Watch</span>
+        </button>
 
-            {/* Floating Reactions */}
-            <div className="absolute inset-0 pointer-events-none z-20 overflow-hidden">
-              {activeReactions.map((r, i) => (
-                <div
-                  key={r.id}
-                  className="absolute bottom-10 text-3xl animate-bounce"
-                  style={{ left: `${25 + ((i * 17) % 50)}%` }}
-                >
-                  {r.emoji}
-                </div>
-              ))}
-            </div>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePage === 'call'}
+          onClick={() => selectPage('call')}
+          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            activePage === 'call'
+              ? 'border-white text-white bg-white/[0.06]'
+              : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <Video className="w-3.5 h-3.5 shrink-0" />
+          <span className="tabular-nums">Call ({safeParticipants.length.toLocaleString()})</span>
+        </button>
 
-            {/* Subtle Sync Status Indicator */}
-            <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-black/80 border border-white/10 text-[11px] font-mono text-slate-200 flex items-center gap-2 z-20 pointer-events-none">
-              <span
-                className={`w-2 h-2 rounded-full ${
-                  syncStatus === 'synced' ? 'bg-emerald-400' : 'bg-amber-400 animate-pulse'
-                }`}
-              />
-              <span>
-                {syncStatus === 'synced'
-                  ? `${providerCapability?.name || party.selectedServer} Room Sync`
-                  : 'Synchronizing...'}
-              </span>
-            </div>
-          </div>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePage === 'chat'}
+          onClick={openChatPanel}
+          className={`relative min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            activePage === 'chat'
+              ? 'border-white text-white bg-white/[0.06]'
+              : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+          <span className="tabular-nums">
+            Chat<span className="hidden sm:inline"> ({safeChat.length})</span>
+          </span>
+          {unreadChatCount > 0 && activePage !== 'chat' && (
+            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums leading-none">
+              {unreadChatCount > 99 ? '99+' : unreadChatCount}
+            </span>
+          )}
+        </button>
 
-          {/* Playback Sync Controls + Reactions Bar */}
-          <div className="px-3 sm:px-5 lg:px-6 py-2 lg:py-2.5 bg-[#0C0F16] border-t border-white/10 flex items-center justify-between flex-wrap gap-2 shrink-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              {isHost || followersCanControl ? (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleManualSync('play')}
-                    className="px-3 py-1.5 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Play className="w-3.5 h-3.5 fill-current" />
-                    <span>Sync Play</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleManualSync('pause')}
-                    className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Pause className="w-3.5 h-3.5" />
-                    <span>Sync Pause</span>
-                  </button>
-                  {party.content?.type === 'tv' && (
-                    <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-black/50 border border-white/10 text-[11px] font-mono text-slate-200 tabular-nums shrink-0">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ep = Math.max(1, (party.playbackState?.episodeNumber || 1) - 1);
-                          if (ep === (party.playbackState?.episodeNumber || 1)) return;
-                          const res = await watchPartyService.broadcastPlaybackCommand(party.id, 'episode_change', 0, {
-                            seasonNumber: party.playbackState?.seasonNumber || 1,
-                            episodeNumber: ep
-                          });
-                          if (!res.ok) showToast(res.error || 'Could not change episode.', 'error');
-                        }}
-                        disabled={(party.playbackState?.episodeNumber || 1) <= 1}
-                        className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.15] disabled:opacity-40 cursor-pointer"
-                        title="Previous episode"
-                      >
-                        -Ep
-                      </button>
-                      <span className="px-1">
-                        S{party.playbackState?.seasonNumber || 1}E{party.playbackState?.episodeNumber || 1}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          const ep = (party.playbackState?.episodeNumber || 1) + 1;
-                          const res = await watchPartyService.broadcastPlaybackCommand(party.id, 'episode_change', 0, {
-                            seasonNumber: party.playbackState?.seasonNumber || 1,
-                            episodeNumber: ep
-                          });
-                          if (!res.ok) showToast(res.error || 'Could not change episode.', 'error');
-                        }}
-                        className="px-1.5 py-0.5 rounded bg-white/[0.06] hover:bg-white/[0.15] cursor-pointer"
-                        title="Next episode"
-                      >
-                        +Ep
-                      </button>
-                    </div>
-                  )}
-                </>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleManualSync('sync')}
-                  className="px-3 py-1.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-white text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Resync to Host</span>
-                </button>
-              )}
-            </div>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePage === 'participants'}
+          onClick={() => selectPage('participants')}
+          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            activePage === 'participants'
+              ? 'border-white text-white bg-white/[0.06]'
+              : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <Users className="w-3.5 h-3.5 shrink-0" />
+          <span className="tabular-nums">
+            Viewers<span className="hidden sm:inline"> ({safeParticipants.length.toLocaleString()})</span>
+          </span>
+        </button>
 
-            <div className="flex items-center gap-1 overflow-x-auto max-w-full">
-              {QUICK_REACTION_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  onClick={() => handleSendReaction(emoji)}
-                  className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.12] text-base transition-transform hover:scale-110 shrink-0 cursor-pointer"
-                  title={`React ${emoji}`}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          </div>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activePage === 'queue'}
+          onClick={() => selectPage('queue')}
+          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+            activePage === 'queue'
+              ? 'border-white text-white bg-white/[0.06]'
+              : 'border-transparent text-slate-400 hover:text-white'
+          }`}
+        >
+          <ListVideo className="w-3.5 h-3.5 shrink-0" />
+          <span className="tabular-nums">
+            Queue<span className="hidden sm:inline"> ({safeQueue.length})</span>
+          </span>
+        </button>
+      </nav>
 
-          {/* Native WebRTC Voice & Video Call Mesh */}
-          <div className="px-3 sm:px-5 lg:px-6 py-2 lg:py-2.5 bg-[#080A0F] border-t border-white/10 shrink-0">
-            <WatchPartyCallOverlay
-              partyId={party.id}
-              memberId={effectiveSelfId}
-              memberName={currentIdentity.name}
-              memberAvatar={currentIdentity.avatar}
-              participants={safeParticipants}
-              micAllowedByHost={party.settings?.permissions?.globalMicAllowed !== false}
-              cameraAllowedByHost={party.settings?.permissions?.globalCameraAllowed !== false}
-            />
-          </div>
-        </div>
+      {/* Full-Width Separate Room Workspace — Watch Page, Call Page, Chat Page, Viewers Page, or Queue Page */}
+      <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[#06070A]">
+        {movieSectionElement}
+        {callSectionElement}
 
-        {/* Right Interactive Sidebar */}
-        <aside className="w-full lg:w-[420px] xl:w-[460px] 2xl:w-[540px] h-[440px] sm:h-[500px] lg:h-full lg:min-h-0 border-t lg:border-t-0 lg:border-l border-white/10 bg-[#080A0F] flex flex-col shrink-0 overflow-hidden">
-          <div className="shrink-0 grid grid-cols-3 border-b border-white/10 bg-[#0C0F16]">
-            <button
-              type="button"
-              onClick={() => setActiveTab('chat')}
-              className={`py-2.5 px-2 text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'chat'
-                  ? 'border-white text-white bg-white/[0.04]'
-                  : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-              <span className="tabular-nums">Chat ({safeChat.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('participants')}
-              className={`py-2.5 px-2 text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'participants'
-                  ? 'border-white text-white bg-white/[0.04]'
-                  : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              <Users className="w-3.5 h-3.5 shrink-0" />
-              <span className="tabular-nums">Viewers ({safeParticipants.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveTab('queue')}
-              className={`py-2.5 px-2 text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
-                activeTab === 'queue'
-                  ? 'border-white text-white bg-white/[0.04]'
-                  : 'border-transparent text-slate-400 hover:text-white'
-              }`}
-            >
-              <ListVideo className="w-3.5 h-3.5 shrink-0" />
-              <span className="tabular-nums">Queue ({safeQueue.length})</span>
-            </button>
-          </div>
-
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {activeTab === 'chat' && (
+        {activePage === 'chat' && (
+          <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
+            <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
               <WatchPartyChat
                 partyId={party.id}
                 currentUser={{
@@ -1144,17 +1665,28 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 messages={safeChat}
                 enabled={party.settings?.chatAvailable !== false}
               />
-            )}
-            {activeTab === 'participants' && (
+            </div>
+          </div>
+        )}
+
+        {activePage === 'participants' && (
+          <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
+            <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
               <WatchPartyParticipants
                 partyId={party.id}
                 currentUserId={effectiveSelfId}
                 isHost={isHost}
                 participants={safeParticipants}
                 waitingRoom={party.waitingRoom || []}
+                maxParticipants={maxParticipants}
               />
-            )}
-            {activeTab === 'queue' && (
+            </div>
+          </div>
+        )}
+
+        {activePage === 'queue' && (
+          <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
+            <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
               <WatchPartyQueue
                 partyId={party.id}
                 currentTitle={safeTitle}
@@ -1162,16 +1694,23 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 isHost={isHost}
                 queue={safeQueue}
               />
-            )}
+            </div>
           </div>
-        </aside>
-      </div>
+        )}
+      </main>
 
       <WatchPartySettingsModal
         isOpen={isSettingsOpen}
         onClose={() => setIsSettingsOpen(false)}
         party={party}
         isHost={isHost}
+      />
+
+      <PlaybackProtectionModal
+        isOpen={isProtectionModalOpen}
+        onClose={() => setIsProtectionModalOpen(false)}
+        currentProviderId={selectedProviderId}
+        initialTab="help"
       />
     </div>
   );

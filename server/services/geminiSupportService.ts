@@ -69,13 +69,12 @@ async function generateGeminiJson<T>(params: {
   responseSchema?: any;
   defaultFallback: T;
 }): Promise<T> {
-  const models = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+  const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
 
   for (const model of models) {
     try {
       const config: any = {
-        responseMimeType: 'application/json',
-        temperature: 0.2
+        responseMimeType: 'application/json'
       };
       if (params.systemInstruction) config.systemInstruction = params.systemInstruction;
       if (params.responseSchema) config.responseSchema = params.responseSchema;

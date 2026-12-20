@@ -54,7 +54,13 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({ is
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Choose Language"
+        data-tv-modal="true"
+        className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-5 bg-black/80 backdrop-blur-xl"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -82,6 +88,7 @@ export const LanguageSelectorModal: React.FC<LanguageSelectorModalProps> = ({ is
 
             <button
               onClick={onClose}
+              data-tv-modal-close="true"
               className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               aria-label="Close"
             >

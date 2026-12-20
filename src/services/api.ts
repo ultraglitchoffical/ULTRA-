@@ -8,6 +8,10 @@ import {
   PersonDetails,
   CollectionDetails,
   Genre,
+  CategorizedGenres,
+  WatchProvider,
+  WatchProviderRegion,
+  PaginatedDiscoverResult,
   FilterOptions,
   PlaybackSession,
   UserProfile,
@@ -37,13 +41,38 @@ import {
   ClassificationResult,
   MappingReferenceSnapshot,
   ProfileAgePolicy,
-  ParentalOverrideTokenPayload
+  ParentalOverrideTokenPayload,
+  ContentComment,
+  HistoryEnrichmentRecord
 } from '../types/index';
+import type {
+  CuratedCategoryMeta,
+  CuratedCollectionAdminPatch,
+  CuratedCollectionCategory,
+  CuratedCollectionsAuditReport,
+  PopulatedCuratedCollection
+} from '../types/curatedCollections';
 
 import { autoDiagnostics } from './maintenance/autoDiagnostics';
 import { auth } from '../lib/firebase';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { getPerformanceState } from '../utils/performance';
 
-// Client-side cache & in-flight request deduplication map
+async function getSupabaseAuthHeaders(): Promise<Record<string, string>> {
+  if (!isSupabaseConfigured) return {};
+  try {
+    const { data } = await supabase.auth.getSession();
+    const token = data?.session?.access_token;
+    if (token) {
+      return { Authorization: `Bearer ${token}` };
+    }
+  } catch {
+    // ignore session lookup failure
+  }
+  return {};
+}
+
+// Client-side cache & in-flight request deduplication map (bounded LRU)
 interface CacheEntry<T> {
   data: T;
   timestamp: number;
@@ -51,6 +80,35 @@ interface CacheEntry<T> {
 }
 const apiCache = new Map<string, CacheEntry<any>>();
 const inFlightRequests = new Map<string, Promise<any>>();
+
+function getMaxApiCacheSize(): number {
+  return getPerformanceState().effectiveProfile === 'low-resource' ? 60 : 120;
+}
+
+function writeApiCache<T>(url: string, data: T, ttlMs: number) {
+  const now = Date.now();
+  if (apiCache.has(url)) {
+    apiCache.delete(url);
+  }
+  apiCache.set(url, { data, timestamp: now, ttlMs });
+
+  const maxSize = getMaxApiCacheSize();
+  if (apiCache.size > maxSize) {
+    // First evict expired entries
+    for (const [k, entry] of apiCache.entries()) {
+      if (now - entry.timestamp >= entry.ttlMs) {
+        apiCache.delete(k);
+      }
+      if (apiCache.size <= maxSize) return;
+    }
+    // Then evict oldest LRU entries
+    while (apiCache.size > maxSize) {
+      const oldestKey = apiCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      apiCache.delete(oldestKey);
+    }
+  }
+}
 
 export function invalidateClientCache(urlPrefixPattern?: string) {
   if (!urlPrefixPattern) {
@@ -68,11 +126,16 @@ export function invalidateClientCache(urlPrefixPattern?: string) {
 async function fetchJson<T>(url: string, options: RequestInit = {}, retries = 2, ttlMs = 5 * 60 * 1000): Promise<T> {
   const isGet = !options.method || options.method.toUpperCase() === 'GET';
 
-  // 1. Check fresh cache for GET requests
+  // 1. Check fresh cache for GET requests (and bump LRU recency)
   if (isGet) {
     const cached = apiCache.get(url);
-    if (cached && Date.now() - cached.timestamp < cached.ttlMs) {
-      return cached.data as T;
+    if (cached) {
+      if (Date.now() - cached.timestamp < cached.ttlMs) {
+        apiCache.delete(url);
+        apiCache.set(url, cached);
+        return cached.data as T;
+      }
+      apiCache.delete(url);
     }
   }
 
@@ -132,7 +195,7 @@ async function fetchJson<T>(url: string, options: RequestInit = {}, retries = 2,
         const result = json.data as T;
 
         if (isGet && ttlMs > 0) {
-          apiCache.set(url, { data: result, timestamp: Date.now(), ttlMs });
+          writeApiCache(url, result, ttlMs);
         }
 
         return result;
@@ -175,6 +238,141 @@ async function fetchJson<T>(url: string, options: RequestInit = {}, retries = 2,
   return execute();
 }
 
+async function fetchJsonEnvelope<T, M = Record<string, any>>(
+  url: string,
+  options: RequestInit = {},
+  retries = 2,
+  ttlMs = 5 * 60 * 1000
+): Promise<{ data: T; meta: M }> {
+  const isGet = !options.method || options.method.toUpperCase() === 'GET';
+  const cacheKey = `envelope::${url}`;
+
+  if (isGet) {
+    const cached = apiCache.get(cacheKey);
+    if (cached) {
+      if (Date.now() - cached.timestamp < cached.ttlMs) {
+        apiCache.delete(cacheKey);
+        apiCache.set(cacheKey, cached);
+        return cached.data as { data: T; meta: M };
+      }
+      apiCache.delete(cacheKey);
+    }
+  }
+
+  if (isGet && inFlightRequests.has(cacheKey)) {
+    return inFlightRequests.get(cacheKey) as Promise<{ data: T; meta: M }>;
+  }
+
+  const execute = async (): Promise<{ data: T; meta: M }> => {
+    let attempt = 0;
+    let lastError: Error | null = null;
+    const adminHeaders: Record<string, string> = {};
+    if (auth.currentUser?.email) {
+      adminHeaders['Authorization'] = auth.currentUser.email;
+    }
+
+    while (attempt <= retries) {
+      try {
+        const res = await fetch(url, {
+          ...options,
+          headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+            ...adminHeaders,
+            ...options.headers
+          }
+        });
+
+        if (!res.ok) {
+          let errorMsg = `HTTP Error ${res.status}`;
+          let errorCode = '';
+          try {
+            const errBody = await res.json();
+            errorMsg = errBody?.error?.message || errorMsg;
+            errorCode = errBody?.error?.code || '';
+          } catch {
+            // ignore
+          }
+          if (attempt < retries && (res.status >= 500 || res.status === 429)) {
+            attempt++;
+            const delay = Math.min(300 * Math.pow(2, attempt), 2000);
+            await new Promise((r) => setTimeout(r, delay));
+            continue;
+          }
+          const httpErr: any = new Error(errorMsg);
+          httpErr.status = res.status;
+          if (errorCode) httpErr.code = errorCode;
+          throw httpErr;
+        }
+
+        const json = await res.json();
+        const envelope = {
+          data: json.data as T,
+          meta: (json.meta || {}) as M
+        };
+        if (isGet && ttlMs > 0) {
+          writeApiCache(cacheKey, envelope, ttlMs);
+        }
+        return envelope;
+      } catch (err: any) {
+        lastError = err;
+        if (options.signal?.aborted || err.name === 'AbortError') {
+          throw err;
+        }
+        if (attempt < retries && (!err.message || !err.message.includes('404'))) {
+          attempt++;
+          const delay = Math.min(300 * Math.pow(2, attempt), 2000);
+          await new Promise((r) => setTimeout(r, delay));
+        } else {
+          break;
+        }
+      }
+    }
+
+    throw lastError || new Error('Network request failed');
+  };
+
+  if (isGet) {
+    const promise = execute().finally(() => {
+      inFlightRequests.delete(cacheKey);
+    });
+    inFlightRequests.set(cacheKey, promise);
+    return promise;
+  }
+
+  return execute();
+}
+
+function buildDiscoverParams(filters: Partial<FilterOptions>, page = 1): string {
+  const params = new URLSearchParams();
+  if (filters.mediaType) params.set('mediaType', filters.mediaType);
+  if (filters.genreId) params.set('genreId', String(filters.genreId));
+  if (filters.genreIds) params.set('genreIds', filters.genreIds);
+  if (filters.withoutGenres) params.set('withoutGenres', filters.withoutGenres);
+  if (filters.withKeywords) params.set('withKeywords', filters.withKeywords);
+  if (filters.year) params.set('year', String(filters.year));
+  if (filters.releaseDateGte) params.set('releaseDateGte', filters.releaseDateGte);
+  if (filters.releaseDateLte) params.set('releaseDateLte', filters.releaseDateLte);
+  if (filters.minRating) params.set('minRating', String(filters.minRating));
+  if (filters.voteCountGte !== undefined) params.set('voteCountGte', String(filters.voteCountGte));
+  if (filters.voteCountLte !== undefined) params.set('voteCountLte', String(filters.voteCountLte));
+  if (filters.withRuntimeGte !== undefined) params.set('withRuntimeGte', String(filters.withRuntimeGte));
+  if (filters.withRuntimeLte !== undefined) params.set('withRuntimeLte', String(filters.withRuntimeLte));
+  if (filters.language) params.set('language', filters.language);
+  if (filters.withOriginCountry) params.set('withOriginCountry', filters.withOriginCountry);
+  if (filters.withCompanies) params.set('withCompanies', filters.withCompanies);
+  if (filters.withType) params.set('withType', filters.withType);
+  if (filters.withPeople) params.set('withPeople', filters.withPeople);
+  if (filters.sortBy) params.set('sortBy', filters.sortBy);
+  if (filters.randomize) params.set('randomize', 'true');
+  if (filters.seed) params.set('seed', String(filters.seed));
+  if (filters.providerId) params.set('providerId', String(filters.providerId));
+  if (filters.watchRegion) params.set('watchRegion', filters.watchRegion);
+  if (filters.watchMonetizationTypes) params.set('monetizationTypes', filters.watchMonetizationTypes);
+  params.set('page', String(page));
+  return params.toString();
+}
+
 export const api = {
   // Authentication Endpoints
   signup: (name: string, email: string, passwordHash: string) =>
@@ -194,7 +392,20 @@ export const api = {
   getMe: () => fetchJson<{ user: { id: string; name: string; email: string } | null }>('/api/auth/me'),
 
   // TMDB Endpoints
-  getGenres: () => fetchJson<Genre[]>('/api/tmdb/genres'),
+  getGenres: () => fetchJson<Genre[]>('/api/tmdb/genres', {}, 2, 24 * 60 * 60 * 1000),
+
+  getGenresByType: () => fetchJson<CategorizedGenres>('/api/tmdb/genres/by-type', {}, 2, 24 * 60 * 60 * 1000),
+
+  getWatchProviderRegions: () =>
+    fetchJson<WatchProviderRegion[]>('/api/tmdb/watch-providers/regions', {}, 2, 24 * 60 * 60 * 1000),
+
+  getWatchProviders: (type: 'movie' | 'tv' = 'movie', region = 'US') =>
+    fetchJson<WatchProvider[]>(
+      `/api/tmdb/watch-providers?type=${type}&region=${encodeURIComponent(region)}`,
+      {},
+      2,
+      12 * 60 * 60 * 1000
+    ),
 
   getTrending: (mediaType: 'all' | 'movie' | 'tv' = 'all', timeWindow: 'day' | 'week' = 'day', page = 1) =>
     fetchJson<ContentItem[]>(`/api/tmdb/trending?mediaType=${mediaType}&timeWindow=${timeWindow}&page=${page}`),
@@ -220,16 +431,60 @@ export const api = {
   clearClientCache: invalidateClientCache,
 
   discover: (filters: Partial<FilterOptions>, page = 1) => {
-    const params = new URLSearchParams();
-    if (filters.mediaType) params.set('mediaType', filters.mediaType);
-    if (filters.genreId) params.set('genreId', String(filters.genreId));
-    if (filters.year) params.set('year', String(filters.year));
-    if (filters.minRating) params.set('minRating', String(filters.minRating));
-    if (filters.sortBy) params.set('sortBy', filters.sortBy);
-    if (filters.randomize) params.set('randomize', 'true');
-    if (filters.providerId) params.set('providerId', String(filters.providerId));
-    params.set('page', String(page));
-    return fetchJson<ContentItem[]>(`/api/tmdb/discover?${params.toString()}`);
+    const qs = buildDiscoverParams(filters, page);
+    return fetchJson<ContentItem[]>(`/api/tmdb/discover?${qs}`);
+  },
+
+  discoverPaginated: async (
+    filters: Partial<FilterOptions>,
+    page = 1,
+    signal?: AbortSignal
+  ): Promise<PaginatedDiscoverResult> => {
+    const qs = buildDiscoverParams(filters, page);
+    const { data, meta } = await fetchJsonEnvelope<
+      ContentItem[],
+      { page?: number; totalPages?: number; totalResults?: number; tmdbPageCap?: number; isCappedAtMaxPages?: boolean }
+    >(`/api/tmdb/discover?${qs}`, { signal }, 2, 10 * 60 * 1000);
+    return {
+      items: Array.isArray(data) ? data : [],
+      page: meta?.page ?? page,
+      totalPages: meta?.totalPages ?? 1,
+      totalResults: meta?.totalResults ?? (Array.isArray(data) ? data.length : 0),
+      tmdbPageCap: meta?.tmdbPageCap ?? 500,
+      isCappedAtMaxPages: Boolean(meta?.isCappedAtMaxPages)
+    };
+  },
+
+  searchWithinGenre: async (
+    params: {
+      mediaType: 'movie' | 'tv';
+      query: string;
+      genreIds: number[];
+      year?: number;
+      minRating?: number;
+      page?: number;
+    },
+    signal?: AbortSignal
+  ): Promise<PaginatedDiscoverResult> => {
+    const qs = new URLSearchParams();
+    qs.set('mediaType', params.mediaType);
+    qs.set('q', params.query);
+    if (params.genreIds.length > 0) qs.set('genreIds', params.genreIds.join(','));
+    if (params.year) qs.set('year', String(params.year));
+    if (params.minRating) qs.set('minRating', String(params.minRating));
+    qs.set('page', String(params.page || 1));
+
+    const { data, meta } = await fetchJsonEnvelope<
+      ContentItem[],
+      { page?: number; totalPages?: number; totalResults?: number }
+    >(`/api/tmdb/genre-search?${qs.toString()}`, { signal }, 2, 5 * 60 * 1000);
+
+    return {
+      items: Array.isArray(data) ? data : [],
+      page: meta?.page ?? (params.page || 1),
+      totalPages: meta?.totalPages ?? 1,
+      totalResults: meta?.totalResults ?? (Array.isArray(data) ? data.length : 0)
+    };
   },
 
   getRecommendations: (type: 'movie' | 'tv', id: number, page = 1) =>
@@ -315,7 +570,7 @@ export const api = {
   // Playback Endpoints
   createPlaybackSession: (payload: {
     type: 'movie' | 'tv';
-    tmdbId: number;
+    tmdbId?: number;
     imdbId?: string;
     seasonNumber?: number;
     episodeNumber?: number;
@@ -881,6 +1136,194 @@ export const api = {
       host: string;
       keyLocation: string;
       status: string;
-    }>('/api/indexnow/key')
-};
+    }>('/api/indexnow/key'),
 
+  // Curated Discovery Collections (50 Rails) & Admin Controls
+  getCuratedCollections: (options?: {
+    category?: CuratedCollectionCategory;
+    includeItems?: boolean;
+    featuredOnly?: boolean;
+    limit?: number;
+    offset?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (options?.category) params.set('category', options.category);
+    if (options?.includeItems !== undefined) params.set('includeItems', String(options.includeItems));
+    if (options?.featuredOnly) params.set('featuredOnly', 'true');
+    if (options?.limit) params.set('limit', String(options.limit));
+    if (options?.offset) params.set('offset', String(options.offset));
+    const qs = params.toString();
+    return fetchJson<{
+      collections: PopulatedCuratedCollection[];
+      total: number;
+      categories: CuratedCategoryMeta[];
+      audit: CuratedCollectionsAuditReport;
+    }>(`/api/collections${qs ? `?${qs}` : ''}`);
+  },
+
+  getHomeCuratedRails: (options?: {
+    topGenreIds?: number[];
+    dislikedGenreIds?: number[];
+    watchedKeys?: string[];
+    personalized?: boolean;
+    limit?: number;
+  }) => {
+    const params = new URLSearchParams();
+    if (options?.topGenreIds?.length) params.set('topGenreIds', options.topGenreIds.join(','));
+    if (options?.dislikedGenreIds?.length) params.set('dislikedGenreIds', options.dislikedGenreIds.join(','));
+    if (options?.watchedKeys?.length) params.set('watchedKeys', options.watchedKeys.slice(0, 60).join(','));
+    if (options?.personalized !== undefined) params.set('personalized', String(options.personalized));
+    if (options?.limit) params.set('limit', String(options.limit));
+    return fetchJson<{
+      rails: PopulatedCuratedCollection[];
+      totalAvailable: number;
+      personalizedApplied: boolean;
+    }>(`/api/collections/home-rails?${params.toString()}`, {}, 2, 3 * 60 * 1000);
+  },
+
+  getCuratedCollectionById: (id: string) =>
+    fetchJson<PopulatedCuratedCollection>(`/api/collections/${encodeURIComponent(id)}`),
+
+  getCuratedCollectionsAudit: () =>
+    fetchJson<CuratedCollectionsAuditReport>('/api/collections/audit'),
+
+  getAdminCuratedCollections: () =>
+    fetchJson<{
+      collections: PopulatedCuratedCollection[];
+      total: number;
+      categories: CuratedCategoryMeta[];
+      audit: CuratedCollectionsAuditReport;
+    }>('/api/admin/collections', {}, 1, 0),
+
+  updateAdminCuratedCollection: async (id: string, patch: CuratedCollectionAdminPatch) => {
+    const res = await fetchJson<PopulatedCuratedCollection>(`/api/admin/collections/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(patch)
+    });
+    invalidateClientCache('/api/collections');
+    invalidateClientCache('/api/admin/collections');
+    return res;
+  },
+
+  resetAdminCuratedCollection: async (id: string) => {
+    const res = await fetchJson<any>(`/api/admin/collections/${encodeURIComponent(id)}/reset`, {
+      method: 'POST',
+      body: JSON.stringify({})
+    });
+    invalidateClientCache('/api/collections');
+    invalidateClientCache('/api/admin/collections');
+    return res;
+  },
+
+  // Person & Collection Search (Onboarding & Franchise)
+  searchPeople: (query: string, page = 1) =>
+    fetchJson<Array<{ id: number; name: string; knownForDepartment: string; profilePath: string | null; popularity: number }>>(
+      `/api/tmdb/search/person?q=${encodeURIComponent(query)}&page=${page}`,
+      {},
+      1,
+      10 * 60 * 1000
+    ),
+
+  searchCollections: (query: string, page = 1) =>
+    fetchJson<Array<{ id: number; name: string; posterPath: string | null; backdropPath: string | null }>>(
+      `/api/tmdb/search/collection?q=${encodeURIComponent(query)}&page=${page}`,
+      {},
+      1,
+      10 * 60 * 1000
+    ),
+
+  batchGetHistoryEnrichment: (items: Array<{ id: number; type: 'movie' | 'tv' }>) =>
+    fetchJson<HistoryEnrichmentRecord[]>(
+      '/api/tmdb/history-enrichment',
+      {
+        method: 'POST',
+        body: JSON.stringify({ items })
+      },
+      1,
+      0
+    ),
+
+  // ULTRA+ Community Comments
+  getComments: async (
+    type: 'movie' | 'tv',
+    id: number,
+    options?: { seasonNumber?: number | null; episodeNumber?: number | null }
+  ) => {
+    const params = new URLSearchParams();
+    if (typeof options?.seasonNumber === 'number') params.set('season', String(options.seasonNumber));
+    if (typeof options?.episodeNumber === 'number') params.set('episode', String(options.episodeNumber));
+    const qs = params.toString();
+    const headers = await getSupabaseAuthHeaders();
+    return fetchJson<{ comments: ContentComment[]; totalCount: number; source: 'supabase' | 'local' }>(
+      `/api/comments/${type}/${id}${qs ? `?${qs}` : ''}`,
+      { headers },
+      1,
+      0
+    );
+  },
+
+  createComment: async (payload: {
+    profileId: string;
+    authorName: string;
+    authorUsername?: string;
+    authorAvatar?: string | null;
+    contentId: number;
+    contentType: 'movie' | 'tv';
+    seasonNumber?: number | null;
+    episodeNumber?: number | null;
+    parentId?: string | null;
+    body: string;
+  }) => {
+    const headers = await getSupabaseAuthHeaders();
+    return fetchJson<ContentComment>('/api/comments', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload)
+    }, 0, 0);
+  },
+
+  updateComment: async (commentId: string, body: string) => {
+    const headers = await getSupabaseAuthHeaders();
+    return fetchJson<ContentComment>(`/api/comments/${encodeURIComponent(commentId)}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ body })
+    }, 0, 0);
+  },
+
+  deleteComment: async (commentId: string) => {
+    const headers = await getSupabaseAuthHeaders();
+    return fetchJson<{ deleted: boolean }>(`/api/comments/${encodeURIComponent(commentId)}`, {
+      method: 'DELETE',
+      headers
+    }, 0, 0);
+  },
+
+  voteComment: async (commentId: string, voteType: 1 | -1) => {
+    const headers = await getSupabaseAuthHeaders();
+    return fetchJson<{ likesCount: number; dislikesCount: number; score: number; viewerVote: 1 | -1 | 0 }>(
+      `/api/comments/${encodeURIComponent(commentId)}/vote`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ voteType })
+      },
+      0,
+      0
+    );
+  },
+
+  reportComment: async (commentId: string, reason: string, details = '') => {
+    const headers = await getSupabaseAuthHeaders();
+    return fetchJson<{ reported: boolean }>(
+      `/api/comments/${encodeURIComponent(commentId)}/report`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ reason, details })
+      },
+      0,
+      0
+    );
+  }
+};

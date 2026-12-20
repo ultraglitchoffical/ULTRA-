@@ -35,15 +35,28 @@ export const NotificationProvider: React.FC<{ children: React.ReactNode }> = ({ 
 
   useEffect(() => {
     fetchNotifications();
-    const interval = setInterval(fetchNotifications, 15000); // Poll every 15s for operational user notifications
+
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchNotifications();
+    }, 60000); // 60s cadence, paused when tab is hidden
+
+    const handleVisibilityChange = () => {
+      if (!document.hidden) {
+        fetchNotifications();
+      }
+    };
 
     const handleLogout = () => {
       setNotifications([]);
     };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     window.addEventListener('ultra:logout', handleLogout);
 
     return () => {
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('ultra:logout', handleLogout);
     };
   }, [fetchNotifications]);

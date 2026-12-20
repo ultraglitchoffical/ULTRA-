@@ -234,6 +234,10 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   return (
     <AnimatePresence>
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Quick Watch 2.0"
+        data-tv-modal="true"
         className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-xl overflow-y-auto"
         onClick={onClose}
       >
@@ -243,7 +247,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
           exit={{ opacity: 0, scale: 0.95, y: 10 }}
           transition={{ duration: MOTION_DURATIONS.EMPHASIS, ease: EASINGS.smoothOut }}
           onClick={(e) => e.stopPropagation()}
-          className="glossy-panel relative w-full max-w-2xl rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.95)] my-auto border border-white/10 gpu-render"
+          className="glossy-panel relative w-full max-w-2xl rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.95)] my-auto border border-white/10"
         >
           {/* Top Bar: Title & Mode Chips */}
           <div className="p-5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3 bg-[#0a0c12]/90">
@@ -266,6 +270,8 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
 
             <button
               onClick={onClose}
+              data-tv-modal-close="true"
+              aria-label="Close Quick Watch"
               className="p-2 rounded-full bg-white/5 hover:bg-white/10 text-white/60 hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />

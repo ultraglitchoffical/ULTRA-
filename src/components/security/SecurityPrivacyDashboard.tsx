@@ -192,7 +192,7 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
   return (
     <div className="space-y-8">
       {/* 1. Account & Security Credentials */}
-      <div className="p-6 rounded-2xl glossy-panel space-y-6">
+      <div data-tv-zone="security-account" className="p-6 rounded-2xl glossy-panel space-y-6">
         <div className="flex items-center justify-between border-b border-white/[0.05] pb-3">
           <h3 className="text-base font-bold text-[var(--theme-text)] flex items-center gap-2">
             <Lock className="w-4.5 h-4.5 text-[var(--accent)]" />
@@ -323,7 +323,7 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
       {/* Connected Authentication Methods & Active Sessions (Authenticated Users Only) */}
       {user && (
         <>
-          <div className="p-6 rounded-2xl glossy-panel space-y-5">
+          <div data-tv-zone="security-providers" className="p-6 rounded-2xl glossy-panel space-y-5">
             <div className="border-b border-white/[0.05] pb-3">
               <h3 className="text-base font-bold text-[var(--theme-text)] flex items-center gap-2">
                 <Shield className="w-4.5 h-4.5 text-[var(--accent)]" />
@@ -490,7 +490,7 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
           </div>
 
           {/* 2. Active Sessions Management */}
-          <div className="p-6 rounded-2xl glossy-panel space-y-5">
+          <div data-tv-zone="security-sessions" className="p-6 rounded-2xl glossy-panel space-y-5">
             <div className="flex items-center justify-between border-b border-white/[0.05] pb-3">
               <div>
                 <h3 className="text-base font-bold text-[var(--theme-text)] flex items-center gap-2">
@@ -592,7 +592,7 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
       </div>
 
       {/* 4. Notification Category Preferences */}
-      <div className="p-6 rounded-2xl glossy-panel space-y-4">
+      <div data-tv-zone="security-notifications" className="p-6 rounded-2xl glossy-panel space-y-4">
         <h3 className="text-base font-bold text-[var(--theme-text)] flex items-center gap-2">
           <Sliders className="w-4.5 h-4.5 text-[var(--accent)]" />
           <span>Notification Channel Controls</span>
@@ -654,7 +654,7 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
       </div>
 
       {/* 5. Data Export & Granular Deletion Controls */}
-      <div className="p-6 rounded-2xl glossy-panel space-y-5">
+      <div data-tv-zone="security-erasure" className="p-6 rounded-2xl glossy-panel space-y-5">
         <div className="flex items-center justify-between border-b border-white/[0.05] pb-3">
           <h3 className="text-base font-bold text-[var(--theme-text)] flex items-center gap-2">
             <Trash2 className="w-4.5 h-4.5 text-rose-400" />
@@ -709,7 +709,13 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
 
       {/* Confirmation Modal for Data Erasure */}
       {deletionTarget && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm Data Erasure"
+          data-tv-modal="true"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
           <div className={`border border-rose-500/30 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl ${
             isLight ? 'bg-white text-black' : 'bg-[#0B0F17] text-white'
           }`}>
@@ -725,7 +731,9 @@ export const SecurityPrivacyDashboard: React.FC<{ onNavigate?: (path: string) =>
 
             <div className="flex items-center justify-end gap-3 pt-2">
               <button
+                type="button"
                 onClick={() => setDeletionTarget(null)}
+                data-tv-modal-close="true"
                 className={`px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer ${
                   isLight ? 'bg-black/[0.06] hover:bg-black/10 text-black' : 'bg-white/10 hover:bg-white/20 text-slate-300'
                 }`}

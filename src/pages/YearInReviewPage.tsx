@@ -158,7 +158,7 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
         </p>
 
         {availableYears.length > 1 && (
-          <div className="flex justify-center gap-1.5 pt-2">
+          <div data-tv-zone="recap-years" className="flex justify-center gap-1.5 pt-2">
             {availableYears.map((yr) => (
               <button
                 key={yr}
@@ -185,7 +185,7 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
           <p className="text-xs sm:text-sm text-[var(--ultra-text-secondary)] max-w-md mx-auto">
             Start watching titles, saving favorites, and rating what you watch on this profile to generate your {selectedYear} summary.
           </p>
-          <div className="pt-2 flex flex-wrap justify-center gap-3">
+          <div data-tv-zone="recap-empty-actions" className="pt-2 flex flex-wrap justify-center gap-3">
             <button
               onClick={() => onNavigate('/discover')}
               className="px-5 py-2.5 rounded-xl bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] text-xs font-bold hover:brightness-110 cursor-pointer flex items-center gap-2"
@@ -212,13 +212,15 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
               </h2>
             </div>
 
-            <button
-              onClick={handleShareRecap}
-              className="px-5 py-2.5 rounded-xl bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] text-xs font-bold hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 cursor-pointer self-start sm:self-auto"
-            >
+            <div data-tv-zone="recap-header-action" className="self-start sm:self-auto">
+              <button
+                onClick={handleShareRecap}
+                className="px-5 py-2.5 rounded-xl bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] text-xs font-bold hover:brightness-110 active:scale-95 transition-all flex items-center gap-2 cursor-pointer"
+              >
               {copied ? <Check className="w-4 h-4" /> : <Share2 className="w-4 h-4" />}
               <span>{copied ? 'Copied Summary' : 'Copy Summary'}</span>
             </button>
+            </div>
           </div>
 
           {/* Stats Grid */}
@@ -254,19 +256,21 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
             <div className="space-y-1">
               <p className="text-xs text-[var(--ultra-text-tertiary)] font-semibold">Highest-Rated Title</p>
               {stats.topRatedEntry ? (
-                <button
-                  onClick={() =>
-                    onNavigate(
-                      getContentDetailPath({
-                        id: stats.topRatedEntry!.contentId,
-                        type: stats.topRatedEntry!.type
-                      })
-                    )
-                  }
-                  className="text-left text-lg font-bold text-amber-400 hover:underline cursor-pointer"
-                >
-                  ★ {stats.topRatedEntry.title} ({stats.topRatedEntry.rating}/10)
-                </button>
+                <div data-tv-zone="recap-top-rated">
+                  <button
+                    onClick={() =>
+                      onNavigate(
+                        getContentDetailPath({
+                          id: stats.topRatedEntry!.contentId,
+                          type: stats.topRatedEntry!.type
+                        })
+                      )
+                    }
+                    className="text-left text-lg font-bold text-amber-400 hover:underline cursor-pointer"
+                  >
+                    ★ {stats.topRatedEntry.title} ({stats.topRatedEntry.rating}/10)
+                  </button>
+                </div>
               ) : (
                 <p className="text-lg font-bold text-[var(--ultra-text-secondary)]">No ratings yet</p>
               )}
@@ -285,12 +289,13 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
               <h3 className="text-sm font-bold text-[var(--ultra-text-primary)]">
                 Favorites from {selectedYear}
               </h3>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 {stats.highlightItems.map((fav) => {
                   const poster = resolveTmdbImageUrl(fav.posterPath, 'w342');
                   return (
                     <button
                       key={`recap_fav_${fav.contentId}`}
+                      data-tv-grid-item="true"
                       onClick={() => onNavigate(getContentDetailPath({ id: fav.contentId, type: fav.type }))}
                       className="text-left p-2 rounded-xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-bg-primary)] hover:border-[var(--ultra-border-default)] transition-colors space-y-2 cursor-pointer"
                     >
@@ -305,7 +310,10 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
             </div>
           )}
 
-          <div className="pt-6 border-t border-[var(--ultra-border-subtle)] flex items-center justify-between text-xs text-[var(--ultra-text-tertiary)]">
+          <div
+            data-tv-zone="recap-footer"
+            className="pt-6 border-t border-[var(--ultra-border-subtle)] flex items-center justify-between text-xs text-[var(--ultra-text-tertiary)]"
+          >
             <span>Calculated for {activeProfile?.displayName || activeProfile?.name || 'Profile'}</span>
             <button
               onClick={() => onNavigate('/analytics')}

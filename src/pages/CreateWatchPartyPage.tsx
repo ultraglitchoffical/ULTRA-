@@ -18,12 +18,15 @@ import {
   CheckCircle2,
   AlertTriangle,
   UserCheck,
-  Sliders
+  Sliders,
+  Radio
 } from 'lucide-react';
 import { ContentItem } from '../types';
+import { resolveTmdbImageUrl } from '../utils/mediaUrl';
 import {
   WatchPartyPrivacy,
   WatchPartyPublicSummary,
+  WatchPartyDirectorySummary,
   WatchPartyConnectionState,
   WatchPartyServerId
 } from '../types/watchParty';
@@ -37,10 +40,13 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { WATCH_PARTY_SUPPORTED_PROVIDERS } from '../services/playback/watchPartyAdapterFactory';
+import { isAvengersDoomsday, AVENGERS_DOOMSDAY_LOCK_MESSAGE } from '../services/playback/playbackService';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
 import { useClassification } from '../hooks/useCertification';
 import { evaluateItemAccess, isPolicyRestricted } from '../services/classification/contentPolicyEnforcer';
 import { CertificationBadge } from '../components/ui/CertificationBadge';
+import { WatchPartyAvatar } from '../components/ui/WatchPartyAvatar';
+import { GuestAvatarSelector } from '../components/watchParty/GuestAvatarSelector';
 
 interface WatchPartyHubProps {
   onNavigate: (path: string) => void;
@@ -115,9 +121,17 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
 
   // Identity (Member OR Guest)
   const [guestDisplayName, setGuestDisplayName] = useState(() => watchPartyService.getStoredGuestName() || '');
+  const [guestAvatar, setGuestAvatar] = useState<string | undefined>(() => watchPartyService.getStoredGuestAvatar());
 
   // Directory State
   const [publicParties, setPublicParties] = useState<WatchPartyPublicSummary[]>([]);
+  const [directorySummary, setDirectorySummary] = useState<WatchPartyDirectorySummary>({
+    totalRoomsOnline: 0,
+    totalPeopleWatching: 0
+  });
+  const [directorySearch, setDirectorySearch] = useState('');
+  const [directoryFilter, setDirectoryFilter] = useState<'all' | 'live' | 'available' | 'passworded'>('all');
+  const [directorySort, setDirectorySort] = useState<'populated' | 'recent' | 'spaces'>('populated');
   const [joinCodeInput, setJoinCodeInput] = useState('');
   const [isLoadingDirectory, setIsLoadingDirectory] = useState(true);
   const [directoryError, setDirectoryError] = useState<string | null>(null);
@@ -133,10 +147,11 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
   const [privacy, setPrivacy] = useState<WatchPartyPrivacy>('public');
   const [roomPassword, setRoomPassword] = useState('');
   const [selectedServer, setSelectedServer] = useState<WatchPartyServerId>('vidzen');
-  const [maxParticipants, setMaxParticipants] = useState<number>(8);
+  const [maxParticipants, setMaxParticipants] = useState<number>(25);
   const [hostApprovalRequired, setHostApprovalRequired] = useState(false);
   const [followersCanControlPlayback, setFollowersCanControlPlayback] = useState(false);
   const [lockWhenStarted, setLockWhenStarted] = useState(false);
+  const [autoFullscreenOnJoin, setAutoFullscreenOnJoin] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
 
   const policyRestricted = isPolicyRestricted(activeAgePolicy);
@@ -195,11 +210,64 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     usePolicyFilteredItems(publicPartyContents, publicParties.length > 0);
 
   const visiblePublicParties = useMemo(() => {
-    if (!policyRestricted) return publicParties;
-    if (isCheckingDirectoryPolicy) return [];
-    const allowedSet = new Set(allowedPublicContents.map((c) => `${c.type}:${c.tmdbId || c.id}`));
-    return publicParties.filter((p) => allowedSet.has(`${p.content.type}:${p.content.tmdbId || p.content.id}`));
-  }, [policyRestricted, isCheckingDirectoryPolicy, allowedPublicContents, publicParties]);
+    let base = publicParties;
+    if (policyRestricted) {
+      if (isCheckingDirectoryPolicy) return [];
+      const allowedSet = new Set(allowedPublicContents.map((c) => `${c.type}:${c.tmdbId || c.id}`));
+      base = base.filter((p) => allowedSet.has(`${p.content.type}:${p.content.tmdbId || p.content.id}`));
+    }
+
+    const q = directorySearch.trim().toLowerCase();
+    if (q) {
+      base = base.filter(
+        (p) =>
+          p.partyName.toLowerCase().includes(q) ||
+          p.content.title.toLowerCase().includes(q) ||
+          p.hostName.toLowerCase().includes(q) ||
+          p.roomCode.toLowerCase().includes(q)
+      );
+    }
+
+    if (directoryFilter === 'live') {
+      base = base.filter((p) => p.playbackState?.playing || p.status === 'LIVE');
+    } else if (directoryFilter === 'available') {
+      base = base.filter((p) => p.participantCount < p.maxParticipants && p.status !== 'LOCKED');
+    } else if (directoryFilter === 'passworded') {
+      base = base.filter((p) => p.hasPassword);
+    }
+
+    const sorted = [...base];
+    if (directorySort === 'populated') {
+      sorted.sort((a, b) => b.participantCount - a.participantCount || b.updatedAt.localeCompare(a.updatedAt));
+    } else if (directorySort === 'spaces') {
+      sorted.sort(
+        (a, b) =>
+          b.maxParticipants - b.participantCount - (a.maxParticipants - a.participantCount) ||
+          b.participantCount - a.participantCount
+      );
+    } else {
+      sorted.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    }
+    return sorted;
+  }, [
+    policyRestricted,
+    isCheckingDirectoryPolicy,
+    allowedPublicContents,
+    publicParties,
+    directorySearch,
+    directoryFilter,
+    directorySort
+  ]);
+
+  const liveDirectoryStats = useMemo<WatchPartyDirectorySummary>(() => {
+    if (policyRestricted) {
+      return {
+        totalRoomsOnline: visiblePublicParties.length,
+        totalPeopleWatching: visiblePublicParties.reduce((sum, p) => sum + Math.max(0, p.participantCount || 0), 0)
+      };
+    }
+    return directorySummary;
+  }, [policyRestricted, visiblePublicParties, directorySummary]);
 
   const { classification: selectedClassification, isLoading: isSelectedClassLoading } = useClassification(
     selectedContent?.type,
@@ -221,13 +289,14 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     );
   }, [selectedContent, selectedClassification, isSelectedClassLoading, policyRestricted, activeAgePolicy]);
 
-  // Subscribe to Realtime Public Parties
+  // Subscribe to Realtime Public Parties & Live Summary
   useEffect(() => {
     setIsLoadingDirectory(true);
     setDirectoryError(null);
 
     if (!watchPartyService.isBackendConfigured()) {
       setPublicParties([]);
+      setDirectorySummary({ totalRoomsOnline: 0, totalPeopleWatching: 0 });
       setIsLoadingDirectory(false);
       return;
     }
@@ -241,6 +310,9 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       (err) => {
         setIsLoadingDirectory(false);
         setDirectoryError(err.message);
+      },
+      (summary) => {
+        setDirectorySummary(summary);
       }
     );
 
@@ -320,6 +392,18 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       return;
     }
 
+    if (
+      isAvengersDoomsday(
+        selectedContent.tmdbId || selectedContent.id,
+        selectedContent.title,
+        (selectedContent as any).imdbId,
+        selectedContent.type
+      )
+    ) {
+      showToast(AVENGERS_DOOMSDAY_LOCK_MESSAGE, 'error');
+      return;
+    }
+
     if (!selectedAccess.allowed) {
       showToast(selectedAccess.reason || 'Selected title exceeds this profile’s age rating limit.', 'error');
       return;
@@ -329,11 +413,15 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       user,
       activeProfile,
       activeAgePolicy,
-      guestDisplayName
+      guestDisplayName,
+      guestAvatar ?? null
     );
     const isGuest = identity.isGuest;
-    if (isGuest && guestDisplayName.trim()) {
-      watchPartyService.saveGuestDisplayName(guestDisplayName.trim());
+    if (isGuest) {
+      if (guestDisplayName.trim()) {
+        watchPartyService.saveGuestDisplayName(guestDisplayName.trim());
+      }
+      watchPartyService.saveGuestAvatar(guestAvatar);
     }
     const hostId = identity.id;
     const hostProfileId = identity.profileId;
@@ -364,6 +452,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
         hostApprovalRequired,
         followersCanControlPlayback,
         lockWhenStarted,
+        autoFullscreenOnJoin,
         maxParticipants,
         hostAgePolicy: activeAgePolicy
       });
@@ -385,6 +474,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     <div className="wp-full-min-h bg-[#06070A] text-slate-100 px-4 sm:px-6 lg:px-10 py-6 sm:py-10 max-w-[1600px] 2xl:max-w-[1800px] mx-auto space-y-6">
       {/* Backend Infrastructure Status Strip */}
       <div
+        data-tv-zone="wp-backend-status"
         className={`rounded-2xl border px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
           serverHealth.reachable
             ? 'bg-emerald-500/[0.06] border-emerald-500/25'
@@ -449,6 +539,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       {/* Collapsible Runtime Endpoint Override for Local / Railway Verification */}
       {showServerConfig && (
         <form
+          data-tv-zone="wp-endpoint-config"
           onSubmit={handleSaveServerOverride}
           className="rounded-2xl bg-[#0C0F16] border border-white/15 p-4 sm:p-5 space-y-3"
         >
@@ -510,7 +601,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
           </p>
         </div>
 
-        <form onSubmit={handleJoinByCode} className="w-full lg:w-[420px] space-y-2.5 shrink-0">
+        <form data-tv-zone="wp-join-code" onSubmit={handleJoinByCode} className="w-full lg:w-[420px] space-y-2.5 shrink-0">
           <label className="text-xs font-semibold text-slate-300 block">
             Join With Invite Link or Room Code
           </label>
@@ -533,21 +624,25 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
         </form>
       </div>
 
-      {/* Navigation Tabs */}
-      <div className="flex items-center justify-between border-b border-white/10 gap-4">
-        <div className="flex gap-6 text-sm font-semibold">
+      {/* Navigation Tabs + Real-Time Summary */}
+      <div data-tv-zone="wp-hub-tabs" className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-white/10 gap-3">
+        <div role="tablist" aria-label="Watch Party sections" className="flex gap-6 text-sm font-semibold">
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'directory'}
             onClick={() => setActiveTab('directory')}
             className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
               activeTab === 'directory' ? 'border-white text-white' : 'border-transparent text-slate-400 hover:text-white'
             }`}
           >
             <Globe className="w-4 h-4" />
-            <span>Live Public Rooms ({visiblePublicParties.length})</span>
+            <span>Live Public Rooms ({publicParties.length})</span>
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={activeTab === 'create'}
             onClick={() => setActiveTab('create')}
             className={`pb-3 border-b-2 transition-colors cursor-pointer flex items-center gap-2 ${
               activeTab === 'create' ? 'border-white text-white' : 'border-transparent text-slate-400 hover:text-white'
@@ -557,17 +652,77 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
             <span>Create Room</span>
           </button>
         </div>
+
+        <div className="flex items-center gap-2.5 pb-2.5 sm:pb-2 text-xs text-slate-300 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 font-semibold tabular-nums">
+            <Radio className="w-3.5 h-3.5" />
+            <span>{liveDirectoryStats.totalRoomsOnline} rooms online</span>
+          </span>
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/[0.05] border border-white/10 text-slate-200 font-semibold tabular-nums">
+            <Users className="w-3.5 h-3.5 text-slate-300" />
+            <span>{liveDirectoryStats.totalPeopleWatching.toLocaleString()} watching</span>
+          </span>
+        </div>
       </div>
 
       {/* Tab 1: Live Public Directory */}
       {activeTab === 'directory' && (
         <div className="space-y-4">
+          {/* Discovery Controls: Search, Filter & Sort */}
+          <div data-tv-zone="wp-directory-controls" className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-[#0C0F16] border border-white/10 rounded-2xl p-3.5">
+            <div className="relative flex-1 min-w-[220px]">
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={directorySearch}
+                onChange={(e) => setDirectorySearch(e.target.value)}
+                placeholder="Search public rooms by title, movie, host, or code..."
+                className="w-full min-h-[38px] pl-9 pr-3 rounded-xl bg-black/70 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-white/30"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap">
+              {(
+                [
+                  { id: 'all', label: 'All Public' },
+                  { id: 'live', label: 'Playing Live' },
+                  { id: 'available', label: 'Available Spaces' },
+                  { id: 'passworded', label: 'Passworded' }
+                ] as const
+              ).map((flt) => (
+                <button
+                  key={flt.id}
+                  type="button"
+                  onClick={() => setDirectoryFilter(flt.id)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    directoryFilter === flt.id
+                      ? 'bg-white text-black'
+                      : 'bg-white/[0.05] text-slate-300 hover:bg-white/[0.1] border border-white/10'
+                  }`}
+                >
+                  {flt.label}
+                </button>
+              ))}
+
+              <select
+                value={directorySort}
+                onChange={(e) => setDirectorySort(e.target.value as any)}
+                aria-label="Sort public Watch Party rooms"
+                className="min-h-[34px] px-3 rounded-lg bg-black/70 border border-white/15 text-xs text-slate-200 focus:outline-none"
+              >
+                <option value="populated">Sort: Most Populated</option>
+                <option value="recent">Sort: Recently Created</option>
+                <option value="spaces">Sort: Most Open Seats</option>
+              </select>
+            </div>
+          </div>
+
           {isLoadingDirectory || (policyRestricted && isCheckingDirectoryPolicy) ? (
             <div className="p-12 text-center rounded-2xl bg-[#0C0F16] border border-white/10 text-slate-400 text-xs">
               Loading live Watch Party directory...
             </div>
           ) : directoryError ? (
-            <div className="p-8 text-center rounded-2xl bg-[#0C0F16] border border-rose-500/25 space-y-3">
+            <div data-tv-zone="wp-directory-error" className="p-8 text-center rounded-2xl bg-[#0C0F16] border border-rose-500/25 space-y-3">
               <AlertTriangle className="w-6 h-6 text-rose-400 mx-auto" />
               <p className="text-xs text-rose-200">{directoryError}</p>
               <button
@@ -579,75 +734,118 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
               </button>
             </div>
           ) : visiblePublicParties.length === 0 ? (
-            <div className="p-12 text-center rounded-2xl bg-[#0C0F16] border border-white/10 space-y-4">
+            <div data-tv-zone="wp-directory-empty" className="p-12 text-center rounded-2xl bg-[#0C0F16] border border-white/10 space-y-4">
               <p className="text-slate-300 text-sm font-medium">
                 {publicParties.length > 0 && policyRestricted
-                  ? `No public Watch Parties within your active ULTRA+ ${activeAgePolicy.maxAgeBand} limit are currently live.`
+                  ? `No public Watch Parties within your active ULTRA+ ${activeAgePolicy.maxAgeBand} limit match right now.`
+                  : publicParties.length > 0
+                  ? 'No rooms match your current search or filter.'
                   : !serverHealth.url
                   ? 'Connect a Watch Party backend server URL above to browse or host live rooms.'
                   : 'No public Watch Parties are currently live.'}
               </p>
               <button
                 type="button"
-                onClick={() => setActiveTab('create')}
+                onClick={() => {
+                  if (publicParties.length > 0) {
+                    setDirectorySearch('');
+                    setDirectoryFilter('all');
+                  } else {
+                    setActiveTab('create');
+                  }
+                }}
                 className="px-5 py-2.5 rounded-xl bg-white text-black hover:bg-slate-200 font-semibold text-xs cursor-pointer"
               >
-                Host a Watch Party
+                {publicParties.length > 0 ? 'Reset Filters' : 'Host a Watch Party'}
               </button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {visiblePublicParties.map((p) => (
-                <div
-                  key={p.id}
-                  className="p-5 rounded-2xl bg-[#0C0F16] border border-white/10 hover:border-white/25 flex flex-col justify-between gap-4 transition-colors"
-                >
-                  <div className="flex items-start gap-3.5">
-                    {p.content.posterPath && (
-                      <img
-                        src={p.content.posterPath}
-                        alt={p.content.title}
-                        className="w-14 h-20 object-cover rounded-xl bg-slate-800 shrink-0"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 uppercase">
-                          {p.selectedServer}
-                        </span>
-                        <span className="text-[10px] font-mono text-slate-400">{p.roomCode}</span>
-                        {p.hasPassword && <Lock className="w-3 h-3 text-amber-400" />}
-                      </div>
-                      <h4 className="text-sm font-bold text-white truncate">{p.partyName}</h4>
-                      <p className="text-xs text-slate-400 truncate">
-                        {p.content.title}
-                        {p.content.type === 'tv' && p.playbackState?.seasonNumber
-                          ? ` • S${p.playbackState.seasonNumber}E${p.playbackState.episodeNumber || 1}`
-                          : ''}
-                      </p>
-                    </div>
-                  </div>
+            <div data-tv-group="grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {visiblePublicParties.map((p) => {
+                const maxCap = Math.max(2, p.maxParticipants || 12);
+                const occupancyPct = Math.min(100, Math.round(((p.participantCount || 0) / maxCap) * 100));
+                const isRoomFull = p.participantCount >= maxCap;
 
-                  <div className="pt-3 border-t border-white/10 flex items-center justify-between text-xs text-slate-400">
-                    <span className="flex items-center gap-1.5 tabular-nums">
-                      <Users className="w-3.5 h-3.5 text-slate-300" />
-                      <span>
-                        {p.participantCount}/{p.maxParticipants} viewers
-                      </span>
-                    </span>
-                    <span className="truncate max-w-[140px]">Host: {p.hostName}</span>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => onNavigate(`/watch-party/${p.roomCode || p.id}`)}
-                    className="w-full min-h-[42px] rounded-xl bg-white text-black hover:bg-slate-200 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                return (
+                  <div
+                    key={p.id}
+                    className="p-5 rounded-2xl bg-[#0C0F16] border border-white/10 hover:border-white/25 flex flex-col justify-between gap-4 transition-colors"
                   >
-                    <Play className="w-3.5 h-3.5 fill-black" />
-                    <span>Join Watch Party</span>
-                  </button>
-                </div>
-              ))}
+                    <div className="flex items-start gap-3.5">
+                      {p.content.posterPath ? (
+                        <img
+                          src={resolveTmdbImageUrl(p.content.posterPath, 'w185')}
+                          alt={p.content.title}
+                          referrerPolicy="no-referrer"
+                          className="w-14 h-20 object-cover rounded-xl bg-slate-800 shrink-0"
+                        />
+                      ) : (
+                        <div className="w-14 h-20 rounded-xl bg-white/[0.05] border border-white/10 flex items-center justify-center shrink-0 text-slate-500">
+                          <Play className="w-5 h-5" />
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1.5">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className={`text-[10px] font-mono px-2 py-0.5 rounded uppercase border ${
+                              p.playbackState?.playing || p.status === 'LIVE'
+                                ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
+                                : 'bg-white/[0.06] text-slate-300 border-white/10'
+                            }`}
+                          >
+                            {p.playbackState?.playing || p.status === 'LIVE' ? 'Live' : p.status}
+                          </span>
+                          <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-white/[0.05] text-slate-300 uppercase">
+                            {p.selectedServer}
+                          </span>
+                          <span className="text-[10px] font-mono text-slate-400">{p.roomCode}</span>
+                          {p.hasPassword && <Lock className="w-3 h-3 text-amber-400" />}
+                        </div>
+                        <h4 className="text-sm font-bold text-white truncate">{p.partyName}</h4>
+                        <p className="text-xs text-slate-400 truncate">
+                          {p.content.title}
+                          {p.content.type === 'tv' && p.playbackState?.seasonNumber
+                            ? ` • S${p.playbackState.seasonNumber}E${p.playbackState.episodeNumber || 1}`
+                            : ''}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2 pt-2.5 border-t border-white/10">
+                      <div className="flex items-center justify-between text-xs text-slate-300 gap-2">
+                        <span className="flex items-center gap-1.5 min-w-0">
+                          <WatchPartyAvatar name={p.hostName} avatar={p.hostAvatar} size="xs" />
+                          <span className="truncate text-slate-300">{p.hostName}</span>
+                        </span>
+                        <span className="flex items-center gap-1.5 tabular-nums font-semibold shrink-0 text-white">
+                          <Users className="w-3.5 h-3.5 text-slate-400" />
+                          <span>
+                            {p.participantCount.toLocaleString()} / {maxCap.toLocaleString()}
+                          </span>
+                        </span>
+                      </div>
+                      <div className="h-1.5 w-full rounded-full bg-white/[0.08] overflow-hidden">
+                        <div
+                          className={`h-full rounded-full transition-all ${
+                            isRoomFull ? 'bg-rose-500' : 'bg-emerald-500'
+                          }`}
+                          style={{ width: `${Math.max(4, occupancyPct)}%` }}
+                        />
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      data-tv-grid-item="true"
+                      onClick={() => onNavigate(`/watch-party/${p.roomCode || p.id}`)}
+                      className="w-full min-h-[42px] rounded-xl bg-white text-black hover:bg-slate-200 text-xs font-bold transition-colors cursor-pointer flex items-center justify-center gap-2"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-black" />
+                      <span>{isRoomFull ? 'Room Full (Preview)' : 'Join Watch Party'}</span>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
@@ -665,26 +863,34 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
               <span>Configure Room &amp; Title</span>
             </h3>
 
-            {/* Guest Display Name when logged out */}
+            {/* Guest Display Name + Optional Avatar when logged out */}
             {!user && (
-              <div className="space-y-1.5 p-3.5 rounded-xl bg-white/[0.03] border border-white/10">
-                <label className="text-xs font-semibold text-slate-200 flex items-center justify-between">
-                  <span>Guest Host Display Name</span>
-                  <span className="text-[10px] font-mono text-emerald-400">Guest Mode Active</span>
-                </label>
-                <input
-                  type="text"
-                  maxLength={48}
-                  value={guestDisplayName}
-                  onChange={(e) => setGuestDisplayName(e.target.value)}
-                  placeholder="Enter display name (optional)..."
-                  className="w-full min-h-[40px] bg-black/70 border border-white/15 rounded-lg px-3 text-xs text-white focus:outline-none focus:border-white/40"
+              <div data-tv-zone="wp-create-guest" className="space-y-3 p-3.5 rounded-xl bg-white/[0.03] border border-white/10">
+                <div className="space-y-1.5">
+                  <label className="text-xs font-semibold text-slate-200 flex items-center justify-between">
+                    <span>Guest Host Display Name</span>
+                    <span className="text-[10px] font-mono text-emerald-400">Guest Mode Active</span>
+                  </label>
+                  <input
+                    type="text"
+                    maxLength={48}
+                    value={guestDisplayName}
+                    onChange={(e) => setGuestDisplayName(e.target.value)}
+                    placeholder="Enter display name (optional)..."
+                    className="w-full min-h-[40px] bg-black/70 border border-white/15 rounded-lg px-3 text-xs text-white focus:outline-none focus:border-white/40"
+                  />
+                </div>
+                <GuestAvatarSelector
+                  displayName={guestDisplayName || 'Guest Host'}
+                  value={guestAvatar}
+                  onChange={setGuestAvatar}
+                  compact
                 />
               </div>
             )}
 
             {/* Content Selector */}
-            <div className="space-y-2">
+            <div data-tv-zone="wp-create-search" className="space-y-2">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 1. Movie or Series
               </label>
@@ -715,7 +921,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                           className="w-full text-left p-2.5 hover:bg-white/10 rounded-lg flex items-center gap-3 cursor-pointer"
                         >
                           {item.posterPath && (
-                            <img src={item.posterPath} alt={item.title} className="w-8 h-12 object-cover rounded bg-slate-800" />
+                            <img src={resolveTmdbImageUrl(item.posterPath, 'w92')} alt={item.title} className="w-8 h-12 object-cover rounded bg-slate-800" />
                           )}
                           <div className="min-w-0 flex-1">
                             <p className="text-xs font-semibold text-white truncate">{item.title}</p>
@@ -751,7 +957,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                     <div className="flex items-center gap-3 min-w-0">
                       {selectedContent.posterPath && (
                         <img
-                          src={selectedContent.posterPath}
+                          src={resolveTmdbImageUrl(selectedContent.posterPath, 'w185')}
                           alt={selectedContent.title}
                           className="w-10 h-14 object-cover rounded-lg bg-slate-800 shrink-0"
                         />
@@ -819,7 +1025,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
             </div>
 
             {/* Room Title */}
-            <div className="space-y-1.5">
+            <div data-tv-zone="wp-create-title" className="space-y-1.5">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 2. Room Title
               </label>
@@ -834,7 +1040,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
             </div>
 
             {/* Synchronized Provider Selection + Honest Compatibility Registry */}
-            <div className="space-y-2.5">
+            <div data-tv-zone="wp-create-providers" className="space-y-2.5">
               <label className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                 3. Synchronized Playback Provider
               </label>
@@ -886,7 +1092,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
               <span>Privacy &amp; Moderation</span>
             </h3>
 
-            <div className="grid grid-cols-2 gap-2.5">
+            <div data-tv-zone="wp-create-privacy" className="grid grid-cols-2 gap-2.5">
               <button
                 type="button"
                 onClick={() => setPrivacy('public')}
@@ -918,7 +1124,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
               </button>
             </div>
 
-            <div className="space-y-1.5">
+            <div data-tv-zone="wp-create-password" className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
                 <KeyRound className="w-3.5 h-3.5 text-amber-400" />
                 <span>Optional Room Password</span>
@@ -933,22 +1139,47 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
               />
             </div>
 
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-slate-300">Maximum Room Capacity</label>
-              <select
+            <div data-tv-zone="wp-create-capacity" className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-semibold text-slate-300">Maximum Room Capacity</label>
+                <span className="text-[11px] font-mono text-emerald-400 tabular-nums">
+                  {maxParticipants.toLocaleString()} max
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {[8, 25, 100, 500, 1000].map((presetCap) => (
+                  <button
+                    key={presetCap}
+                    type="button"
+                    onClick={() => setMaxParticipants(presetCap)}
+                    className={`min-h-[36px] rounded-lg border text-xs font-bold tabular-nums transition-colors cursor-pointer ${
+                      maxParticipants === presetCap
+                        ? 'bg-white text-black border-white'
+                        : 'bg-black/60 border-white/10 text-slate-300 hover:border-white/30'
+                    }`}
+                  >
+                    {presetCap.toLocaleString()}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="number"
+                min={2}
+                max={1000}
                 value={maxParticipants}
-                onChange={(e) => setMaxParticipants(Number(e.target.value))}
-                className="w-full min-h-[40px] bg-black/70 border border-white/15 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-white/40"
-              >
-                <option value={2}>2 Viewers (1-on-1)</option>
-                <option value={4}>4 Viewers</option>
-                <option value={6}>6 Viewers (Recommended WebRTC Mesh)</option>
-                <option value={8}>8 Viewers</option>
-                <option value={12}>12 Viewers</option>
-              </select>
+                onChange={(e) => {
+                  const val = Math.max(2, Math.min(1000, Math.round(Number(e.target.value) || 2)));
+                  setMaxParticipants(val);
+                }}
+                aria-label="Custom maximum participants between 2 and 1000"
+                className="w-full min-h-[38px] bg-black/70 border border-white/15 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-white/40"
+              />
+              <p className="text-[11px] text-slate-400 leading-snug">
+                Supports up to 1,000 synchronized viewers, live chat &amp; reactions; live WebRTC voice/camera prioritizes active speakers and presenters.
+              </p>
             </div>
 
-            <div className="space-y-2.5">
+            <div data-tv-zone="wp-create-toggles" className="space-y-2.5">
               <label className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-3 cursor-pointer">
                 <div>
                   <p className="text-xs font-semibold text-white">Waiting Room Approval</p>
@@ -987,16 +1218,31 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                   className="w-4 h-4 accent-white cursor-pointer"
                 />
               </label>
+
+              <label className="p-3 rounded-xl bg-black/50 border border-white/10 flex items-center justify-between gap-3 cursor-pointer">
+                <div>
+                  <p className="text-xs font-semibold text-white">Auto-Fullscreen for Joining Users</p>
+                  <p className="text-[11px] text-slate-400">Open movie in cinema fullscreen automatically when members join</p>
+                </div>
+                <input
+                  type="checkbox"
+                  checked={autoFullscreenOnJoin}
+                  onChange={(e) => setAutoFullscreenOnJoin(e.target.checked)}
+                  className="w-4 h-4 accent-white cursor-pointer"
+                />
+              </label>
             </div>
 
-            <button
-              type="submit"
-              disabled={isCreating || (Boolean(selectedContent) && !selectedAccess.allowed)}
-              className="w-full min-h-[48px] rounded-xl bg-white text-black hover:bg-slate-200 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
-            >
-              <CheckCircle2 className="w-4 h-4" />
-              <span>{isCreating ? 'Creating Room...' : 'Launch Watch Party Room'}</span>
-            </button>
+            <div data-tv-zone="wp-create-submit">
+              <button
+                type="submit"
+                disabled={isCreating || (Boolean(selectedContent) && !selectedAccess.allowed)}
+                className="w-full min-h-[48px] rounded-xl bg-white text-black hover:bg-slate-200 disabled:opacity-45 disabled:cursor-not-allowed font-bold text-sm transition-colors cursor-pointer flex items-center justify-center gap-2"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{isCreating ? 'Creating Room...' : 'Launch Watch Party Room'}</span>
+              </button>
+            </div>
           </div>
         </form>
       )}

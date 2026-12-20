@@ -68,13 +68,18 @@ export interface CineSRCAdapterOptions {
   checkpointIntervalMs?: number;
   onCheckpoint: (checkpoint: CineSRCProgressCheckpoint) => void;
   onNextEpisode?: (payload: CineSRCNextEpisodePayload) => void;
+  onSourceUsed?: (sourceId: string) => void;
+  onLoadedMetadata?: (duration: number) => void;
+  onPlay?: () => void;
+  onTimeUpdate?: (currentTime: number, duration: number) => void;
   onClose?: () => void;
   onError?: (message: string) => void;
   onReady?: () => void;
 }
 
 /**
- * Builds the official CineSRC embed URL cleanly, supporting `?t=` resume & `continueprompt=false`.
+ * Builds the official CineSRC embed URL cleanly, supporting `?t=` resume, `continueprompt=false`,
+ * and official server prioritisation (`prioritize=true&lastserver=wave`) when requested for confirmed anime.
  */
 export function buildCineSRCPlayerUrl(params: {
   tmdbId: number;
@@ -85,6 +90,7 @@ export function buildCineSRCPlayerUrl(params: {
   autonext?: boolean;
   resumeSeconds?: number;
   disableContinuePrompt?: boolean;
+  prioritizeServer?: string;
 }): string {
   const {
     tmdbId,
@@ -94,7 +100,8 @@ export function buildCineSRCPlayerUrl(params: {
     autoplay = true,
     autonext = true,
     resumeSeconds,
-    disableContinuePrompt = true
+    disableContinuePrompt = true,
+    prioritizeServer
   } = params;
 
   const basePath =
@@ -108,6 +115,10 @@ export function buildCineSRCPlayerUrl(params: {
   if (disableContinuePrompt) url.searchParams.set('continueprompt', 'false');
   if (typeof resumeSeconds === 'number' && Number.isFinite(resumeSeconds) && resumeSeconds >= 5) {
     url.searchParams.set('t', String(Math.floor(resumeSeconds)));
+  }
+  if (typeof prioritizeServer === 'string' && prioritizeServer.trim()) {
+    url.searchParams.set('prioritize', 'true');
+    url.searchParams.set('lastserver', prioritizeServer.trim().toLowerCase());
   }
   return url.toString();
 }
@@ -126,6 +137,7 @@ export class CineSRCProgressAdapter {
   private seekRetryCount = 0;
   private verifyTimer: ReturnType<typeof setTimeout> | null = null;
   private verifiedOrigin: string = CINESRC_ORIGIN;
+  private activeSourceId: string | null = null;
 
   constructor(options: CineSRCAdapterOptions) {
     this.options = { ...options };
@@ -149,6 +161,10 @@ export class CineSRCProgressAdapter {
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibilityChange);
     }
+  }
+
+  public getActiveSourceId(): string | null {
+    return this.activeSourceId;
   }
 
   public sendCommand(command: CineSRCCommandName, args?: unknown[]): void {
@@ -294,6 +310,9 @@ export class CineSRCProgressAdapter {
 
       case 'cinesrc:loadedmetadata': {
         this.updateKnownDuration(payload.duration);
+        if (this.duration > 0) {
+          this.options.onLoadedMetadata?.(this.duration);
+        }
         if (this.pendingSeekSeconds !== null && !this.resumeVerificationDone) {
           this.executePendingSeekWithVerification();
         }
@@ -302,8 +321,18 @@ export class CineSRCProgressAdapter {
 
       case 'cinesrc:play': {
         this.isPlaying = true;
+        this.options.onPlay?.();
         if (this.pendingSeekSeconds !== null && !this.resumeVerificationDone) {
           this.executePendingSeekWithVerification();
+        }
+        break;
+      }
+
+      case 'cinesrc:sourceused': {
+        const sourceId = typeof payload.sourceId === 'string' ? payload.sourceId.trim() : '';
+        if (sourceId) {
+          this.activeSourceId = sourceId;
+          this.options.onSourceUsed?.(sourceId);
         }
         break;
       }
@@ -319,6 +348,10 @@ export class CineSRCProgressAdapter {
 
       case 'cinesrc:timeupdate': {
         const updated = this.updateTimestampsIfPresent(payload.currentTime, payload.duration);
+        const pos = Number(payload.currentTime);
+        if (Number.isFinite(pos) && pos >= 0) {
+          this.options.onTimeUpdate?.(pos, this.duration);
+        }
         if (updated) {
           const intervalMs = this.options.checkpointIntervalMs ?? 5000;
           const elapsed = Date.now() - this.lastSavedAtMs;

@@ -49,7 +49,7 @@ export const LegalFaqAccordion: React.FC = () => {
   return (
     <div className="space-y-6">
       {/* Search & Filter Bar */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      <div className="flex flex-col sm:flex-row gap-3" data-tv-zone="legal-faq-search">
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--ultra-text-tertiary)]" />
           <input
@@ -63,7 +63,7 @@ export const LegalFaqAccordion: React.FC = () => {
       </div>
 
       {/* Category Pills */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none">
+      <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none" data-tv-zone="legal-faq-cats">
         {categories.map(cat => {
           const isActive = selectedCategory === cat.id;
           return (
@@ -98,7 +98,7 @@ export const LegalFaqAccordion: React.FC = () => {
           </button>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-3" data-tv-zone="legal-faq-list">
           {filteredFaqs.map(faq => {
             const isOpen = openItems.has(faq.id);
             return (

@@ -21,18 +21,19 @@ import {
   History,
   ShieldCheck,
   Zap,
-  Info
+  Globe,
+  Layers
 } from 'lucide-react';
 import { useUserData } from '../../context/UserDataContext';
 import { useAuth } from '../../context/AuthContext';
-import { useToast } from '../../context/ToastContext';
 
 interface TasteProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onOpenOnboarding?: () => void;
 }
 
-export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, onClose }) => {
+export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, onClose, onOpenOnboarding }) => {
   const {
     tasteProfile,
     personalizationMemory,
@@ -44,7 +45,6 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
     loadAuditLogs
   } = useUserData();
   const { activeProfile } = useAuth();
-  const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<'overview' | 'memory' | 'settings' | 'audit'>('overview');
   const [tasteStatement, setTasteStatement] = useState('');
@@ -73,7 +73,13 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Taste Profile and AI Intelligence"
+      data-tv-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+    >
       <div className="bg-[#101218] border border-white/[0.08] rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="p-6 border-b border-white/[0.08] flex items-center justify-between">
@@ -95,6 +101,8 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
           </div>
           <button
             onClick={onClose}
+            data-tv-modal-close="true"
+            aria-label="Close taste profile"
             className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -245,10 +253,14 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
                     <Film className="w-3.5 h-3.5" />
                     <span>Format Ratio</span>
                   </div>
-                  <p className="text-base font-bold text-white">
-                    {Math.round(tasteProfile.preferredMediaTypes.movieRatio * 100)}% / {Math.round(tasteProfile.preferredMediaTypes.tvRatio * 100)}%
+                  <p className="text-base font-bold text-white tabular-nums">
+                    {tasteProfile.formatBreakdown
+                      ? `${Math.round(tasteProfile.formatBreakdown.movieShare * 100)}% / ${Math.round(tasteProfile.formatBreakdown.tvShare * 100)}%`
+                      : `${Math.round(tasteProfile.preferredMediaTypes.movieRatio * 100)}% / ${Math.round(tasteProfile.preferredMediaTypes.tvRatio * 100)}%`}
                   </p>
-                  <p className="text-[10px] text-white/40">Movies vs TV Shows</p>
+                  <p className="text-[10px] text-white/40">
+                    Films / Series {tasteProfile.formatBreakdown && tasteProfile.formatBreakdown.animeAffinityScore > 0 ? `(${tasteProfile.formatBreakdown.animeAffinityScore}% Anime)` : ''}
+                  </p>
                 </div>
 
                 <div className="p-3.5 rounded-xl bg-white/[0.02] border border-white/5 space-y-1">
@@ -256,7 +268,7 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
                     <CheckCircle2 className="w-3.5 h-3.5" />
                     <span>Completion Rate</span>
                   </div>
-                  <p className="text-base font-bold text-white">
+                  <p className="text-base font-bold text-white tabular-nums">
                     {tasteProfile.completionRate}%
                   </p>
                   <p className="text-[10px] text-white/40">Watched titles finished</p>
@@ -278,10 +290,76 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
                     <ThumbsDown className="w-3.5 h-3.5" />
                     <span>Disliked / Excluded</span>
                   </div>
-                  <p className="text-base font-bold text-white">
+                  <p className="text-base font-bold text-white tabular-nums">
                     {tasteProfile.notInterestedTitles.length + tasteProfile.dislikedTitles.length}
                   </p>
                   <p className="text-[10px] text-white/40">Filtered out</p>
+                </div>
+              </div>
+
+              {/* Unified Entertainment Mix, Interest Clusters & Language Affinities */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-white/80 flex items-center gap-2">
+                    <Layers className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Active Interest Clusters</span>
+                  </h4>
+                  {tasteProfile.interestClusters && tasteProfile.interestClusters.length > 0 ? (
+                    <div className="space-y-2.5">
+                      {tasteProfile.interestClusters.slice(0, 4).map((cluster) => (
+                        <div key={cluster.id} className="p-2.5 rounded-lg bg-white/[0.03] border border-white/5 space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-white">{cluster.label}</span>
+                            <span className="text-[10px] font-mono text-[var(--accent)] tabular-nums">
+                              {Math.round(cluster.weight > 1 ? cluster.weight : cluster.weight * 100)}%
+                            </span>
+                          </div>
+                          {cluster.anchorTitles.length > 0 && (
+                            <p className="text-[11px] text-white/50 truncate">
+                              Anchored by {cluster.anchorTitles.slice(0, 2).join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-xs text-white/40 italic">
+                      Watch or rate titles across genres to map distinct taste clusters.
+                    </p>
+                  )}
+                </div>
+
+                <div className="p-4 rounded-xl bg-white/[0.02] border border-white/5 space-y-3">
+                  <h4 className="text-xs font-bold uppercase tracking-wider text-white/80 flex items-center gap-2">
+                    <Globe className="w-3.5 h-3.5 text-[var(--accent)]" />
+                    <span>Unified Formats &amp; Languages</span>
+                  </h4>
+                  {tasteProfile.formatBreakdown && (
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+                        <span className="text-xs font-bold text-white tabular-nums">{Math.round(tasteProfile.formatBreakdown.movieShare * 100)}%</span>
+                        <span className="block text-[10px] text-white/40">Movies</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+                        <span className="text-xs font-bold text-white tabular-nums">{Math.round(tasteProfile.formatBreakdown.tvShare * 100)}%</span>
+                        <span className="block text-[10px] text-white/40">Series</span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-black/30 border border-white/5">
+                        <span className="text-xs font-bold text-[var(--accent)] tabular-nums">{tasteProfile.formatBreakdown.animeAffinityScore}%</span>
+                        <span className="block text-[10px] text-white/40">Anime Affinity</span>
+                      </div>
+                    </div>
+                  )}
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    {(tasteProfile.weightedLanguages || []).slice(0, 5).map((lang) => (
+                      <span
+                        key={lang.language}
+                        className="px-2.5 py-1 rounded-lg bg-white/5 border border-white/10 text-xs text-white/85 tabular-nums"
+                      >
+                        {lang.label} · {lang.weight}%
+                      </span>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -403,8 +481,15 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
                     <div className="p-2.5 rounded-lg bg-black/40 border border-white/5">
                       <span className="text-[10px] text-white/40 block">Completion Rate</span>
-                      <span className="text-sm font-bold text-white">
-                        {Math.round((personalizationMemory.behaviorPatterns.completionRate || 1) * 100)}%
+                      <span className="text-sm font-bold text-white tabular-nums">
+                        {Math.min(
+                          100,
+                          Math.round(
+                            (personalizationMemory.behaviorPatterns.completionRate ?? 100) > 1
+                              ? personalizationMemory.behaviorPatterns.completionRate ?? 100
+                              : (personalizationMemory.behaviorPatterns.completionRate ?? 1) * 100
+                          )
+                        )}%
                       </span>
                     </div>
                     <div className="p-2.5 rounded-lg bg-black/40 border border-white/5">
@@ -631,14 +716,24 @@ export const TasteProfileModal: React.FC<TasteProfileModalProps> = ({ isOpen, on
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-white/[0.08] flex items-center justify-between bg-[#0c0e13]">
-          <button
-            onClick={resetPersonalization}
-            className="px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-semibold flex items-center gap-1.5 border border-red-500/20 cursor-pointer transition-colors"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset Learned Taste Layer
-          </button>
+        <div className="p-4 border-t border-white/[0.08] flex flex-wrap items-center justify-between gap-2 bg-[#0c0e13]">
+          <div className="flex items-center gap-2">
+            <button
+              onClick={resetPersonalization}
+              className="px-3.5 py-2 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-300 text-xs font-semibold flex items-center gap-1.5 border border-red-500/20 cursor-pointer transition-colors"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Learned Taste Layer
+            </button>
+            {onOpenOnboarding && (
+              <button
+                onClick={onOpenOnboarding}
+                className="px-3.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 text-white/85 text-xs font-semibold border border-white/10 cursor-pointer transition-colors"
+              >
+                Tune Taste Seeds
+              </button>
+            )}
+          </div>
           <button
             onClick={onClose}
             className="px-5 py-2 rounded-xl bg-[var(--accent)] hover:opacity-90 text-[var(--accent-contrast)] text-xs font-bold transition-all shadow-lg cursor-pointer"

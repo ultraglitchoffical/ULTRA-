@@ -17,6 +17,7 @@ import {
   Send,
   CreditCard,
   ShieldCheck,
+  Shield,
   Clock,
   ExternalLink,
   ChevronDown,
@@ -284,7 +285,7 @@ Date: ${new Date().toLocaleDateString()}`;
         </div>
 
         {/* Quick Email Cards Grid (Direct Contact for All Desks) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" data-tv-zone="contact-desk-cards">
           
           {/* Card 1: Copyright & DMCA Takedowns Desk */}
           <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-b from-red-950/40 to-zinc-900 border border-red-700/50 space-y-3 flex flex-col justify-between shadow-lg relative overflow-hidden">
@@ -461,7 +462,7 @@ Date: ${new Date().toLocaleDateString()}`;
           
           {/* Workspace Tabs */}
           <div className="flex flex-wrap items-center justify-between gap-4 border-b border-zinc-800 pb-4">
-            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-2 overflow-x-auto no-scrollbar" data-tv-zone="contact-tabs">
               <button
                 onClick={() => setSelectedDeskTab('copyright')}
                 className={`px-4 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
@@ -541,7 +542,7 @@ Date: ${new Date().toLocaleDateString()}`;
                 </p>
               </div>
 
-              <form onSubmit={handleCopyrightSubmit} className="space-y-4">
+              <form onSubmit={handleCopyrightSubmit} className="space-y-4" data-tv-zone="contact-copyright-form">
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-xs font-semibold text-zinc-300 mb-1">
@@ -734,7 +735,7 @@ Date: ${new Date().toLocaleDateString()}`;
 
           {/* TAB 2: General & Technical Support Form */}
           {selectedDeskTab === 'general' && (
-            <form onSubmit={handleGeneralSubmit} className="space-y-4">
+            <form onSubmit={handleGeneralSubmit} className="space-y-4" data-tv-zone="contact-general-form">
               <div className="p-4 rounded-2xl bg-purple-950/40 border border-purple-800/40 space-y-1">
                 <h4 className="text-xs font-bold text-purple-300">Technical &amp; Playback Support</h4>
                 <p className="text-xs text-zinc-300">
@@ -841,7 +842,7 @@ Date: ${new Date().toLocaleDateString()}`;
                 </p>
               </div>
 
-              <div className="rounded-2xl border border-zinc-800 overflow-hidden divide-y divide-zinc-800 text-xs">
+              <div className="rounded-2xl border border-zinc-800 overflow-hidden divide-y divide-zinc-800 text-xs" data-tv-zone="contact-directory">
                 
                 <div className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-zinc-950/60">
                   <div className="space-y-0.5">
@@ -986,6 +987,43 @@ Date: ${new Date().toLocaleDateString()}`;
               </h4>
               <p className="text-xs text-zinc-300 leading-relaxed">
                 You can clear your local viewing history and watchlist directly in the Settings page under Privacy, or email our Security desk at <strong className="font-mono text-indigo-300">{primarySupportEmail}</strong> for a complete account purge.
+              </p>
+            </div>
+
+            <div className="md:col-span-2 p-5 rounded-2xl bg-zinc-900/60 border border-zinc-800 space-y-2.5">
+              <h4 className="text-xs font-bold text-white flex items-center gap-1.5">
+                <Shield className="w-4 h-4 text-white" />
+                <span>Protect Your Playback Experience</span>
+              </h4>
+              <p className="text-xs text-zinc-300 leading-relaxed">
+                External secondary players that run without an iframe sandbox (VidFast, ULTRAPLAYER / VidCore, VidRock, CinemaOS, and Vidy) may display ads, pop-ups, or unwanted redirects. ULTRA+ shows a pre-playback protection screen before loading them. Recommended options by browser: Chrome and Edge —{' '}
+                <a
+                  href="https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-white underline hover:text-zinc-200"
+                >
+                  uBlock Origin Lite (Chrome)
+                </a>{' '}
+                /{' '}
+                <a
+                  href="https://microsoftedge.microsoft.com/addons/detail/ublock-origin-lite/cimighlppcgcoapaliogpjjdehbnofhn"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-white underline hover:text-zinc-200"
+                >
+                  uBlock Origin Lite (Edge)
+                </a>
+                ; Firefox —{' '}
+                <a
+                  href="https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-white underline hover:text-zinc-200"
+                >
+                  uBlock Origin
+                </a>
+                ; Brave — review built-in Brave Shields; Opera — check Opera&apos;s built-in ad blocker in Privacy protection settings. You can restore the pre-playback protection screen anytime in Settings → Playback, or switch to a sandboxed provider (such as Cinezo, Cinesrc, VidZen, or NXSHA) if interrupted.
               </p>
             </div>
           </div>

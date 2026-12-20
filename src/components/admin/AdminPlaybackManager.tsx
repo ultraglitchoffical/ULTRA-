@@ -738,7 +738,13 @@ export const AdminPlaybackManager: React.FC = () => {
 
       {/* Inline Editor Modal for 4K Classification & Per-Server Status */}
       {editingRecord && (
-        <div className="fixed inset-0 z-[1000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Edit Quality Record"
+          data-tv-modal="true"
+          className="fixed inset-0 z-[1000] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-2xl rounded-2xl bg-slate-900 border border-slate-700 shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
@@ -750,7 +756,10 @@ export const AdminPlaybackManager: React.FC = () => {
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setEditingRecord(null)}
+                data-tv-modal-close="true"
+                aria-label="Close quality editor"
                 className="p-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
               >
                 <X className="w-4 h-4" />

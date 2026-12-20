@@ -64,7 +64,9 @@ export const seoService = {
 
     // 1. Title
     const formattedTitle = title.includes('ULTRA+') ? title : `${title} — ULTRA+`;
-    document.title = formattedTitle;
+    if (document.title !== formattedTitle) {
+      document.title = formattedTitle;
+    }
 
     // 2. Canonical URL (Strict HTTPS Production Domain, no localhost, no hash in canonical tag)
     const cleanPath = path.startsWith('/') ? path : `/${path}`;
@@ -125,7 +127,9 @@ export const seoService = {
       element.setAttribute('name', name);
       document.head.appendChild(element);
     }
-    element.setAttribute('content', content);
+    if (element.getAttribute('content') !== content) {
+      element.setAttribute('content', content);
+    }
   },
 
   setMetaProperty(property: string, content: string): void {
@@ -135,7 +139,9 @@ export const seoService = {
       element.setAttribute('property', property);
       document.head.appendChild(element);
     }
-    element.setAttribute('content', content);
+    if (element.getAttribute('content') !== content) {
+      element.setAttribute('content', content);
+    }
   },
 
   setLink(rel: string, href: string): void {
@@ -145,7 +151,9 @@ export const seoService = {
       element.setAttribute('rel', rel);
       document.head.appendChild(element);
     }
-    element.setAttribute('href', href);
+    if (element.getAttribute('href') !== href) {
+      element.setAttribute('href', href);
+    }
   },
 
   setDynamicStructuredData(data?: Record<string, any> | Array<Record<string, any>>): void {
@@ -167,7 +175,10 @@ export const seoService = {
     }
 
     try {
-      script.textContent = JSON.stringify(data);
+      const jsonText = JSON.stringify(data);
+      if (script.textContent !== jsonText) {
+        script.textContent = jsonText;
+      }
     } catch {
       // Ignore serialization issues
     }

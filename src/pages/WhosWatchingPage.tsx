@@ -490,7 +490,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
   return (
     <div className="min-h-screen w-full bg-[#060709] text-white flex flex-col justify-between px-4 sm:px-8 py-6 sm:py-10 select-none overflow-x-hidden">
       {/* Minimal Header — ULTRA+ Wordmark + Discreet Sign Out */}
-      <header className="w-full max-w-6xl mx-auto flex items-center justify-between">
+      <header data-tv-zone="profiles-header" className="w-full max-w-6xl mx-auto flex items-center justify-between">
         <div className="flex items-center">
           <UltraPlusLogo size="md" forceMode="dark" />
         </div>
@@ -549,6 +549,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
         <div
           ref={profileGridNav.containerRef}
           {...profileGridNav.containerProps}
+          data-tv-group="grid"
           className="w-full flex flex-wrap items-start justify-center gap-x-6 gap-y-8 sm:gap-x-9 sm:gap-y-10"
           role="list"
           aria-label="User profiles"
@@ -568,6 +569,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
               <motion.button
                 key={profile.id}
                 {...arrowAttrs}
+                data-tv-grid-item="true"
                 tabIndex={tabIndex}
                 onKeyDown={onKeyDown}
                 type="button"
@@ -718,6 +720,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
           {profiles.length < 6 && (
             <motion.button
               {...profileGridNav.getItemProps(profiles.length)}
+              data-tv-grid-item="true"
               type="button"
               onClick={openCreateModal}
               aria-label="Add new profile"
@@ -764,7 +767,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
         </div>
 
         {/* Footer Controls: Manage Toggle & Remember Device */}
-        <div className="mt-10 sm:mt-14 flex flex-col items-center gap-4">
+        <div data-tv-zone="profiles-footer" className="mt-10 sm:mt-14 flex flex-col items-center gap-4">
           <button
             type="button"
             onClick={() => setIsManageMode((prev) => !prev)}
@@ -810,11 +813,13 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-150"
           role="dialog"
           aria-modal="true"
+          data-tv-modal="true"
           aria-label="Enter profile PIN"
         >
           <div className="w-full max-w-sm rounded-2xl bg-[#0D1017] border border-white/10 p-6 sm:p-7 space-y-6 shadow-2xl relative text-center">
             <button
               type="button"
+              data-tv-modal-close="true"
               onClick={() => setPinPromptProfile(null)}
               className="absolute top-3.5 right-3.5 min-h-[40px] min-w-[40px] rounded-full hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Close PIN prompt"
@@ -880,6 +885,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto"
           role="dialog"
           aria-modal="true"
+          data-tv-modal="true"
           aria-label="Edit profile"
         >
           <div className="w-full max-w-xl my-6 rounded-2xl bg-[#0D1017] border border-white/10 p-5 sm:p-7 space-y-6 shadow-2xl relative max-h-[92vh] overflow-y-auto custom-scrollbar">
@@ -887,6 +893,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
               <h2 className="text-lg font-bold text-white">Edit Profile</h2>
               <button
                 type="button"
+                data-tv-modal-close="true"
                 onClick={closeEditModal}
                 disabled={isSubmittingEdit}
                 className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"
@@ -1150,6 +1157,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
           className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150 overflow-y-auto"
           role="dialog"
           aria-modal="true"
+          data-tv-modal="true"
           aria-label="Create new profile"
         >
           <div className="w-full max-w-xl my-6 rounded-2xl bg-[#0D1017] border border-white/10 p-5 sm:p-7 space-y-6 shadow-2xl relative max-h-[92vh] overflow-y-auto custom-scrollbar">
@@ -1157,6 +1165,7 @@ export const WhosWatchingPage: React.FC<WhosWatchingPageProps> = ({ onNavigate }
               <h2 className="text-lg font-bold text-white">Create Profile</h2>
               <button
                 type="button"
+                data-tv-modal-close="true"
                 onClick={closeCreateModal}
                 disabled={isSubmittingCreate}
                 className="min-h-[40px] min-w-[40px] rounded-full hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40"

@@ -1,6 +1,16 @@
 import { useState, useEffect } from 'react';
 import { tmdbScoreManager, ScoreData } from '../services/tmdbScoreManager';
 
+function isSameScore(a: ScoreData, b: ScoreData): boolean {
+  return (
+    a.tmdbId === b.tmdbId &&
+    a.type === b.type &&
+    a.rating === b.rating &&
+    a.voteCount === b.voteCount &&
+    a.imdbRating === b.imdbRating
+  );
+}
+
 export function useTmdbScore(
   tmdbId?: number,
   type?: 'movie' | 'tv' | string,
@@ -26,13 +36,11 @@ export function useTmdbScore(
   useEffect(() => {
     if (!validId) return;
 
-    // Get live score or trigger SWR revalidation
     const current = tmdbScoreManager.getScore(validId, mediaType, initialRating, initialVoteCount);
-    setScoreData(current);
+    setScoreData((prev) => (isSameScore(prev, current) ? prev : current));
 
-    // Subscribe to background updates
     const unsubscribe = tmdbScoreManager.subscribe(validId, mediaType, (updated) => {
-      setScoreData(updated);
+      setScoreData((prev) => (isSameScore(prev, updated) ? prev : updated));
     });
 
     return () => unsubscribe();

@@ -31,7 +31,9 @@ import {
   Users,
   Menu,
   MonitorPlay,
-  Play
+  Play,
+  Popcorn,
+  Layers
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useModal } from '../../context/ModalContext';
@@ -54,6 +56,7 @@ import { getInitials } from '../../utils/getInitials';
 import { ProfileAvatar } from '../profile/ProfileAvatar';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { PatreonSupportButton } from '../ui/PatreonSupportButton';
+import { smartTvService } from '../../services/smartTvService';
 
 export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenSearch, onOpenCommandPalette, onOpenQuickWatch }) => {
   const {
@@ -79,18 +82,26 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
   const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
   const [isMobileDrawerOpen, setIsMobileDrawerOpen] = useState(false);
+  const [isTvMode, setIsTvMode] = useState(() => smartTvService.isTvModeActive());
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const moreDropdownRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    return smartTvService.subscribe((active) => {
+      setIsTvMode(active);
+    });
+  }, []);
+
   const primaryNavArrow = useArrowNavigation<HTMLElement>({
     orientation: 'horizontal',
-    itemCount: 5,
-    loop: true
+    itemCount: 6,
+    loop: true,
+    disabled: isTvMode
   });
 
   const moreMenuArrow = useArrowNavigation<HTMLDivElement>({
     orientation: 'vertical',
-    itemCount: 9,
+    itemCount: 10,
     loop: true,
     autoFocus: moreDropdownOpen,
     onEscape: () => setMoreDropdownOpen(false)
@@ -104,11 +115,25 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
   });
 
   useEffect(() => {
+    let ticking = false;
+    let rafId: number | null = null;
+
     const handleScroll = () => {
-      setIsScrolled(window.scrollY > 15);
+      if (!ticking) {
+        ticking = true;
+        rafId = window.requestAnimationFrame(() => {
+          ticking = false;
+          const next = window.scrollY > 15;
+          setIsScrolled((prev) => (prev === next ? prev : next));
+        });
+      }
     };
+
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   // Close dropdowns on outside click
@@ -125,18 +150,40 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
+  useEffect(() => {
+    if (!isTvMode) return;
+    if (moreDropdownOpen) {
+      requestAnimationFrame(() => {
+        const first = moreDropdownRef.current?.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]');
+        first?.focus();
+      });
+    }
+  }, [moreDropdownOpen, isTvMode]);
+
+  useEffect(() => {
+    if (!isTvMode) return;
+    if (profileDropdownOpen) {
+      requestAnimationFrame(() => {
+        const first = profileDropdownRef.current?.querySelector<HTMLElement>('[role="menu"] [role="menuitem"]');
+        first?.focus();
+      });
+    }
+  }, [profileDropdownOpen, isTvMode]);
+
   const primaryNavLinks = [
-    { name: 'Home', path: '/' },
-    { name: 'TV Shows', path: '/tv' },
-    { name: 'Movies', path: '/movies' },
-    { name: 'My List', path: '/my-list' }
+    { name: 'Home', path: '/', order: 1 },
+    { name: 'Movies', path: '/movies', order: 2 },
+    { name: 'TV Shows', path: '/tv', order: 3 },
+    { name: 'Anime', path: '/anime', order: 4 }
   ];
 
   const secondaryNavLinks = [
+    { name: 'Browse by Provider', path: '/browse-providers', icon: Compass },
+    { name: 'Genres', path: '/genres', icon: Grid },
+    { name: 'Curated Collections', path: '/collections', icon: Layers },
     { name: '4K Discovery', path: '/4k-discovery', icon: MonitorPlay },
     { name: '4K Watch Test', path: '/4k-watch-test', icon: Play },
     { name: 'Top 10', path: '/trending?timeWindow=day', icon: Trophy },
-    { name: 'Genres', path: '/genres', icon: Grid },
     { name: 'My List', path: '/my-list', icon: Bookmark },
     { name: 'Watch Queue', path: '/queue', icon: ListOrdered },
     { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
@@ -273,6 +320,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
             <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-6 min-w-0 shrink-0">
               {/* ULTRA+ Brand Wordmark */}
               <button
+                data-tv-group="top-nav"
+                data-tv-order="0"
                 onClick={() => onNavigate('/')}
                 className="flex items-center gap-1.5 group focus:outline-none cursor-pointer shrink-0"
                 aria-label="ULTRA+ Home"
@@ -288,11 +337,17 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                 className="hidden md:flex items-center gap-0.5 sm:gap-1 shrink-0 relative"
               >
                 {primaryNavLinks.map((link, index) => {
-                  const isActive = currentPath === link.path;
+                  const isActive =
+                    link.path === '/'
+                      ? currentPath === '/'
+                      : currentPath === link.path || currentPath.startsWith(`${link.path}/`);
                   return (
                     <button
                       key={link.path}
-                      {...primaryNavArrow.getItemProps(index)}
+                      data-tv-group="top-nav"
+                      data-tv-order={link.order}
+                      data-tv-active={isActive ? 'true' : undefined}
+                      {...(!isTvMode ? primaryNavArrow.getItemProps(index) : {})}
                       onClick={() => {
                         setMoreDropdownOpen(false);
                         onNavigate(link.path);
@@ -326,10 +381,30 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                   );
                 })}
 
+                {/* Search Trigger in Top Navigation */}
+                <button
+                  data-tv-group="top-nav"
+                  data-tv-order="5"
+                  {...(!isTvMode ? primaryNavArrow.getItemProps(4) : {})}
+                  onClick={onOpenSearch}
+                  title="Search movies & TV shows (/)"
+                  aria-label="Search"
+                  className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full transition-all duration-200 select-none cursor-pointer active:scale-[0.97] text-[10px] sm:text-xs font-bold ${
+                    isLight
+                      ? 'text-black/75 hover:text-black hover:bg-black/5'
+                      : 'text-slate-300/90 hover:text-white hover:bg-white/5'
+                  }`}
+                >
+                  <Search className="w-3.5 h-3.5" />
+                  <span>Search</span>
+                </button>
+
                 {/* Secondary Navigation Dropdown */}
                 <div className="relative" ref={moreDropdownRef}>
                   <button
-                    {...primaryNavArrow.getItemProps(primaryNavLinks.length)}
+                    data-tv-group="top-nav"
+                    data-tv-order="6"
+                    {...(!isTvMode ? primaryNavArrow.getItemProps(5) : {})}
                     onClick={() => setMoreDropdownOpen((prev) => !prev)}
                     className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all duration-200 select-none whitespace-nowrap cursor-pointer active:scale-[0.97] ${
                       isLight
@@ -396,54 +471,84 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               </nav>
             </div>
 
-            {/* Dedicated Mobile Header Controls (Visible on mobile screens < md) */}
-            <div className="flex md:hidden items-center gap-2 shrink-0">
-              <button
-                onClick={onOpenSearch}
-                className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
-                  isLight
-                    ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
-                    : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
-                }`}
-                aria-label="Search catalog"
-                title="Search movies & TV shows"
-              >
-                <Search className="w-4 h-4" />
-              </button>
+            {/* Right Navigation Controls */}
+            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+              {/* Dedicated Mobile Header Controls (Visible on mobile screens < md) */}
+              <div className="flex md:hidden items-center gap-2 shrink-0">
+                <button
+                  onClick={onOpenSearch}
+                  className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
+                    isLight
+                      ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
+                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
+                  }`}
+                  aria-label="Search catalog"
+                  title="Search movies & TV shows"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
 
-              <button
-                onClick={() => setIsMobileDrawerOpen(true)}
-                className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
-                  isLight
-                    ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
-                    : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
-                }`}
-                aria-label="Open Navigation Menu"
-                title="Open Menu"
-              >
-                <Menu className="w-5 h-5" />
-              </button>
-            </div>
+                <button
+                  onClick={() => setIsMobileDrawerOpen(true)}
+                  className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
+                    isLight
+                      ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
+                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
+                  }`}
+                  aria-label="Open Navigation Menu"
+                  title="Open Menu"
+                >
+                  <Menu className="w-5 h-5" />
+                </button>
+              </div>
 
-            {/* Right Action Icons & Profile Dropdown (Desktop Only - hidden on mobile) */}
-            <div className="hidden md:flex items-center gap-1.5 sm:gap-2 shrink-0">
-              {/* Search Trigger Icon Button (Circular / Oval 2.8) */}
-              <button
-                onClick={onOpenSearch}
-                className={`p-2 sm:p-2 rounded-full active:scale-[0.95] border transition-all shadow-sm backdrop-blur-md cursor-pointer flex items-center justify-center group ${
-                  isLight
-                    ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
-                    : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
-                }`}
-                aria-label="Search catalog (/)"
-                title="Search movies & TV shows"
-              >
-                <Search className={`w-4 h-4 transition-colors ${isLight ? 'text-black' : 'text-slate-300 group-hover:text-white'}`} />
-              </button>
-
+              {/* Right Action Icons & Profile Dropdown (Desktop Only - hidden on mobile) */}
+              <div className="hidden md:flex items-center gap-1.5 sm:gap-2 shrink-0">
+                {/* Watch Party Desktop Button */}
+                {(() => {
+                  const isWatchPartyActive =
+                    currentPath === '/watch-party' ||
+                    currentPath.startsWith('/watch-party/') ||
+                    currentPath === '/party' ||
+                    currentPath.startsWith('/party/');
+                  return (
+                    <button
+                      type="button"
+                      data-tv-group="top-nav"
+                      data-tv-order="7"
+                      onClick={() => onNavigate('/watch-party')}
+                      aria-label="Watch Party"
+                      title="Watch Party"
+                      aria-current={isWatchPartyActive ? 'page' : undefined}
+                      data-keep-white={isLight && isWatchPartyActive ? 'true' : undefined}
+                      className={`relative w-9 h-9 rounded-full active:scale-95 border flex items-center justify-center transition-all shadow-sm backdrop-blur-md cursor-pointer group shrink-0 ${
+                        isLight
+                          ? isWatchPartyActive
+                            ? 'bg-black text-white border-black shadow-sm'
+                            : 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                          : isWatchPartyActive
+                          ? 'bg-white/25 border-white/50 text-white shadow-[0_0_12px_rgba(255,255,255,0.3)]'
+                          : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      <Popcorn className="w-4 h-4 text-inherit" />
+                      <span
+                        className={`pointer-events-none hidden md:block absolute top-full mt-2 left-1/2 -translate-x-1/2 px-2.5 py-1 rounded-lg text-[11px] font-bold whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-150 border shadow-lg z-50 ${
+                          isLight
+                            ? 'bg-black text-white border-black/10'
+                            : 'bg-[#0C1018] text-white border-white/15'
+                        }`}
+                      >
+                        Watch Party
+                      </span>
+                    </button>
+                  );
+                })()}
               {/* Universal Command Center Trigger */}
               {onOpenCommandPalette && (
                 <button
+                  data-tv-group="top-nav"
+                  data-tv-order="8"
                   onClick={onOpenCommandPalette}
                   className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full active:scale-[0.95] border transition-all shadow-sm text-xs font-semibold cursor-pointer ${
                     isLight
@@ -465,6 +570,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
 
               {/* Fero AI Discovery Button */}
               <button
+                data-tv-group="top-nav"
+                data-tv-order="9"
                 onClick={() => onNavigate('/fero')}
                 className={`hidden sm:flex px-3 py-1.5 rounded-full active:scale-[0.95] border text-xs font-bold transition-all shadow-sm cursor-pointer items-center gap-1.5 ${
                   isLight
@@ -478,10 +585,16 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               </button>
 
               {/* Notification Center */}
-              <NotificationCenter onNavigate={onNavigate} />
+              <NotificationCenter
+                onNavigate={onNavigate}
+                dataTvGroup="top-nav"
+                dataTvOrder={10}
+              />
 
               {/* Settings Trigger */}
               <button
+                data-tv-group="top-nav"
+                data-tv-order="11"
                 onClick={() => onNavigate('/settings')}
                 className={`p-2 rounded-full border transition-all active:scale-[0.95] cursor-pointer ${
                   isLight
@@ -500,15 +613,21 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               </button>
 
               {/* Voluntary Support via Patreon */}
-              <PatreonSupportButton variant="header" />
+              <div data-tv-skip="true">
+                <PatreonSupportButton variant="header" />
+              </div>
 
               {/* PWA Dedicated Install Page Trigger */}
-              <PWAInstallButton variant="header" onNavigate={onNavigate} />
+              <div data-tv-skip="true">
+                <PWAInstallButton variant="header" onNavigate={onNavigate} />
+              </div>
 
               {/* Profile Avatar Circular Trigger Button */}
               {user ? (
                 <div className="relative" ref={profileDropdownRef}>
                   <button
+                    data-tv-group="top-nav"
+                    data-tv-order="12"
                     onClick={() => setProfileDropdownOpen((prev) => !prev)}
                     className={`relative p-0.5 rounded-full ring-2 focus:outline-none transition-all duration-200 cursor-pointer active:scale-95 shrink-0 flex items-center justify-center group ml-1 ${
                       isLight
@@ -685,6 +804,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               ) : (
                 <div className="flex items-center">
                   <button
+                    data-tv-group="top-nav"
+                    data-tv-order="12"
                     onClick={() => onNavigate('/signin')}
                     data-keep-white={isLight ? 'true' : undefined}
                     className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all cursor-pointer ${
@@ -697,6 +818,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                   </button>
                 </div>
               )}
+              </div>
             </div>
           </div>
         </div>

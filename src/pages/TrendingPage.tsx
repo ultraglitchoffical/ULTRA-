@@ -10,6 +10,7 @@ import { CardSkeleton } from '../components/ui/RatingBadge';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
+import { usePageDefaultAtmosphere } from '../context/HeroAtmosphereContext';
 
 export const TrendingPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   usePageSEO({
@@ -34,6 +35,8 @@ export const TrendingPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     orientation: 'grid',
     itemCount: filteredItems.length
   });
+
+  usePageDefaultAtmosphere(filteredItems[0], 'collection');
 
   useEffect(() => {
     let isMounted = true;
@@ -73,7 +76,7 @@ export const TrendingPage: React.FC<{ onNavigate: (path: string) => void }> = ({
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-2 flex-wrap">
+        <div data-tv-zone="trending-filters" className="flex items-center gap-2 flex-wrap">
           {/* Time Window Switcher */}
           <div className="flex items-center p-1 rounded-xl bg-slate-900 border border-slate-800">
             <button
@@ -137,6 +140,7 @@ export const TrendingPage: React.FC<{ onNavigate: (path: string) => void }> = ({
         <div
           ref={gridNav.containerRef}
           {...gridNav.containerProps}
+          data-tv-group="grid"
           role="list"
           aria-label="Trending titles"
           className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4"

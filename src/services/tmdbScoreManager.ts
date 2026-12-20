@@ -53,12 +53,24 @@ class TMDBScoreManager {
     }
   }
 
+  private pendingStorageWrites = new Map<string, ScoreData>();
+  private storageFlushTimer: ReturnType<typeof setTimeout> | null = null;
+
   private saveToStorage(key: string, data: ScoreData): void {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(`${CACHE_KEY_PREFIX}${key}`, JSON.stringify(data));
-    } catch {
-      // Quota exceeded or private mode
+    this.pendingStorageWrites.set(key, data);
+    if (!this.storageFlushTimer) {
+      this.storageFlushTimer = setTimeout(() => {
+        this.storageFlushTimer = null;
+        try {
+          for (const [k, score] of this.pendingStorageWrites.entries()) {
+            localStorage.setItem(`${CACHE_KEY_PREFIX}${k}`, JSON.stringify(score));
+          }
+        } catch {
+          // Quota exceeded or private mode
+        }
+        this.pendingStorageWrites.clear();
+      }, 500);
     }
   }
 
@@ -110,14 +122,30 @@ class TMDBScoreManager {
       return existing;
     }
 
+    const nextImdb = validImdb || existing?.imdbRating;
+    const isUnchanged =
+      existing &&
+      existing.rating === validRating &&
+      existing.voteCount === validVoteCount &&
+      existing.imdbRating === nextImdb;
+
     const updatedData: ScoreData = {
       tmdbId,
       type,
       rating: validRating,
       voteCount: validVoteCount,
-      imdbRating: validImdb || existing?.imdbRating,
+      imdbRating: nextImdb,
       lastUpdated: Date.now()
     };
+
+    if (isUnchanged) {
+      // Silently refresh timestamp in memory without re-notifying all card subscribers
+      this.memoryScores.set(key, updatedData);
+      if (Date.now() - existing.lastUpdated > STALE_AFTER_MS) {
+        this.saveToStorage(key, updatedData);
+      }
+      return updatedData;
+    }
 
     // Store in memory & persistence
     this.memoryScores.set(key, updatedData);

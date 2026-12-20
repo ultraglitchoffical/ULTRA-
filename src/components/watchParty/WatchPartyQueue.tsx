@@ -84,7 +84,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080A0F] p-3.5 space-y-3">
-      <div className="relative shrink-0">
+      <div data-tv-zone="wp-queue-search" className="relative shrink-0">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
         <input
           type="text"
@@ -131,21 +131,23 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
         )}
       </div>
 
-      <button
-        type="button"
-        onClick={handleAskFero}
-        disabled={isFeroSuggesting}
-        className="w-full min-h-[38px] py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
-      >
-        {isFeroSuggesting ? (
-          <Loader2 className="w-4 h-4 animate-spin text-slate-300" />
-        ) : (
-          <Sparkles className="w-4 h-4 text-amber-300" />
-        )}
-        <span>Suggest Next Title</span>
-      </button>
+      <div data-tv-zone="wp-queue-suggest" className="shrink-0">
+        <button
+          type="button"
+          onClick={handleAskFero}
+          disabled={isFeroSuggesting}
+          className="w-full min-h-[38px] py-2 px-3 rounded-lg bg-white/[0.06] hover:bg-white/[0.11] border border-white/10 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          {isFeroSuggesting ? (
+            <Loader2 className="w-4 h-4 animate-spin text-slate-300" />
+          ) : (
+            <Sparkles className="w-4 h-4 text-amber-300" />
+          )}
+          <span>Suggest Next Title</span>
+        </button>
+      </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar pr-1">
+      <div data-tv-zone="wp-queue-list" className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar pr-1">
         <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 tabular-nums">
           Up Next Queue ({queue.length})
         </h4>

@@ -1,10 +1,23 @@
-// ULTRA+ Watch Party Participants Panel, Host Moderation & Viewer Reporting Controls
+// ULTRA+ Watch Party 2.0 Participants Roster (1,000-Viewer Ready with Search & Pagination)
 
-import React, { useState } from 'react';
-import { Shield, MicOff, Mic, UserX, Check, X, Crown, Flag } from 'lucide-react';
+import React, { useState, useMemo } from 'react';
+import {
+  Shield,
+  MicOff,
+  Mic,
+  UserX,
+  Check,
+  X,
+  Crown,
+  Flag,
+  Search,
+  ChevronLeft,
+  ChevronRight
+} from 'lucide-react';
 import { WatchPartyParticipant } from '../../types/watchParty';
 import { watchPartyService } from '../../services/watchPartyService';
 import { useToast } from '../../context/ToastContext';
+import { WatchPartyAvatar } from '../ui/WatchPartyAvatar';
 
 interface WatchPartyParticipantsProps {
   partyId: string;
@@ -12,19 +25,44 @@ interface WatchPartyParticipantsProps {
   isHost: boolean;
   participants: WatchPartyParticipant[];
   waitingRoom?: WatchPartyParticipant[];
+  maxParticipants?: number;
 }
+
+const ROSTER_PAGE_SIZE = 50;
 
 export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
   partyId,
   currentUserId,
   isHost,
   participants,
-  waitingRoom = []
+  waitingRoom = [],
+  maxParticipants = 12
 }) => {
   const { showToast } = useToast();
   const [reportingTarget, setReportingTarget] = useState<WatchPartyParticipant | null>(null);
   const [reportReason, setReportReason] = useState('Harassment or disruptive behavior');
   const [reportSubmitting, setReportSubmitting] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
+  const [page, setPage] = useState(0);
+
+  const filteredParticipants = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = q ? participants.filter((p) => (p.name || '').toLowerCase().includes(q)) : participants;
+    return [...list].sort((a, b) => {
+      if (a.isHost !== b.isHost) return a.isHost ? -1 : 1;
+      if (Boolean(a.isCoHost) !== Boolean(b.isCoHost)) return a.isCoHost ? -1 : 1;
+      if (a.id === currentUserId) return -1;
+      if (b.id === currentUserId) return 1;
+      return (a.name || '').localeCompare(b.name || '');
+    });
+  }, [participants, searchQuery, currentUserId]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredParticipants.length / ROSTER_PAGE_SIZE));
+  const safePage = Math.min(page, totalPages - 1);
+  const visibleParticipants = filteredParticipants.slice(
+    safePage * ROSTER_PAGE_SIZE,
+    (safePage + 1) * ROSTER_PAGE_SIZE
+  );
 
   const handleKick = async (p: WatchPartyParticipant) => {
     if (!isHost) return;
@@ -79,7 +117,7 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080A0F] p-3.5 space-y-3">
       {isHost && waitingRoom.length > 0 && (
-        <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 shrink-0">
+        <div data-tv-zone="wp-participants-waiting" className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2.5 shrink-0">
           <div className="flex items-center gap-1.5 text-xs font-semibold text-amber-300 uppercase tracking-wider">
             <Shield className="w-3.5 h-3.5" />
             <span>Waiting Room ({waitingRoom.length})</span>
@@ -88,9 +126,12 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
           <div className="space-y-2 max-h-40 overflow-y-auto">
             {waitingRoom.map((p) => (
               <div key={p.id} className="p-2 rounded-lg bg-[#0C0F16] border border-white/10 flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">{p.name || 'Viewer'}</p>
-                  <p className="text-[10px] text-slate-400">{p.isGuest ? 'Guest' : 'ULTRA+ Member'}</p>
+                <div className="flex items-center gap-2 min-w-0">
+                  <WatchPartyAvatar name={p.name || 'Viewer'} avatar={p.avatar} seed={p.id} size="xs" />
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-white truncate">{p.name || 'Viewer'}</p>
+                    <p className="text-[10px] text-slate-400">{p.isGuest ? 'Guest' : 'ULTRA+ Member'}</p>
+                  </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   <button
@@ -117,7 +158,7 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
       )}
 
       {reportingTarget && (
-        <form onSubmit={handleSubmitReport} className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2 shrink-0">
+        <form data-tv-zone="wp-participants-report" onSubmit={handleSubmitReport} className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 space-y-2 shrink-0">
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs font-semibold text-rose-200 truncate">Report {reportingTarget.name || 'Viewer'}</p>
             <button
@@ -148,17 +189,34 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
         </form>
       )}
 
-      <div className="flex items-center justify-between border-b border-white/10 pb-2 shrink-0">
-        <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-400 tabular-nums">
-          Viewers ({participants.length})
-        </h4>
-        {isHost && (
-          <span className="text-[11px] font-mono text-amber-300">Host Moderation Enabled</span>
+      <div className="space-y-2 border-b border-white/10 pb-2.5 shrink-0">
+        <div className="flex items-center justify-between gap-2">
+          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 tabular-nums">
+            Viewers ({participants.length.toLocaleString()} / {Math.max(maxParticipants, participants.length).toLocaleString()})
+          </h4>
+          {isHost && (
+            <span className="text-[10px] font-mono text-amber-300">Host Moderation</span>
+          )}
+        </div>
+        {participants.length > 8 && (
+          <div data-tv-zone="wp-participants-search" className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Search viewers in room..."
+              className="w-full min-h-[34px] pl-8 pr-3 rounded-lg bg-black/70 border border-white/10 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-white/30"
+            />
+          </div>
         )}
       </div>
 
-      <div className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar">
-        {participants.map((p) => {
+      <div data-tv-zone="wp-participants-list" className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar">
+        {visibleParticipants.map((p) => {
           const safeName = p.name || 'Viewer';
           const isSelf = p.id === currentUserId;
           const micAllowed = p.micAllowedByHost !== false;
@@ -169,21 +227,7 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="relative shrink-0">
-                  <div className="w-8 h-8 rounded-full bg-white/10 border border-white/20 overflow-hidden flex items-center justify-center font-semibold text-xs text-white">
-                    {p.avatar ? (
-                      <img
-                        src={p.avatar}
-                        alt={safeName}
-                        referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          e.currentTarget.style.display = 'none';
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      safeName.charAt(0).toUpperCase()
-                    )}
-                  </div>
+                  <WatchPartyAvatar name={safeName} avatar={p.avatar} seed={p.id} size="sm" />
                   <span
                     className={`absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#0C0F16] ${
                       p.status === 'connected' ? 'bg-emerald-400' : 'bg-amber-400'
@@ -200,7 +244,12 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
                         Host
                       </span>
                     )}
-                    {!p.isHost && p.isGuest && (
+                    {!p.isHost && p.isCoHost && (
+                      <span className="text-[10px] font-mono font-semibold text-sky-300 bg-sky-500/15 px-1.5 py-0.5 rounded">
+                        Mod
+                      </span>
+                    )}
+                    {!p.isHost && !p.isCoHost && p.isGuest && (
                       <span className="text-[10px] font-mono text-slate-400">Guest</span>
                     )}
                   </div>
@@ -259,6 +308,30 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
           );
         })}
       </div>
+
+      {totalPages > 1 && (
+        <div data-tv-zone="wp-participants-pagination" className="pt-2 border-t border-white/10 flex items-center justify-between text-[11px] text-slate-400 shrink-0">
+          <button
+            type="button"
+            disabled={safePage <= 0}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            className="p-1.5 rounded bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
+          <span className="font-mono tabular-nums">
+            Page {safePage + 1} / {totalPages}
+          </span>
+          <button
+            type="button"
+            disabled={safePage >= totalPages - 1}
+            onClick={() => setPage((p) => Math.min(totalPages - 1, p + 1))}
+            className="p-1.5 rounded bg-white/[0.06] hover:bg-white/[0.12] disabled:opacity-40 cursor-pointer"
+          >
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
     </div>
   );
 };

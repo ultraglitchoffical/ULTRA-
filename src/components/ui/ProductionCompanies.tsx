@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Building2 } from 'lucide-react';
 import { ProductionCompany } from '../../types/index';
+import { getPerformanceState } from '../../utils/performance';
 
 export interface ProductionCompaniesProps {
   companies?: ProductionCompany[] | null;
@@ -54,11 +55,14 @@ export const ProductionCompanies: React.FC<ProductionCompaniesProps> = ({
    * without affecting image display or removing the image element.
    */
   const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement, Event>, company: ProductionCompany) => {
+    if (getPerformanceState().effectiveProfile === 'low-resource') return;
+    if (isKnownDarkCompany(company)) return;
     const img = event.currentTarget;
     if (!img || !img.complete || img.naturalWidth === 0) return;
 
+    let canvas: HTMLCanvasElement | null = null;
     try {
-      const canvas = document.createElement('canvas');
+      canvas = document.createElement('canvas');
       const ctx = canvas.getContext('2d', { willReadFrequently: true });
       if (!ctx) return;
 
@@ -87,6 +91,12 @@ export const ProductionCompanies: React.FC<ProductionCompaniesProps> = ({
       }
     } catch {
       // Ignore canvas read errors so image logo is NEVER removed
+    } finally {
+      if (canvas) {
+        canvas.width = 0;
+        canvas.height = 0;
+        canvas = null;
+      }
     }
   };
 

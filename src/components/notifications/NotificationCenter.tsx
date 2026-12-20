@@ -5,7 +5,11 @@ import { useNotifications } from '../../context/NotificationContext';
 import { SystemNotification } from '../../types/index';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
 
-export const NotificationCenter: React.FC<{ onNavigate?: (path: string) => void }> = ({ onNavigate }) => {
+export const NotificationCenter: React.FC<{
+  onNavigate?: (path: string) => void;
+  dataTvGroup?: string;
+  dataTvOrder?: number | string;
+}> = ({ onNavigate, dataTvGroup, dataTvOrder }) => {
   const {
     notifications,
     unreadCount,
@@ -77,6 +81,8 @@ export const NotificationCenter: React.FC<{ onNavigate?: (path: string) => void 
   return (
     <div className="relative" ref={dropdownRef}>
       <button
+        data-tv-group={dataTvGroup}
+        data-tv-order={dataTvOrder}
         onClick={() => setIsOpen(!isOpen)}
         className="relative p-2 rounded-full bg-black/[0.04] hover:bg-black/[0.08] border border-black/10 text-black dark:bg-white/5 dark:hover:bg-white/15 dark:border-white/10 dark:hover:border-white/25 dark:text-slate-300 dark:hover:text-white transition-all cursor-pointer flex items-center justify-center"
         aria-label="Notifications"
@@ -92,6 +98,10 @@ export const NotificationCenter: React.FC<{ onNavigate?: (path: string) => void 
       <AnimatePresence>
         {isOpen && (
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Notifications"
+            data-tv-modal="true"
             initial={{ opacity: 0, y: 10, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
@@ -110,22 +120,33 @@ export const NotificationCenter: React.FC<{ onNavigate?: (path: string) => void 
                 )}
               </div>
 
-              {notifications.length > 0 && (
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={markAllAsRead}
-                    className="text-[10px] font-bold text-slate-400 hover:text-white uppercase transition-colors cursor-pointer"
-                  >
-                    Mark Read
-                  </button>
-                  <button
-                    onClick={clearNotifications}
-                    className="text-[10px] font-bold text-rose-400 hover:text-rose-300 uppercase transition-colors cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                </div>
-              )}
+              <div className="flex items-center gap-2">
+                {notifications.length > 0 && (
+                  <>
+                    <button
+                      onClick={markAllAsRead}
+                      className="text-[10px] font-bold text-slate-400 hover:text-white uppercase transition-colors cursor-pointer"
+                    >
+                      Mark Read
+                    </button>
+                    <button
+                      onClick={clearNotifications}
+                      className="text-[10px] font-bold text-rose-400 hover:text-rose-300 uppercase transition-colors cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setIsOpen(false)}
+                  data-tv-modal-close="true"
+                  aria-label="Close notifications"
+                  className="p-1 rounded-lg text-slate-400 hover:text-black dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/10 transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
 
             {/* Category Filter Pills */}

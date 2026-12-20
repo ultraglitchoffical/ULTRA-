@@ -14,6 +14,7 @@ import { useClassification } from '../hooks/useCertification';
 import { canProfileAccessContent } from '../services/classification/classificationEngine';
 import { isPolicyRestricted } from '../services/classification/contentPolicyEnforcer';
 import { CertificationBadge } from '../components/ui/CertificationBadge';
+import { useAtmosphereActions } from '../context/HeroAtmosphereContext';
 
 interface ReviewsPageProps {
   type: 'movie' | 'tv';
@@ -24,6 +25,7 @@ interface ReviewsPageProps {
 export const ReviewsPage: React.FC<ReviewsPageProps> = ({ type, id, onNavigate }) => {
   const { activeAgePolicy, getParentalOverrideToken, verifyParentalPinForAction } = useAuth();
   const { openPinModal } = useModal();
+  const { setPageDefaultAtmosphere } = useAtmosphereActions();
 
   const [titleName, setTitleName] = useState('');
   const [backdropPath, setBackdropPath] = useState('');
@@ -84,6 +86,18 @@ export const ReviewsPage: React.FC<ReviewsPageProps> = ({ type, id, onNavigate }
     };
   }, [type, id, activeAgePolicy.ratingRegion]);
 
+  useEffect(() => {
+    if (!backdropPath && !posterPath) return;
+    setPageDefaultAtmosphere({
+      id: `${type}_${id}`,
+      title: titleName,
+      mediaType: type,
+      backdropUrl: backdropPath ? getOptimizedImageUrl(backdropPath, 'ambient') : '',
+      posterUrl: posterPath ? getOptimizedImageUrl(posterPath, 'poster') : '',
+      source: 'detail'
+    });
+  }, [id, type, titleName, backdropPath, posterPath, setPageDefaultAtmosphere]);
+
   const { classification, isLoading: isClassLoading } = useClassification(
     type,
     id,
@@ -120,7 +134,7 @@ export const ReviewsPage: React.FC<ReviewsPageProps> = ({ type, id, onNavigate }
 
   if (isLoading || (isPolicyRestricted(activeAgePolicy) && (isClassLoading || classification?.state === 'pending'))) {
     return (
-      <div className="min-h-screen bg-[#060709] flex items-center justify-center p-8">
+      <div className="min-h-screen bg-transparent flex items-center justify-center p-8">
         <div className="flex flex-col items-center gap-3">
           <RefreshCw className="w-6 h-6 text-white animate-spin" />
           <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Checking Rating &amp; Reviews...</span>
@@ -131,8 +145,8 @@ export const ReviewsPage: React.FC<ReviewsPageProps> = ({ type, id, onNavigate }
 
   if (!accessDecision.allowed) {
     return (
-      <div className="min-h-screen bg-[#060709] flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#0E1118] p-6 sm:p-8 text-center space-y-5">
+      <div className="min-h-screen bg-transparent flex items-center justify-center p-6">
+        <div className="max-w-md w-full rounded-2xl border border-white/10 bg-[#0E1118]/80 backdrop-blur-xl p-6 sm:p-8 text-center space-y-5">
           <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center mx-auto">
             <Shield className="w-6 h-6" />
           </div>
@@ -145,10 +159,10 @@ export const ReviewsPage: React.FC<ReviewsPageProps> = ({ type, id, onNavigate }
           <div className="flex justify-center">
             <CertificationBadge classification={classification} showUltraBand showRegion showUnrated />
           </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <div data-tv-zone="reviews-restricted" className="flex flex-wrap items-center justify-center gap-3 pt-2">
             <button
               type="button"
-              onClick={() => onNavigate('/')}
+              onClick={() => onNavigate('__BACK__')}
               className="px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer"
             >
               Back to Browse
@@ -169,38 +183,28 @@ export const ReviewsPage: React.FC<ReviewsPageProps> = ({ type, id, onNavigate }
     );
   }
 
-  const backdropUrl = backdropPath ? getOptimizedImageUrl(backdropPath, 'backdrop') : '';
-
   return (
-    <div className="min-h-screen pb-24 bg-[#060709] relative overflow-hidden">
-      {/* 1. Synced Ambient Glow */}
-      {backdropUrl && (
-        <div className="absolute top-0 left-0 right-0 h-[450px] pointer-events-none overflow-hidden z-0">
-          <div
-            className="absolute inset-0 bg-cover bg-center blur-[100px] opacity-40 scale-115"
-            style={{ backgroundImage: `url(${backdropUrl})` }}
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#060709] via-transparent to-[#060709]/80" />
-        </div>
-      )}
-
-      {/* 2. Page Content */}
-      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-8 pt-6 sm:pt-10 space-y-8">
+    <div className="min-h-screen pb-24 bg-transparent relative">
+      {/* Page Content over Global Continuous Atmosphere */}
+      <div className="relative z-10 max-w-5xl mx-auto px-4 sm:px-8 pt-20 sm:pt-24 space-y-8">
         {/* Navigation / Back Header */}
-        <button
-          onClick={() => onNavigate(`/${type}/${id}`)}
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition-all hover:-translate-x-1 cursor-pointer active:scale-95"
-        >
-          <ChevronLeft className="w-4 h-4" />
-          <span>Back to Title</span>
-        </button>
+        <div data-tv-zone="reviews-nav">
+          <button
+            onClick={() => onNavigate('__BACK__')}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition-all hover:-translate-x-1 cursor-pointer active:scale-95"
+          >
+            <ChevronLeft className="w-4 h-4" />
+            <span>Back to Title</span>
+          </button>
+        </div>
 
         {/* Title Spotlight Card */}
-        <div className="flex flex-col md:flex-row gap-6 items-start p-6 rounded-3xl bg-slate-900/60 border border-white/5 backdrop-blur-md">
+        <div className="flex flex-col md:flex-row gap-6 items-start p-6 rounded-3xl bg-slate-900/50 border border-white/10 backdrop-blur-xl">
           {posterPath && (
             <img
-              src={`https://image.tmdb.org/t/p/w342${posterPath}`}
+              src={getOptimizedImageUrl(posterPath, 'poster')}
               alt={titleName}
+              referrerPolicy="no-referrer"
               className="w-24 sm:w-32 rounded-2xl border border-white/10 shadow-lg object-cover shrink-0"
             />
           )}

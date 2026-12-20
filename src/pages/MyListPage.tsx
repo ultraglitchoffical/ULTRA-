@@ -1,6 +1,6 @@
 // ULTRA+ My List (Watchlist) Page
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useState, useEffect } from 'react';
 import { Bookmark, Trash2, ListOrdered, Clock, Columns3 } from 'lucide-react';
 import { useUserData } from '../context/UserDataContext';
 import { ContentCard } from '../components/cards/ContentCard';
@@ -9,6 +9,8 @@ import { ContentItem } from '../types/index';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
+import { smartTvService } from '../services/smartTvService';
+import { usePageDefaultAtmosphere } from '../context/HeroAtmosphereContext';
 
 export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   usePageSEO({
@@ -19,6 +21,13 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
   });
 
   const { myList, removeFromMyList } = useUserData();
+  const [isTvMode, setIsTvMode] = useState<boolean>(() => smartTvService.isTvModeActive());
+
+  useEffect(() => {
+    return smartTvService.subscribe((active) => {
+      setIsTvMode(active);
+    });
+  }, []);
 
   const rawItems: ContentItem[] = useMemo(
     () =>
@@ -54,6 +63,8 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
     itemCount: items.length
   });
 
+  usePageDefaultAtmosphere(items[0], 'collection');
+
   return (
     <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
@@ -76,7 +87,7 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-tv-zone="mylist-actions" className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => onNavigate('/queue')}
             className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-200 text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -112,6 +123,7 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
         <div
           ref={gridNav.containerRef}
           {...gridNav.containerProps}
+          data-tv-group="grid"
           role="list"
           aria-label="My Watchlist"
           className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4"
@@ -129,7 +141,8 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
                   e.stopPropagation();
                   removeFromMyList(item.id);
                 }}
-                tabIndex={gridNav.getItemTabIndex(index)}
+                tabIndex={isTvMode ? -1 : gridNav.getItemTabIndex(index)}
+                data-tv-skip={isTvMode ? 'true' : undefined}
                 title="Remove from Watchlist"
                 className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-slate-900/80 hover:bg-red-600 text-slate-300 hover:text-white backdrop-blur-md border border-slate-700 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-all duration-200 shadow-lg"
               >
@@ -139,12 +152,14 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
           ))}
         </div>
       ) : (
-        <EmptyState
-          title="Your Watchlist is Empty"
-          description="Click the '+' button on any movie or TV series to save it here for later viewing."
-          actionText="Browse Popular Titles"
-          onAction={() => onNavigate('/')}
-        />
+        <div data-tv-zone="mylist-empty">
+          <EmptyState
+            title="Your Watchlist is Empty"
+            description="Click the '+' button on any movie or TV series to save it here for later viewing."
+            actionText="Browse Popular Titles"
+            onAction={() => onNavigate('/')}
+          />
+        </div>
       )}
     </div>
   );

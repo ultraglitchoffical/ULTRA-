@@ -31,8 +31,11 @@ import {
   Check,
   Languages,
   Zap,
-  Server
+  Server,
+  Tv,
+  Image as ImageIcon
 } from 'lucide-react';
+import { smartTvService, TvModePreference, SmartTvPlatform } from '../services/smartTvService';
 import { useUserData } from '../context/UserDataContext';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
@@ -60,6 +63,17 @@ import { usePageSEO } from '../hooks/useDocumentTitle';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import { ParentalControlsEditor } from '../components/profile/ParentalControlsEditor';
 import { ClassificationMappingReference } from '../components/profile/ClassificationMappingReference';
+import {
+  usePerformanceProfile,
+  PerformancePreference,
+  useBackdropQuality,
+  BackdropQualityPreference
+} from '../utils/performance';
+import {
+  BACKGROUND_PRESET_OPTIONS,
+  DEFAULT_CUSTOM_GRADIENT
+} from '../lib/backgroundPresets';
+import type { BackgroundAppearancePreset, CustomBackgroundGradient } from '../types/index';
 
 export type SettingsTab = 'account' | 'profile' | 'appearance' | 'playback' | 'language' | 'notifications' | 'personalization' | 'fero' | 'privacy' | 'kids' | 'accessibility' | 'security';
 
@@ -70,6 +84,20 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     path: '/settings',
     isPrivate: true
   });
+  const {
+    preference: perfPreference,
+    effectiveProfile: effectivePerfProfile,
+    snapshot: perfSnapshot,
+    setPreference: setPerfPreference
+  } = usePerformanceProfile();
+  const {
+    preference: backdropPreference,
+    resolvedQuality: resolvedBackdropQuality,
+    label: backdropQualityLabel,
+    reason: backdropQualityReason,
+    isAutoSteppedDown: isBackdropSteppedDown,
+    setPreference: setBackdropPreference
+  } = useBackdropQuality();
   const {
     preferences,
     updatePreferences,
@@ -112,10 +140,33 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   const { currentLanguage, changeLanguage, resetLanguage } = useLanguage();
 
   const [protectionReport, setProtectionReport] = useState<BrowserDetectionResult | null>(null);
-  const [isRetestingProtection, setIsRetestingProtection] = useState(false);
   const [silenceProtectionTips, setSilenceProtectionTips] = useState<boolean>(() => {
-    return browserProtectionService.isDismissed(activeProfile?.id);
+    return browserProtectionService.isProtectionDismissed(activeProfile?.id);
   });
+
+  useEffect(() => {
+    setSilenceProtectionTips(browserProtectionService.isProtectionDismissed(activeProfile?.id));
+    return browserProtectionService.subscribe(() => {
+      setSilenceProtectionTips(browserProtectionService.isProtectionDismissed(activeProfile?.id));
+    });
+  }, [activeProfile?.id]);
+
+  const [tvPref, setTvPref] = useState<TvModePreference>(() => smartTvService.getPreference());
+  const [tvPlatform, setTvPlatform] = useState<SmartTvPlatform>(() => smartTvService.getPlatform());
+  const [tvActive, setTvActive] = useState<boolean>(() => smartTvService.isTvModeActive());
+
+  useEffect(() => {
+    return smartTvService.subscribe((active, plat) => {
+      setTvActive(active);
+      setTvPlatform(plat);
+    });
+  }, []);
+
+  const handleTvPrefChange = (pref: TvModePreference) => {
+    setTvPref(pref);
+    smartTvService.setPreference(pref);
+    showToast(`Smart TV Mode set to: ${pref}`, 'success');
+  };
 
   const [platformSettings, setPlatformSettings] = useState(() => qualityClassificationService.getPlatformSettings());
 
@@ -134,36 +185,21 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     }
   }, [activeTab, protectionReport]);
 
-  const handleRetestProtection = async () => {
-    setIsRetestingProtection(true);
-    try {
-      const report = await browserProtectionService.getReport(true);
-      setProtectionReport(report);
-      showToast(
-        `Browser protection status: ${report.protectionStatus === 'protected' ? 'Protected' : 'Not detected'}`,
-        'info'
-      );
-    } catch {
-      showToast('Failed to check browser protection', 'error');
-    } finally {
-      setIsRetestingProtection(false);
-    }
-  };
-
   const handleToggleSilenceProtectionTips = (silenced: boolean) => {
     setSilenceProtectionTips(silenced);
     if (silenced) {
-      browserProtectionService.dismissPermanently(activeProfile?.id);
-      showToast('Playback protection alerts silenced', 'info');
+      browserProtectionService.setProtectionDismissed(true, activeProfile?.id);
+      showToast('Pre-playback protection screen hidden for this profile', 'info');
     } else {
-      try {
-        localStorage.removeItem('ultra_protection_recommendation_permanently_dismissed');
-        if (activeProfile?.id) {
-          localStorage.removeItem(`ultra_protection_recommendation_dismissed_v1_${activeProfile.id}`);
-        }
-      } catch {}
-      showToast('Playback protection alerts enabled', 'info');
+      browserProtectionService.restoreProtectionScreen(activeProfile?.id);
+      showToast('Pre-playback protection screen restored for this profile', 'info');
     }
+  };
+
+  const handleRestoreProtectionScreen = () => {
+    browserProtectionService.restoreProtectionScreen(activeProfile?.id);
+    setSilenceProtectionTips(false);
+    showToast('Pre-playback protection screen restored for this profile', 'success');
   };
 
   const handleExport = async () => {
@@ -221,10 +257,18 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
       <div className="flex flex-col lg:flex-row gap-8">
         {/* Sidebar Navigation */}
         <div className="lg:w-64 shrink-0">
-          <div className="flex lg:flex-col gap-2 overflow-x-auto no-scrollbar lg:overflow-visible pb-2 lg:pb-0">
+          <div
+            data-tv-group="sidebar"
+            role="tablist"
+            aria-label="Settings sections"
+            className="flex lg:flex-col gap-2 overflow-x-auto no-scrollbar lg:overflow-visible pb-2 lg:pb-0"
+          >
             {tabs.map(tab => (
               <button
                 key={tab.id}
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                data-tv-active={activeTab === tab.id ? 'true' : undefined}
                 onClick={() => setActiveTab(tab.id)}
                 data-keep-white={activeTab === tab.id ? 'true' : undefined}
                 className={`flex items-center gap-3 px-4 py-3 rounded-2xl text-sm font-bold transition-all cursor-pointer whitespace-nowrap lg:whitespace-normal shrink-0 lg:shrink ${
@@ -241,17 +285,21 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
         </div>
 
         {/* Main Content Area */}
-        <div className="flex-1 space-y-8 min-w-0">
+        <div data-tv-group="sidebar-panel" className="flex-1 space-y-8 min-w-0">
           
           {/* PWA Install Page Card */}
-          <PWAInstallButton variant="full" onNavigate={onNavigate} />
+          <div data-tv-zone="settings-pwa">
+            <PWAInstallButton variant="full" onNavigate={onNavigate} />
+          </div>
           
           {activeTab === 'security' && (
-            <SecurityPrivacyDashboard onNavigate={onNavigate} />
+            <div data-tv-zone="settings-security">
+              <SecurityPrivacyDashboard onNavigate={onNavigate} />
+            </div>
           )}
 
           {activeTab === 'privacy' && (
-            <div className="p-6 rounded-3xl glossy-panel space-y-6">
+            <div data-tv-zone="settings-privacy" className="p-6 rounded-3xl glossy-panel space-y-6">
               <h3 className="text-lg font-bold text-[var(--theme-text)]">Privacy Settings</h3>
               <p className="text-sm text-[var(--theme-text-secondary)]">Manage your data sharing and privacy preferences.</p>
               
@@ -278,7 +326,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
           {activeTab === 'appearance' && (
             <div className="p-6 rounded-3xl glossy-panel space-y-8">
-              <div className="flex items-center justify-between border-b border-white/[0.05] pb-4">
+              <div data-tv-zone="settings-appearance-header" className="flex items-center justify-between border-b border-white/[0.05] pb-4">
                 <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2">
                   <Palette className="w-5 h-5 text-[var(--accent)]" />
                   <span>Appearance & Theme</span>
@@ -294,7 +342,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
               </div>
 
               {/* 1. Theme Selection */}
-              <div className="space-y-4">
+              <div data-tv-zone="settings-appearance-themes" className="space-y-4">
                 <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)]">Base Theme</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                   {[
@@ -327,8 +375,138 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
               </div>
 
+              {/* 1b. Global Background Appearance (Default & Fallback Canvas) */}
+              <div data-tv-zone="settings-appearance-background" className="space-y-4 border-t border-white/[0.05] pt-6">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] flex items-center gap-1.5">
+                      <Layers className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Default Background Appearance</span>
+                    </p>
+                    <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
+                      Shown whenever no title artwork is active or backdrop images fail to load. Dynamic artwork still layers smoothly during browsing.
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-mono px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[var(--theme-text-secondary)] uppercase">
+                    {BACKGROUND_PRESET_OPTIONS.find((p) => p.id === (preferences.backgroundAppearance || 'charcoal'))?.name || 'Dark Grey / Charcoal'}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {BACKGROUND_PRESET_OPTIONS.map((preset) => {
+                    const active = (preferences.backgroundAppearance || 'charcoal') === preset.id;
+                    const customPreview =
+                      preset.id === 'custom_gradient' && preferences.customBackgroundGradient
+                        ? `linear-gradient(${preferences.customBackgroundGradient.angle ?? 145}deg, ${preferences.customBackgroundGradient.fromColor} 0%, ${
+                            preferences.customBackgroundGradient.viaColor || preferences.customBackgroundGradient.fromColor
+                          } 50%, ${preferences.customBackgroundGradient.toColor} 100%)`
+                        : preset.swatchBackground;
+
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() =>
+                          updatePreferences({
+                            backgroundAppearance: preset.id as BackgroundAppearancePreset,
+                            ...(preset.id === 'custom_gradient' && !preferences.customBackgroundGradient
+                              ? { customBackgroundGradient: DEFAULT_CUSTOM_GRADIENT }
+                              : {})
+                          })
+                        }
+                        className={`p-3.5 rounded-2xl text-left border cursor-pointer transition-all flex items-center gap-3 ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-[0_0_16px_var(--accent-glow)]'
+                            : 'border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <span
+                          className="w-9 h-9 rounded-xl shrink-0 border border-white/15 shadow-inner"
+                          style={{ background: customPreview }}
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[var(--theme-text)] truncate">{preset.name}</p>
+                          <p className="text-[11px] text-[var(--theme-text-secondary)] line-clamp-1 mt-0.5">{preset.description}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {(preferences.backgroundAppearance || 'charcoal') === 'custom_gradient' && (
+                  <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.08] space-y-4">
+                    <div className="flex items-center justify-between flex-wrap gap-2">
+                      <p className="text-xs font-bold text-[var(--theme-text)] uppercase tracking-wider">Custom Gradient Stops</p>
+                      <button
+                        type="button"
+                        onClick={() => updatePreferences({ customBackgroundGradient: DEFAULT_CUSTOM_GRADIENT })}
+                        className="text-[11px] text-[var(--theme-text-secondary)] hover:text-[var(--theme-text)] cursor-pointer"
+                      >
+                        Reset Gradient
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 items-center">
+                      {(['fromColor', 'viaColor', 'toColor'] as const).map((stopKey) => {
+                        const cfg = preferences.customBackgroundGradient || DEFAULT_CUSTOM_GRADIENT;
+                        const label = stopKey === 'fromColor' ? 'Top Color' : stopKey === 'viaColor' ? 'Mid Color' : 'Bottom Color';
+                        const value = cfg[stopKey] || DEFAULT_CUSTOM_GRADIENT[stopKey] || '#13161E';
+                        return (
+                          <label key={stopKey} className="space-y-1.5 block">
+                            <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] block">{label}</span>
+                            <div className="flex items-center gap-2">
+                              <input
+                                type="color"
+                                value={value}
+                                onChange={(e) => {
+                                  const nextGrad: CustomBackgroundGradient = {
+                                    ...DEFAULT_CUSTOM_GRADIENT,
+                                    ...(preferences.customBackgroundGradient || {}),
+                                    [stopKey]: e.target.value
+                                  };
+                                  updatePreferences({
+                                    backgroundAppearance: 'custom_gradient',
+                                    customBackgroundGradient: nextGrad
+                                  });
+                                }}
+                                className="w-10 h-9 rounded-lg cursor-pointer bg-transparent border border-white/15"
+                              />
+                              <span className="text-[11px] font-mono text-[var(--theme-text-secondary)] uppercase">{value}</span>
+                            </div>
+                          </label>
+                        );
+                      })}
+                      <label className="space-y-1.5 block">
+                        <span className="text-[11px] font-semibold text-[var(--theme-text-secondary)] block">
+                          Angle ({(preferences.customBackgroundGradient || DEFAULT_CUSTOM_GRADIENT).angle}°)
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={360}
+                          step={5}
+                          value={(preferences.customBackgroundGradient || DEFAULT_CUSTOM_GRADIENT).angle}
+                          onChange={(e) => {
+                            const nextGrad: CustomBackgroundGradient = {
+                              ...DEFAULT_CUSTOM_GRADIENT,
+                              ...(preferences.customBackgroundGradient || {}),
+                              angle: Number(e.target.value)
+                            };
+                            updatePreferences({
+                              backgroundAppearance: 'custom_gradient',
+                              customBackgroundGradient: nextGrad
+                            });
+                          }}
+                          className="w-full cursor-pointer"
+                          style={{ accentColor: accentColor }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* 2. Approved Accent Registry */}
-              <div className="space-y-4 border-t border-white/[0.05] pt-6">
+              <div data-tv-zone="settings-appearance-accents" className="space-y-4 border-t border-white/[0.05] pt-6">
                 <div className="flex items-center justify-between">
                   <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)]">
                     Accent Color
@@ -363,7 +541,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
               </div>
 
               {/* 3. Custom Accent Picker */}
-              <div className="space-y-4 border-t border-white/[0.05] pt-6">
+              <div data-tv-zone="settings-appearance-custom" className="space-y-4 border-t border-white/[0.05] pt-6">
                 <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)]">Custom Accent Picker</p>
                 <div className="flex items-center gap-4">
                   <div className="relative">
@@ -382,12 +560,213 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   </div>
                 </div>
               </div>
+
+              {/* 4. Performance & Resource Profile */}
+              <div data-tv-zone="settings-appearance-perf" className="space-y-4 border-t border-white/[0.05] pt-6">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] flex items-center gap-1.5">
+                      <Zap className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Performance & Resource Profile</span>
+                    </p>
+                    <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
+                      Controls visual blur complexity, image texture sizes, and background preloading to keep GPU and RAM usage smooth.
+                    </p>
+                  </div>
+                  <span className="text-[11px] font-mono px-2.5 py-1 rounded-lg bg-white/[0.04] border border-white/[0.08] text-[var(--theme-text-secondary)]">
+                    Active: {effectivePerfProfile}
+                    {perfSnapshot.deviceMemory ? ` • ${perfSnapshot.deviceMemory}GB RAM` : ''}
+                    {perfSnapshot.hardwareConcurrency ? ` • ${perfSnapshot.hardwareConcurrency} cores` : ''}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {([
+                    {
+                      id: 'auto',
+                      label: 'Auto (Recommended)',
+                      desc: 'Adapts dynamically using device hardware, network, and motion signals'
+                    },
+                    {
+                      id: 'standard',
+                      label: 'Standard',
+                      desc: 'Full cinematic atmosphere, crisp HD artwork, and hover motion'
+                    },
+                    {
+                      id: 'efficiency',
+                      label: 'Efficiency',
+                      desc: 'Lighter blurs and balanced poster sizes for lower GPU/battery draw'
+                    },
+                    {
+                      id: 'low-resource',
+                      label: 'Low-Resource',
+                      desc: 'Disables heavy backdrop blurs, ambient mesh, and preloading'
+                    }
+                  ] as { id: PerformancePreference; label: string; desc: string }[]).map((opt) => {
+                    const isSelected = perfPreference === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setPerfPreference(opt.id);
+                          showToast(`Performance profile set to ${opt.label}`, 'success');
+                        }}
+                        className={`p-4 rounded-2xl text-left border cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-[0_0_16px_var(--accent-glow)]'
+                            : 'border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <p className="text-sm font-bold text-[var(--theme-text)]">{opt.label}</p>
+                        <p className="text-xs text-[var(--theme-text-secondary)] mt-1 leading-relaxed">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 4b. Adaptive Backdrop Image Quality */}
+              <div data-tv-zone="settings-appearance-backdrop-quality" className="space-y-4 border-t border-white/[0.05] pt-6">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] flex items-center gap-1.5">
+                      <ImageIcon className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Backdrop Image Quality</span>
+                    </p>
+                    <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
+                      Controls backdrop artwork sharpness across movie, series, and anime pages and carousels. Auto adapts to screen, hardware, network, and image load speed.
+                    </p>
+                  </div>
+                  <span className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border ${
+                    isBackdropSteppedDown
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-300'
+                      : 'bg-white/[0.04] border-white/[0.08] text-[var(--theme-text-secondary)]'
+                  }`}>
+                    Active: {backdropQualityLabel}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                  {([
+                    {
+                      id: 'auto',
+                      label: 'Auto (Recommended)',
+                      desc: 'Selects highest smooth tier and steps down automatically if loads slow down'
+                    },
+                    {
+                      id: 'normal',
+                      label: 'Normal',
+                      desc: 'Fast, lightweight 780p backdrops ideal for slower networks or lower memory'
+                    },
+                    {
+                      id: 'hd',
+                      label: 'HD',
+                      desc: 'Crisp high-definition 1280p hero artwork with balanced carousel cards'
+                    },
+                    {
+                      id: '4k',
+                      label: '4K',
+                      desc: 'Full original-resolution cinema backdrops for large, high-DPI displays'
+                    }
+                  ] as { id: BackdropQualityPreference; label: string; desc: string }[]).map((opt) => {
+                    const isSelected = backdropPreference === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => {
+                          setBackdropPreference(opt.id);
+                          showToast(`Backdrop quality set to ${opt.label}`, 'success');
+                        }}
+                        className={`p-4 rounded-2xl text-left border cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-[0_0_16px_var(--accent-glow)]'
+                            : 'border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-sm font-bold text-[var(--theme-text)]">{opt.label}</p>
+                          {opt.id === 'auto' && (
+                            <span className="text-[10px] font-mono uppercase px-1.5 py-0.5 rounded bg-white/[0.06] text-[var(--theme-text-secondary)]">
+                              {resolvedBackdropQuality.toUpperCase()}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-[var(--theme-text-secondary)] mt-1 leading-relaxed">{opt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+                <p className="text-[11px] text-[var(--theme-text-secondary)]">
+                  {backdropQualityReason}
+                </p>
+              </div>
+
+              {/* 5. Smart TV & Remote Navigation */}
+              <div data-tv-zone="settings-appearance-tv" className="space-y-4 border-t border-white/[0.05] pt-6">
+                <div className="flex items-center justify-between gap-3 flex-wrap">
+                  <div>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--theme-text-secondary)] flex items-center gap-1.5">
+                      <Tv className="w-3.5 h-3.5 text-[var(--accent)]" />
+                      <span>Smart TV & Remote Navigation</span>
+                    </p>
+                    <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
+                      Universal spatial navigation and D-pad remote controls for Samsung Tizen, LG webOS, Google TV, Android TV, Fire TV, and Hisense VIDAA.
+                    </p>
+                  </div>
+                  <span className={`text-[11px] font-mono px-2.5 py-1 rounded-lg border ${
+                    tvActive
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+                      : 'bg-white/[0.04] border-white/[0.08] text-[var(--theme-text-secondary)]'
+                  }`}>
+                    {tvActive ? `TV Mode Active (${tvPlatform})` : `Standard Browser (${tvPlatform})`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {[
+                    {
+                      id: 'auto',
+                      label: 'Automatic (Default)',
+                      desc: 'Automatically detects smart TV browsers (Tizen, webOS, Android TV, VIDAA, Fire TV)'
+                    },
+                    {
+                      id: 'always',
+                      label: 'Always Enabled',
+                      desc: 'Forces TV Mode spatial D-pad navigation and high-contrast focus rings everywhere'
+                    },
+                    {
+                      id: 'disabled',
+                      label: 'Disabled',
+                      desc: 'Standard desktop or mobile browser navigation'
+                    }
+                  ].map((tvOpt) => {
+                    const active = tvPref === tvOpt.id;
+                    return (
+                      <button
+                        key={tvOpt.id}
+                        type="button"
+                        onClick={() => handleTvPrefChange(tvOpt.id as TvModePreference)}
+                        className={`p-4 rounded-2xl text-left border cursor-pointer transition-all ${
+                          active
+                            ? 'border-[var(--accent)] bg-[var(--accent-bg)] shadow-[0_0_16px_var(--accent-glow)]'
+                            : 'border-white/[0.05] bg-white/[0.02] hover:bg-white/[0.05]'
+                        }`}
+                      >
+                        <p className="text-sm font-bold text-[var(--theme-text)]">{tvOpt.label}</p>
+                        <p className="text-xs text-[var(--theme-text-secondary)] mt-1">{tvOpt.desc}</p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
 
           {activeTab === 'playback' && (
             <div className="space-y-8">
-              <div className="p-6 rounded-3xl glossy-panel space-y-6">
+              <div data-tv-zone="settings-playback-options" className="p-6 rounded-3xl glossy-panel space-y-6">
                 <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2 border-b border-white/[0.05] pb-4">
                   <PlaySquare className="w-5 h-5 text-[var(--accent)]" />
                   <span>Playback & Video Automation</span>
@@ -477,28 +856,28 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
               </div>
 
-              {/* Browser Protection & Adblock Suggestions */}
+              {/* Browser Protection & Pre-Playback Screen Settings */}
               <div className="p-6 rounded-3xl glossy-panel space-y-6">
-                <div className="flex items-center justify-between border-b border-white/[0.05] pb-4">
+                <div data-tv-zone="settings-playback-protection-header" className="flex items-center justify-between gap-3 border-b border-white/[0.05] pb-4 flex-wrap">
                   <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2">
                     <Shield className="w-5 h-5 text-[var(--accent)]" />
-                    <span>Adblock & Browser Protection Suggestions</span>
+                    <span>Player Protection &amp; Browser Guidance</span>
                   </h3>
                   <button
                     onClick={() => setIsProtectionModalOpen(true)}
                     className="text-xs px-3.5 py-1.5 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] text-[var(--theme-text)] font-semibold border border-white/[0.08] transition-all cursor-pointer flex items-center gap-1.5"
                   >
-                    <span>Protection Center</span>
+                    <span>Protect Your Playback Experience</span>
                     <ExternalLink className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
                 <p className="text-sm text-[var(--theme-text-secondary)] leading-relaxed">
-                  Certain third-party stream hosts trigger popup ads or tab redirects that cause player crashes. You can stream seamlessly by using a browser with native ad-blocking built-in, or by installing the free uBlock Origin extension.
+                  Five unsandboxed secondary players (VidFast, ULTRAPLAYER / VidCore, VidRock, CinemaOS, and Vidy) may display ads, pop-ups, or redirects. ULTRA+ shows a pre-playback protection screen before loading them unless dismissed for this profile.
                 </p>
 
-                {/* Real-Time Detection Banner */}
-                <div className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.05] flex flex-wrap items-center justify-between gap-3 text-xs">
+                {/* Honest Browser Info Banner */}
+                <div data-tv-zone="settings-playback-retest" className="p-4 rounded-2xl bg-white/[0.02] border border-white/[0.05] flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <Globe className="w-4 h-4 text-[var(--accent)] shrink-0" />
                     <span className="text-[var(--theme-text-secondary)]">Detected Browser:</span>
@@ -506,31 +885,14 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                       {protectionReport?.browserDisplayName || 'Detecting...'}
                     </strong>
                     <span className="text-white/20 hidden sm:inline">•</span>
-                    {protectionReport?.protectionStatus === 'protected' ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-semibold text-[11px]">
-                        <ShieldCheck className="w-3.5 h-3.5" /> AdBlock Active
-                      </span>
-                    ) : protectionReport?.protectionStatus === 'not-detected' ? (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/30 font-semibold text-[11px]">
-                        <AlertTriangle className="w-3.5 h-3.5" /> No AdBlock Detected
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-300 font-semibold text-[11px]">
-                        <HelpCircle className="w-3.5 h-3.5" /> Inconclusive
-                      </span>
-                    )}
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] text-[var(--theme-text-secondary)] font-medium text-[11px]">
+                      <HelpCircle className="w-3.5 h-3.5" /> Extension status cannot be verified by websites
+                    </span>
                   </div>
-                  <button
-                    onClick={handleRetestProtection}
-                    disabled={isRetestingProtection}
-                    className="text-xs text-[var(--accent)] hover:underline cursor-pointer disabled:opacity-50 ml-auto"
-                  >
-                    {isRetestingProtection ? 'Retesting...' : 'Retest Protection'}
-                  </button>
                 </div>
 
                 {/* Recommended Browsers (Built-In Zero-Setup Protection) */}
-                <div className="space-y-3 pt-2">
+                <div data-tv-zone="settings-playback-browsers" className="space-y-3 pt-2">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold text-[var(--theme-text)] uppercase tracking-wider flex items-center gap-2">
                       <Sparkles className="w-3.5 h-3.5 text-amber-400" />
@@ -585,7 +947,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
 
                 {/* uBlock Origin Extension */}
-                <div className="space-y-3 pt-4 border-t border-white/[0.05]">
+                <div data-tv-zone="settings-playback-extensions" className="space-y-3 pt-4 border-t border-white/[0.05]">
                   <h4 className="text-xs font-bold text-[var(--theme-text)] uppercase tracking-wider flex items-center gap-2">
                     <Puzzle className="w-3.5 h-3.5 text-[var(--accent)]" />
                     <span>uBlock Origin Extension (For Your Existing Browser)</span>
@@ -614,21 +976,37 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   </div>
                 </div>
 
-                {/* Silence Alerts */}
-                <div className="flex items-center justify-between border-t border-white/[0.05] pt-4">
-                  <div>
-                    <p className="text-sm font-bold text-[var(--theme-text)]">Silence Protection Recommendations</p>
-                    <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
-                      Don&apos;t show non-intrusive floating advisory banners when initiating playback on third-party hosts.
-                    </p>
+                {/* Pre-Playback Protection Screen Restore / Suppress Control */}
+                <div data-tv-zone="settings-playback-silence" className="space-y-3 border-t border-white/[0.05] pt-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <p className="text-sm font-bold text-[var(--theme-text)]">Pre-Playback Protection Screen</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
+                        {silenceProtectionTips
+                          ? 'Currently hidden for this profile when opening unsandboxed secondary players.'
+                          : 'Enabled for this profile. Appears before loading VidFast, ULTRAPLAYER, VidRock, CinemaOS, and Vidy.'}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={handleRestoreProtectionScreen}
+                        className="px-3.5 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/[0.1] text-xs font-semibold text-[var(--theme-text)] transition-colors cursor-pointer"
+                      >
+                        Restore protection screen
+                      </button>
+                    </div>
                   </div>
-                  <input
-                    type="checkbox"
-                    checked={silenceProtectionTips}
-                    onChange={(e) => handleToggleSilenceProtectionTips(e.target.checked)}
-                    className="w-5 h-5 rounded cursor-pointer"
-                    style={{ accentColor: accentColor }}
-                  />
+                  <label className="inline-flex items-center gap-2 text-xs text-[var(--theme-text-secondary)] hover:text-[var(--theme-text)] cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={silenceProtectionTips}
+                      onChange={(e) => handleToggleSilenceProtectionTips(e.target.checked)}
+                      className="w-4 h-4 rounded cursor-pointer"
+                      style={{ accentColor: accentColor }}
+                    />
+                    <span>Don&apos;t show the pre-playback protection screen again for this profile</span>
+                  </label>
                 </div>
               </div>
             </div>
@@ -651,7 +1029,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   Calibrate your preferred default interface language. Our translation engine intercepts layout strings and propagates translation state globally across all categories, pages, and search inputs seamlessly.
                 </p>
 
-                <div className="p-5 rounded-2xl bg-white/[0.02] border border-white/[0.05] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                <div data-tv-zone="settings-language-main" className="p-5 rounded-2xl bg-white/[0.02] border border-white/[0.05] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
                   <div className="space-y-1">
                     <p className="text-xs font-bold text-slate-400 uppercase tracking-wider">Active Language</p>
                     <div className="flex items-center gap-2.5 pt-1">
@@ -679,7 +1057,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
 
                 {/* Popular Shortcuts */}
-                <div className="space-y-3 pt-2">
+                <div data-tv-zone="settings-language-shortcuts" className="space-y-3 pt-2">
                   <p className="text-xs font-bold text-slate-400 uppercase tracking-wider px-1">Popular Quick Shortcuts</p>
                   <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                     {[
@@ -712,7 +1090,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
 
                 {/* Reset Translation Engine */}
-                <div className="flex items-center justify-between border-t border-white/[0.05] pt-4">
+                <div data-tv-zone="settings-language-reset" className="flex items-center justify-between border-t border-white/[0.05] pt-4">
                   <div>
                     <p className="text-sm font-bold text-[var(--theme-text)]">Reset Translation Engine</p>
                     <p className="text-xs text-[var(--theme-text-secondary)] mt-1">
@@ -744,7 +1122,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           {activeTab === 'personalization' && (
             <div className="space-y-8">
               {/* IMDB SYNC & ACCOUNT IMPORT */}
-              <div className="p-6 rounded-3xl glossy-panel space-y-6">
+              <div data-tv-zone="settings-imdb-sync" className="p-6 rounded-3xl glossy-panel space-y-6">
                 <div className="flex items-center justify-between border-b border-white/[0.05] pb-4">
                   <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2">
                     <Film className="w-5 h-5 text-[var(--accent)]" />
@@ -800,7 +1178,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
               {/* TASTE PROFILE & PERSONALIZATION SETTINGS */}
               <div className="p-6 rounded-3xl glossy-panel space-y-6">
-                <div className="flex items-center justify-between border-b border-white/[0.05] pb-4">
+                <div data-tv-zone="settings-taste-header" className="flex items-center justify-between border-b border-white/[0.05] pb-4">
                   <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2">
                     <Heart className="w-5 h-5 text-[var(--accent)]" />
                     <span>Taste Profile & Recommendation Controls</span>
@@ -824,16 +1202,16 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
 
                 {/* Fine-Tuning Toggles */}
-                <div className="space-y-5 pt-2">
+                <div data-tv-zone="settings-taste-toggles" className="space-y-5 pt-2">
                   <div className="flex items-center justify-between">
                     <div>
                       <p className="text-sm font-bold text-[var(--theme-text)]">Include Watch History</p>
-                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Factor in completed titles and series progression.</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Factor in completed titles, episodes, and anime progression.</p>
                     </div>
                     <input
                       type="checkbox"
-                      checked={personalizationSettings.useHistory}
-                      onChange={(e) => updatePersonalizationSettings({ useHistory: e.target.checked })}
+                      checked={personalizationSettings.useWatchHistory ?? personalizationSettings.useHistory ?? true}
+                      onChange={(e) => updatePersonalizationSettings({ useWatchHistory: e.target.checked, useHistory: e.target.checked })}
                       className="w-5 h-5 rounded cursor-pointer"
                       style={{ accentColor: accentColor }}
                     />
@@ -841,8 +1219,8 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
                   <div className="flex items-center justify-between border-t border-white/[0.05] pt-4">
                     <div>
-                      <p className="text-sm font-bold text-[var(--theme-text)]">Include Star Ratings & IMDb Data</p>
-                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Heavier positive weight to highly rated titles.</p>
+                      <p className="text-sm font-bold text-[var(--theme-text)]">Include Star Ratings &amp; IMDb Data</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Heavier positive weight to highly rated titles and dislike suppression for low scores.</p>
                     </div>
                     <input
                       type="checkbox"
@@ -855,13 +1233,13 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
                   <div className="flex items-center justify-between border-t border-white/[0.05] pt-4">
                     <div>
-                      <p className="text-sm font-bold text-[var(--theme-text)]">Include Favorites & My List</p>
-                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Seed core themes and genres from saved favorites.</p>
+                      <p className="text-sm font-bold text-[var(--theme-text)]">Include Favorites &amp; My List</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Seed core themes and genres from saved favorites and watchlist.</p>
                     </div>
                     <input
                       type="checkbox"
                       checked={personalizationSettings.useFavorites}
-                      onChange={(e) => updatePersonalizationSettings({ useFavorites: e.target.checked })}
+                      onChange={(e) => updatePersonalizationSettings({ useFavorites: e.target.checked, useMyList: e.target.checked })}
                       className="w-5 h-5 rounded cursor-pointer"
                       style={{ accentColor: accentColor }}
                     />
@@ -869,11 +1247,56 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
                   <div className="flex items-center justify-between border-t border-white/[0.05] pt-4">
                     <div>
+                      <p className="text-sm font-bold text-[var(--theme-text)]">Include Search &amp; Exploration Signals</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Learn from recent searches (e.g. genres, anime, regional cinema) alongside onboarding genres.</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={personalizationSettings.useSearches !== false}
+                      onChange={(e) => updatePersonalizationSettings({ useSearches: e.target.checked, useFavoriteGenres: e.target.checked })}
+                      className="w-5 h-5 rounded cursor-pointer"
+                      style={{ accentColor: accentColor }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/[0.05] pt-4">
+                    <div>
+                      <p className="text-sm font-bold text-[var(--theme-text)]">Hide Dismissed &amp; &quot;Not Interested&quot; Titles</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Exclude hidden titles and penalize disliked patterns across discovery rows.</p>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={personalizationSettings.excludeNotInterested !== false}
+                      onChange={(e) => updatePersonalizationSettings({ excludeNotInterested: e.target.checked, useLikesDislikes: e.target.checked })}
+                      className="w-5 h-5 rounded cursor-pointer"
+                      style={{ accentColor: accentColor }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/[0.05] pt-4 gap-4">
+                    <div>
+                      <p className="text-sm font-bold text-[var(--theme-text)]">Format Variety Mix</p>
+                      <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Balance Movies, TV Series, and Anime across adaptive rails.</p>
+                    </div>
+                    <select
+                      value={personalizationSettings.preferredVarietyMix || 'auto'}
+                      onChange={(e) => updatePersonalizationSettings({ preferredVarietyMix: e.target.value as any })}
+                      className="px-4 py-2 rounded-xl bg-white/[0.03] border border-white/[0.08] text-sm font-semibold text-[var(--theme-text)] outline-none cursor-pointer"
+                    >
+                      <option value="auto" className="bg-[var(--ultra-bg-elevated)] text-[var(--theme-text)]">Auto Unified Mix</option>
+                      <option value="movies" className="bg-[var(--ultra-bg-elevated)] text-[var(--theme-text)]">Favor Films</option>
+                      <option value="series" className="bg-[var(--ultra-bg-elevated)] text-[var(--theme-text)]">Favor Series</option>
+                      <option value="cross-format" className="bg-[var(--ultra-bg-elevated)] text-[var(--theme-text)]">Cross-Format Variety</option>
+                    </select>
+                  </div>
+
+                  <div className="flex items-center justify-between border-t border-white/[0.05] pt-4 gap-4">
+                    <div>
                       <p className="text-sm font-bold text-[var(--theme-text)]">Discovery Balance</p>
                       <p className="text-xs text-[var(--theme-text-secondary)] mt-1">Balance between safe familiar matches vs adventurous surprises.</p>
                     </div>
                     <select
-                      value={personalizationSettings.discoveryBalance}
+                      value={personalizationSettings.discoveryBalance || 'balanced'}
                       onChange={(e) => updatePersonalizationSettings({ discoveryBalance: e.target.value as any })}
                       className="px-4 py-2 rounded-xl bg-white/[0.03] border border-white/[0.08] text-sm font-semibold text-[var(--theme-text)] outline-none cursor-pointer"
                     >
@@ -884,7 +1307,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   </div>
                 </div>
 
-                <div className="pt-4 flex items-center justify-between border-t border-white/[0.05]">
+                <div data-tv-zone="settings-taste-actions" className="pt-4 flex items-center justify-between border-t border-white/[0.05]">
                   <button
                     onClick={() => setIsOnboardingModalOpen(true)}
                     className="text-xs text-[var(--accent)] hover:underline font-bold cursor-pointer"
@@ -903,7 +1326,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           )}
 
           {activeTab === 'fero' && (
-            <div className="p-6 rounded-3xl glossy-panel space-y-6">
+            <div data-tv-zone="settings-fero" className="p-6 rounded-3xl glossy-panel space-y-6">
               <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-[var(--accent)]" />
                 <span>Fero AI Assistant Settings</span>
@@ -919,7 +1342,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           )}
 
           {activeTab === 'account' && (
-            <div className="p-6 rounded-3xl glossy-panel space-y-6">
+            <div data-tv-zone="settings-account" className="p-6 rounded-3xl glossy-panel space-y-6">
               <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2 border-b border-white/[0.05] pb-4">
                 <User className="w-5 h-5 text-[var(--accent)]" />
                 <span>Account Details</span>
@@ -968,7 +1391,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           )}
 
           {activeTab === 'profile' && (
-            <div className="p-6 rounded-3xl glossy-panel space-y-6">
+            <div data-tv-zone="settings-profile" className="p-6 rounded-3xl glossy-panel space-y-6">
               <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2 border-b border-white/[0.05] pb-4">
                 <User className="w-5 h-5 text-[var(--accent)]" />
                 <span>Profile Customization</span>
@@ -984,6 +1407,12 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2.5 justify-center md:justify-end">
+                  <button
+                    onClick={() => setIsOnboardingModalOpen(true)}
+                    className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[var(--theme-text)] text-sm font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap border border-white/15"
+                  >
+                    Personalize Feed
+                  </button>
                   <button 
                     onClick={() => onNavigate('/profiles')}
                     className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[var(--theme-text)] text-sm font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap border border-white/15"
@@ -1002,7 +1431,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           )}
 
           {activeTab === 'notifications' && (
-            <div className="p-6 rounded-3xl glossy-panel space-y-6">
+            <div data-tv-zone="settings-notifications" className="p-6 rounded-3xl glossy-panel space-y-6">
               <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2 border-b border-white/[0.05] pb-4">
                 <Activity className="w-5 h-5 text-[var(--accent)]" />
                 <span>Notification Preferences</span>
@@ -1034,7 +1463,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           )}
 
           {activeTab === 'kids' && (
-            <div className="space-y-8">
+            <div data-tv-zone="settings-kids" className="space-y-8">
               <div className="p-6 rounded-3xl glossy-panel space-y-6">
                 <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.05] pb-4">
                   <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2">
@@ -1092,7 +1521,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           )}
 
           {activeTab === 'accessibility' && (
-            <div className="p-6 rounded-3xl glossy-panel space-y-6">
+            <div data-tv-zone="settings-accessibility" className="p-6 rounded-3xl glossy-panel space-y-6">
               <h3 className="text-lg font-bold text-[var(--theme-text)] flex items-center gap-2 border-b border-white/[0.05] pb-4">
                 <Eye className="w-5 h-5 text-[var(--accent)]" />
                 <span>Accessibility</span>
@@ -1121,7 +1550,14 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
       {/* Modals */}
       <ImdbImportModal isOpen={isImdbModalOpen} onClose={() => setIsImdbModalOpen(false)} />
-      <TasteProfileModal isOpen={isTasteModalOpen} onClose={() => setIsTasteModalOpen(false)} />
+      <TasteProfileModal
+        isOpen={isTasteModalOpen}
+        onClose={() => setIsTasteModalOpen(false)}
+        onOpenOnboarding={() => {
+          setIsTasteModalOpen(false);
+          setIsOnboardingModalOpen(true);
+        }}
+      />
       <OnboardingPersonalizeModal
         isOpen={isOnboardingModalOpen}
         onClose={() => setIsOnboardingModalOpen(false)}
@@ -1130,8 +1566,8 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
       <PlaybackProtectionModal
         isOpen={isProtectionModalOpen}
         onClose={() => setIsProtectionModalOpen(false)}
-        currentProviderId="vidcore"
-        initialTab="suggestions"
+        currentProviderId="vidfast"
+        initialTab="help"
       />
       <LanguageSelectorModal
         isOpen={isLanguageModalOpen}
@@ -1140,7 +1576,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
       <StreamDiagnosticsModal
         isOpen={isDiagnosticsModalOpen}
         onClose={() => setIsDiagnosticsModalOpen(false)}
-        currentProviderId="vidcore"
+        currentProviderId="vidfast"
       />
     </div>
   );

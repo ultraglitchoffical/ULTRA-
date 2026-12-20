@@ -376,7 +376,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div data-tv-zone="4k-header-actions" className="flex flex-wrap items-center gap-3 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('/4k-watch-test')}
@@ -507,7 +507,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
         }`}
       >
         {/* Feed Tabs + Search */}
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div data-tv-zone="4k-feed-tabs" className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div
             className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-lg border ${
               isLight ? 'bg-neutral-100 border-black/10' : 'bg-[#080A10] border-white/10'
@@ -558,7 +558,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
         </div>
 
         {/* Genre, Year, Provider, Verification Status Filters */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+        <div data-tv-zone="4k-filter-controls" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
           <select
             value={genreId ?? ''}
             onChange={(e) => {
@@ -662,7 +662,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
                 Standard catalog shows 2016–present releases only. Pre-2016 titles appear ONLY when Google Search confirms an official 4K restoration.
               </p>
             </div>
-            <form onSubmit={(e) => void handleRunRestorationSearch(e)} className="flex items-center gap-2">
+            <form data-tv-zone="4k-restorations-search" onSubmit={(e) => void handleRunRestorationSearch(e)} className="flex items-center gap-2">
               <input
                 type="search"
                 value={restorationQuery}
@@ -690,7 +690,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
                 {restorationResponse.note}
               </p>
               {visibleRestorationItems.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
                   {visibleRestorationItems.map((movie) => (
                     <Movie4kCard
                       key={`rest-${movie.tmdbId}`}
@@ -739,7 +739,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
             </p>
           </div>
 
-          <div className="flex items-center gap-2 text-xs tabular-nums">
+          <div data-tv-zone="4k-pagination" className="flex items-center gap-2 text-xs tabular-nums">
             <button
               type="button"
               disabled={page <= 1 || loadingMovies}
@@ -797,19 +797,21 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
                 : 'Try clearing the verification status or provider filter to browse untested TMDB titles and add the first report.'}
             </p>
             {hasActiveFilters && (
-              <button
-                type="button"
-                onClick={resetFilters}
-                className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
-                  isLight ? 'bg-black text-white' : 'bg-white text-black'
-                }`}
-              >
-                Clear Active Filters
-              </button>
+              <div data-tv-zone="4k-empty-reset">
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className={`px-4 py-2 rounded-lg text-xs font-bold cursor-pointer ${
+                    isLight ? 'bg-black text-white' : 'bg-white text-black'
+                  }`}
+                >
+                  Clear Active Filters
+                </button>
+              </div>
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+          <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
             {visibleMovies.map((movie) => (
               <Movie4kCard
                 key={movie.tmdbId}
@@ -872,7 +874,7 @@ export const Community4kDiscoveryPage: React.FC<Community4kDiscoveryPageProps> =
                   </span>
                 </div>
               ) : (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+                <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
                   {sec.items.map((itemSummary) => (
                     <Movie4kCard
                       key={`${sec.key}-${itemSummary.tmdbId}`}

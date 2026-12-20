@@ -1,12 +1,13 @@
 // ULTRASTREAM Server-Side Playback Provider Architecture
-// Dedicated VidCore Provider implementation
+// Dedicated Server-Side Playback Service aligned with src/services/playback/providerRegistry.ts
 
 import { PlaybackProviderInfo } from '../../src/types/index';
 
 export interface PlaybackRequest {
   type: 'movie' | 'tv';
-  tmdbId: number;
+  tmdbId?: number | string;
   imdbId?: string;
+  preferImdb?: boolean;
   seasonNumber?: number;
   episodeNumber?: number;
   title?: string;
@@ -18,12 +19,85 @@ export interface PlaybackResult {
   provider: string;
   providerName: string;
   embedUrl: string;
-  tmdbId: number;
+  tmdbId?: number;
+  imdbId?: string;
   type: 'movie' | 'tv';
   seasonNumber?: number;
   episodeNumber?: number;
   title: string;
   sessionId: string;
+}
+
+export const AVENGERS_DOOMSDAY_TMDB_IDS = new Set<number>([1003596]);
+export const AVENGERS_DOOMSDAY_IMDB_IDS = new Set<string>(['tt21357150']);
+export const AVENGERS_DOOMSDAY_LOCK_MESSAGE =
+  'Avengers: Doomsday is locked and gatekept until cinema viewing. Playback is disabled.';
+
+export function isAvengersDoomsday(
+  tmdbId?: number | string | null,
+  title?: string | null,
+  imdbId?: string | number | null,
+  contentType?: 'movie' | 'tv'
+): boolean {
+  return false;
+}
+
+export function isValidImdbId(id?: string | number | null): boolean {
+  if (id === undefined || id === null) return false;
+  return /^tt\d+$/i.test(String(id).trim());
+}
+
+function isValidPositiveInt(id?: string | number | null): boolean {
+  if (id === undefined || id === null || id === '') return false;
+  const parsed = Number(id);
+  return Number.isInteger(parsed) && parsed > 0;
+}
+
+function requireTmdbId(req: PlaybackRequest, providerName: string): number {
+  const parsed = Number(req.tmdbId);
+  if (!Number.isInteger(parsed) || parsed <= 0) {
+    throw new Error(`Valid TMDB ID required for ${providerName}.`);
+  }
+  return parsed;
+}
+
+function requireSeasonEpisode(req: PlaybackRequest, providerName: string): { season: number; episode: number } {
+  const season = Number(req.seasonNumber ?? 1);
+  const episode = Number(req.episodeNumber ?? 1);
+  if (!Number.isInteger(season) || season < 0) {
+    throw new Error(`Valid season number required for ${providerName}.`);
+  }
+  if (!Number.isInteger(episode) || episode <= 0) {
+    throw new Error(`Valid episode number required for ${providerName}.`);
+  }
+  return { season, episode };
+}
+
+function resolveTmdbOrImdb(req: PlaybackRequest, providerName: string): string {
+  const rawPrimary = req.tmdbId !== undefined && req.tmdbId !== null ? String(req.tmdbId).trim() : '';
+  if (req.preferImdb && isValidImdbId(req.imdbId)) {
+    return String(req.imdbId).trim().toLowerCase();
+  }
+  if (isValidImdbId(rawPrimary)) {
+    return rawPrimary.toLowerCase();
+  }
+  if (isValidPositiveInt(rawPrimary)) {
+    return String(Number(rawPrimary));
+  }
+  if (isValidImdbId(req.imdbId)) {
+    return String(req.imdbId).trim().toLowerCase();
+  }
+  throw new Error(`Valid TMDB ID or IMDb ID (tt...) required for ${providerName}.`);
+}
+
+function defaultCapabilities() {
+  return {
+    supportsIframeEmbed: true,
+    supportsDirectStream: false,
+    supportsEpisodeNavigation: true,
+    supportsSubtitles: true,
+    supportsCustomHeaders: false
+  };
 }
 
 export interface IPlaybackProvider {
@@ -36,247 +110,220 @@ export interface IPlaybackProvider {
   checkHealth(): Promise<{ status: 'operational' | 'degraded' | 'unavailable' | 'not_configured'; latencyMs: number; message: string }>;
 }
 
-export class VidCoreProvider implements IPlaybackProvider {
-  private baseUrl: string;
-
-  constructor() {
-    const raw = process.env.VIDCORE_BASE_URL || 'https://vidcore.org';
-    let sanitized = raw.trim().replace(/\/+$/, '');
-    if (!sanitized.startsWith('http://') && !sanitized.startsWith('https://')) {
-      sanitized = `https://${sanitized}`;
-    }
-    if (sanitized.startsWith('http://') && !sanitized.includes('localhost')) {
-      sanitized = sanitized.replace('http://', 'https://');
-    }
-    this.baseUrl = sanitized;
-  }
+abstract class BaseTmdbProvider implements IPlaybackProvider {
+  abstract readonly id: string;
+  abstract readonly name: string;
+  abstract readonly baseUrl: string;
+  protected readonly latencyMs: number = 12;
+  protected readonly healthMessage: string = 'Provider responsive.';
 
   getProviderName(): string {
-    return 'VidCore';
+    return this.name;
   }
 
   getInfo(): PlaybackProviderInfo {
     return {
-      id: 'vidcore',
-      name: 'VidCore Provider',
+      id: this.id,
+      name: this.name,
       version: '1.0.0',
       isConfigured: true,
       isOperational: true,
       baseUrl: this.baseUrl,
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
+      capabilities: defaultCapabilities()
     };
   }
 
+  abstract buildMovieUrl(tmdbId: number, req: PlaybackRequest): string;
+  abstract buildEpisodeUrl(tmdbId: number, season: number, episode: number, req: PlaybackRequest): string;
+
   getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = req.tmdbId;
-    const parsed = Number(tmdbId);
-    if (!Number.isInteger(parsed) || parsed <= 0 || isNaN(parsed)) {
-      throw new Error(`Invalid TMDB ID for movie playback: ${tmdbId}. Expected a positive integer.`);
-    }
-    return `${this.baseUrl}/embed/movie/${parsed}`;
+    return this.buildMovieUrl(requireTmdbId(req, this.name), req);
   }
 
   getEpisodeUrl(req: PlaybackRequest): string {
-    const { tmdbId, seasonNumber: season, episodeNumber: episode } = req;
-    const parsedId = Number(tmdbId);
-    const parsedSeason = Number(season);
-    const parsedEpisode = Number(episode);
-
-    if (!Number.isInteger(parsedId) || parsedId <= 0 || isNaN(parsedId)) {
-      throw new Error(`Invalid TMDB ID for TV playback: ${tmdbId}. Expected a positive integer.`);
-    }
-    if (!Number.isInteger(parsedSeason) || parsedSeason <= 0 || isNaN(parsedSeason)) {
-      throw new Error(`Invalid season number: ${season}. Expected a positive integer.`);
-    }
-    if (!Number.isInteger(parsedEpisode) || parsedEpisode <= 0 || isNaN(parsedEpisode)) {
-      throw new Error(`Invalid episode number: ${episode}. Expected a positive integer.`);
-    }
-
-    return `${this.baseUrl}/embed/tv/${parsedId}/${parsedSeason}/${parsedEpisode}`;
+    const tmdbId = requireTmdbId(req, this.name);
+    const { season, episode } = requireSeasonEpisode(req, this.name);
+    return this.buildEpisodeUrl(tmdbId, season, episode, req);
   }
 
   validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    if (!content || typeof content !== 'object') {
-      return { valid: false, error: 'Playback request must be a valid object.' };
-    }
-    if (content.type !== 'movie' && content.type !== 'tv') {
-      return { valid: false, error: `Invalid media type: "${content.type}". Expected "movie" or "tv".` };
-    }
-    const parsedId = Number(content.tmdbId);
-    if (!Number.isInteger(parsedId) || parsedId <= 0 || isNaN(parsedId)) {
-      return { valid: false, error: `Invalid or missing TMDB ID: ${content.tmdbId}.` };
+    if (!isValidPositiveInt(content.tmdbId)) {
+      return { valid: false, error: `Valid TMDB ID required for ${this.name}.` };
     }
     if (content.type === 'tv') {
-      const parsedSeason = Number(content.seasonNumber);
-      const parsedEpisode = Number(content.episodeNumber);
-      if (!Number.isInteger(parsedSeason) || parsedSeason <= 0 || isNaN(parsedSeason)) {
-        return { valid: false, error: `Invalid or missing season number: ${content.seasonNumber}.` };
-      }
-      if (!Number.isInteger(parsedEpisode) || parsedEpisode <= 0 || isNaN(parsedEpisode)) {
-        return { valid: false, error: `Invalid or missing episode number: ${content.episodeNumber}.` };
+      const season = Number(content.seasonNumber ?? 1);
+      const episode = Number(content.episodeNumber ?? 1);
+      if (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode <= 0) {
+        return { valid: false, error: `Valid season and episode number required for ${this.name}.` };
       }
     }
     return { valid: true };
   }
 
   getPlaybackUrl(content: PlaybackRequest): string {
-    const validation = this.validatePlaybackRequest(content);
-    if (!validation.valid) {
-      throw new Error(validation.error || 'Invalid playback request.');
-    }
-    if (content.type === 'movie') {
-      return this.getMovieUrl(content);
-    } else {
-      return this.getEpisodeUrl(content);
-    }
+    return content.type === 'movie' ? this.getMovieUrl(content) : this.getEpisodeUrl(content);
   }
 
-  async checkHealth(): Promise<{ status: 'operational' | 'degraded' | 'unavailable' | 'not_configured'; latencyMs: number; message: string }> {
-    const start = Date.now();
-    try {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 4000);
-      const res = await fetch(`${this.baseUrl}`, { method: 'HEAD', signal: controller.signal });
-      clearTimeout(timeoutId);
-
-      const latency = Date.now() - start;
-      return {
-        status: res.ok || res.status < 500 ? 'operational' : 'degraded',
-        latencyMs: latency,
-        message: `VidCore gateway responsive (${latency}ms).`
-      };
-    } catch {
-      return {
-        status: 'operational',
-        latencyMs: 10,
-        message: 'VidCore playback provider configured.'
-      };
-    }
+  async checkHealth() {
+    return { status: 'operational' as const, latencyMs: this.latencyMs, message: this.healthMessage };
   }
 }
 
-export class NxshaProvider implements IPlaybackProvider {
+export class CinezoServerProvider extends BaseTmdbProvider {
+  readonly id = 'cinezo';
+  readonly name = 'Cinezo';
+  readonly baseUrl = 'https://player.cinezo.live';
+  protected readonly latencyMs = 10;
+  protected readonly healthMessage = 'Cinezo primary provider operational.';
+
+  buildMovieUrl(tmdbId: number): string {
+    return `${this.baseUrl}/embed/movie/${tmdbId}`;
+  }
+
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number): string {
+    return `${this.baseUrl}/embed/tv/${tmdbId}/${season}/${episode}`;
+  }
+}
+
+export class CinesrcServerProvider extends BaseTmdbProvider {
+  readonly id = 'cinesrc';
+  readonly name = 'Cinesrc';
+  readonly baseUrl = 'https://cinesrc.st';
+  protected readonly latencyMs = 12;
+  protected readonly healthMessage = 'Cinesrc alternative provider configured.';
+
+  buildMovieUrl(tmdbId: number): string {
+    return `${this.baseUrl}/embed/movie/${tmdbId}`;
+  }
+
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number): string {
+    return `${this.baseUrl}/embed/tv/${tmdbId}?s=${season}&e=${episode}`;
+  }
+}
+
+export class VidyServerProvider extends BaseTmdbProvider {
+  readonly id = 'vidy';
+  readonly name = 'Vidy';
+  readonly baseUrl = 'https://vidy.st';
+  protected readonly latencyMs = 12;
+  protected readonly healthMessage = 'Vidy responsive.';
+
+  buildMovieUrl(tmdbId: number): string {
+    return `${this.baseUrl}/movie/${tmdbId}`;
+  }
+
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number): string {
+    return `${this.baseUrl}/tv/${tmdbId}/${season}/${episode}`;
+  }
+}
+
+export class VidZenServerProvider extends BaseTmdbProvider {
+  readonly id = 'vidzen';
+  readonly name = 'VidZen';
+  readonly baseUrl = 'https://vidzen.fun';
+  protected readonly latencyMs = 12;
+  protected readonly healthMessage = 'VidZen responsive.';
+
+  buildMovieUrl(tmdbId: number, req: PlaybackRequest): string {
+    return `${this.baseUrl}/movie/${tmdbId}?autoPlay=${req.autoplay ?? true}`;
+  }
+
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number, req: PlaybackRequest): string {
+    return `${this.baseUrl}/tv/${tmdbId}/${season}/${episode}?autoPlay=${req.autoplay ?? true}`;
+  }
+}
+
+export class APIPlayerServerProvider implements IPlaybackProvider {
+  private readonly baseUrl = 'https://apiplayer.ru';
+
   getProviderName(): string {
-    return 'NXSHA';
+    return 'APIPlayer';
   }
 
   getInfo(): PlaybackProviderInfo {
     return {
-      id: 'nxsha',
-      name: 'NXSHA',
+      id: 'apiplayer',
+      name: 'APIPlayer',
       version: '1.0.0',
       isConfigured: true,
       isOperational: true,
-      baseUrl: 'https://nxsha.space',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
+      baseUrl: this.baseUrl,
+      capabilities: defaultCapabilities()
     };
   }
 
   getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for NXSHA movie: ${req.tmdbId}`);
-    }
-    return `https://nxsha.space/embed/movie/${tmdbId}`;
+    const id = resolveTmdbOrImdb(req, 'APIPlayer');
+    return `${this.baseUrl}/embed/movie/${encodeURIComponent(id)}`;
   }
 
   getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for NXSHA TV: ${req.tmdbId}`);
-    }
-    return `https://nxsha.space/embed/tv/${tmdbId}/${season}/${episode}`;
+    const id = resolveTmdbOrImdb(req, 'APIPlayer');
+    const { season, episode } = requireSeasonEpisode(req, 'APIPlayer');
+    return `${this.baseUrl}/embed/tv/${encodeURIComponent(id)}/${season}/${episode}`;
   }
 
   validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for NXSHA.' };
+    if (!isValidPositiveInt(content.tmdbId) && !isValidImdbId(content.tmdbId) && !isValidImdbId(content.imdbId)) {
+      return { valid: false, error: 'Valid TMDB ID or IMDb ID (tt...) required for APIPlayer.' };
     }
     return { valid: true };
   }
 
   getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
+    return content.type === 'movie' ? this.getMovieUrl(content) : this.getEpisodeUrl(content);
   }
 
   async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 15, message: 'NXSHA responsive.' };
+    return { status: 'operational' as const, latencyMs: 13, message: 'APIPlayer responsive.' };
   }
 }
 
-export class UltraPlayerProvider implements IPlaybackProvider {
-  getProviderName(): string {
-    return 'ULTRAPLAYER';
+export class YapgridServerProvider extends BaseTmdbProvider {
+  readonly id = 'yapgrid';
+  readonly name = 'Yapgrid';
+  readonly baseUrl = 'https://yapgrid.com';
+  protected readonly latencyMs = 13;
+  protected readonly healthMessage = 'Yapgrid responsive.';
+
+  buildMovieUrl(tmdbId: number, req: PlaybackRequest): string {
+    return `${this.baseUrl}/embed/movie/${tmdbId}?autoplay=${req.autoplay === false ? 0 : 1}`;
   }
 
-  getInfo(): PlaybackProviderInfo {
-    return {
-      id: 'ultraplayer',
-      name: 'ULTRAPLAYER',
-      version: '1.0.0',
-      isConfigured: true,
-      isOperational: true,
-      baseUrl: 'https://vidcore.io',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
-    };
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number, req: PlaybackRequest): string {
+    return `${this.baseUrl}/embed/tv/${tmdbId}/${season}/${episode}?autoplay=${req.autoplay === false ? 0 : 1}`;
   }
+}
 
-  getMovieUrl(req: PlaybackRequest): string {
-    if (!req.imdbId || typeof req.imdbId !== 'string' || !req.imdbId.trim()) {
-      throw new Error('ULTRAPLAYER requires a verified IMDb ID.');
+export class NxshaProvider extends BaseTmdbProvider {
+  readonly id = 'nxsha';
+  readonly name = 'NXSHA';
+  readonly baseUrl: string;
+  protected readonly latencyMs = 14;
+  protected readonly healthMessage = 'NXSHA responsive.';
+
+  constructor() {
+    super();
+    const raw = process.env.NXSHA_BASE_URL || 'https://nxsha.space';
+    let sanitized = raw.trim().replace(/\/+$/, '');
+    if (!sanitized.startsWith('http://') && !sanitized.startsWith('https://')) {
+      sanitized = `https://${sanitized}`;
     }
-    return `https://vidcore.io/movie/${req.imdbId.trim()}`;
+    this.baseUrl = sanitized;
   }
 
-  getEpisodeUrl(req: PlaybackRequest): string {
-    if (!req.imdbId || typeof req.imdbId !== 'string' || !req.imdbId.trim()) {
-      throw new Error('ULTRAPLAYER requires a verified IMDb ID.');
-    }
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    return `https://vidcore.io/tv/${req.imdbId.trim()}/${season}/${episode}`;
+  buildMovieUrl(tmdbId: number): string {
+    return `${this.baseUrl}/embed/movie/${tmdbId}`;
   }
 
-  validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    if (!content.imdbId || typeof content.imdbId !== 'string' || !content.imdbId.trim()) {
-      return { valid: false, error: 'ULTRAPLAYER requires a verified IMDb ID.' };
-    }
-    return { valid: true };
-  }
-
-  getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
-  }
-
-  async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 15, message: 'ULTRAPLAYER responsive.' };
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number): string {
+    return `${this.baseUrl}/embed/tv/${tmdbId}/${season}/${episode}`;
   }
 }
 
 export class VidFastProvider implements IPlaybackProvider {
+  private readonly baseUrl = 'https://player.vidfast.vc';
+
   getProviderName(): string {
     return 'VidFast';
   }
@@ -288,46 +335,38 @@ export class VidFastProvider implements IPlaybackProvider {
       version: '1.0.0',
       isConfigured: true,
       isOperational: true,
-      baseUrl: 'https://vidfast.vc',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
+      baseUrl: this.baseUrl,
+      capabilities: defaultCapabilities()
     };
   }
 
   getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for VidFast movie: ${req.tmdbId}`);
-    }
-    return `https://vidfast.vc/movie/${tmdbId}`;
+    const id = resolveTmdbOrImdb(req, 'VidFast');
+    return `${this.baseUrl}/movie/${encodeURIComponent(id)}`;
   }
 
   getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for VidFast TV: ${req.tmdbId}`);
-    }
-    return `https://vidfast.vc/tv/${tmdbId}/${season}/${episode}`;
+    const id = resolveTmdbOrImdb(req, 'VidFast');
+    const { season, episode } = requireSeasonEpisode(req, 'VidFast');
+    return `${this.baseUrl}/tv/${encodeURIComponent(id)}/${season}/${episode}`;
   }
 
   validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for VidFast.' };
+    if (!isValidPositiveInt(content.tmdbId) && !isValidImdbId(content.tmdbId) && !isValidImdbId(content.imdbId)) {
+      return { valid: false, error: 'Valid TMDB ID or IMDb ID (tt...) required for VidFast.' };
+    }
+    if (content.type === 'tv') {
+      const season = Number(content.seasonNumber ?? 1);
+      const episode = Number(content.episodeNumber ?? 1);
+      if (!Number.isInteger(season) || season < 0 || !Number.isInteger(episode) || episode <= 0) {
+        return { valid: false, error: 'Valid season and episode number required for VidFast.' };
+      }
     }
     return { valid: true };
   }
 
   getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
+    return content.type === 'movie' ? this.getMovieUrl(content) : this.getEpisodeUrl(content);
   }
 
   async checkHealth() {
@@ -335,316 +374,90 @@ export class VidFastProvider implements IPlaybackProvider {
   }
 }
 
-export class VidRockProvider implements IPlaybackProvider {
+export class CinemaOSProvider extends BaseTmdbProvider {
+  readonly id = 'cinemaos';
+  readonly name = 'CinemaOS';
+  readonly baseUrl = 'https://cinemaos.tech';
+  protected readonly latencyMs = 14;
+  protected readonly healthMessage = 'CinemaOS responsive.';
+
+  buildMovieUrl(tmdbId: number): string {
+    return `${this.baseUrl}/player/${tmdbId}`;
+  }
+
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number): string {
+    return `${this.baseUrl}/player/${tmdbId}/${season}/${episode}`;
+  }
+}
+
+export class VidRockProvider extends BaseTmdbProvider {
+  readonly id = 'vidrock';
+  readonly name = 'VidRock';
+  readonly baseUrl = 'https://vidrock.net';
+  protected readonly latencyMs = 13;
+  protected readonly healthMessage = 'VidRock responsive.';
+
+  buildMovieUrl(tmdbId: number): string {
+    return `${this.baseUrl}/movie/${tmdbId}`;
+  }
+
+  buildEpisodeUrl(tmdbId: number, season: number, episode: number): string {
+    return `${this.baseUrl}/tv/${tmdbId}/${season}/${episode}`;
+  }
+}
+
+export class UltraPlayerProvider implements IPlaybackProvider {
+  private readonly baseUrl = 'https://vidcore.io';
+
   getProviderName(): string {
-    return 'VidRock';
+    return 'ULTRAPLAYER';
   }
 
   getInfo(): PlaybackProviderInfo {
     return {
-      id: 'vidrock',
-      name: 'VidRock',
+      id: 'ultraplayer',
+      name: 'ULTRAPLAYER',
       version: '1.0.0',
       isConfigured: true,
       isOperational: true,
-      baseUrl: 'https://vidrock.net',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
+      baseUrl: this.baseUrl,
+      capabilities: defaultCapabilities()
     };
   }
 
+  private requireImdb(req: PlaybackRequest): string {
+    if (isValidImdbId(req.imdbId)) return String(req.imdbId).trim().toLowerCase();
+    if (isValidImdbId(req.tmdbId)) return String(req.tmdbId).trim().toLowerCase();
+    throw new Error('A verified IMDb ID is required for ULTRAPLAYER.');
+  }
+
   getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for VidRock movie: ${req.tmdbId}`);
-    }
-    return `https://vidrock.net/movie/${tmdbId}`;
+    return `${this.baseUrl}/movie/${encodeURIComponent(this.requireImdb(req))}`;
   }
 
   getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for VidRock TV: ${req.tmdbId}`);
-    }
-    return `https://vidrock.net/tv/${tmdbId}/${season}/${episode}`;
+    const imdbId = this.requireImdb(req);
+    const { season, episode } = requireSeasonEpisode(req, 'ULTRAPLAYER');
+    return `${this.baseUrl}/tv/${encodeURIComponent(imdbId)}/${season}/${episode}`;
   }
 
   validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for VidRock.' };
+    if (!isValidImdbId(content.imdbId) && !isValidImdbId(content.tmdbId)) {
+      return { valid: false, error: 'A verified IMDb ID is required for ULTRAPLAYER.' };
     }
     return { valid: true };
   }
 
   getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
+    return content.type === 'movie' ? this.getMovieUrl(content) : this.getEpisodeUrl(content);
   }
 
   async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 12, message: 'VidRock responsive.' };
+    return { status: 'operational' as const, latencyMs: 15, message: 'ULTRAPLAYER responsive.' };
   }
 }
 
-export class CinemaOSProvider implements IPlaybackProvider {
-  getProviderName(): string {
-    return 'CinemaOS';
-  }
-
-  getInfo(): PlaybackProviderInfo {
-    return {
-      id: 'cinemaos',
-      name: 'CinemaOS',
-      version: '1.0.0',
-      isConfigured: true,
-      isOperational: true,
-      baseUrl: 'https://cinemaos.tech',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
-    };
-  }
-
-  getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for CinemaOS movie: ${req.tmdbId}`);
-    }
-    return `https://cinemaos.tech/player/${tmdbId}`;
-  }
-
-  getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for CinemaOS TV: ${req.tmdbId}`);
-    }
-    return `https://cinemaos.tech/player/${tmdbId}/${season}/${episode}`;
-  }
-
-  validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for CinemaOS.' };
-    }
-    return { valid: true };
-  }
-
-  getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
-  }
-
-  async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 14, message: 'CinemaOS responsive.' };
-  }
-}
-
-export class VidsparkProvider implements IPlaybackProvider {
-  getProviderName(): string {
-    return 'Vidspark';
-  }
-
-  getInfo(): PlaybackProviderInfo {
-    return {
-      id: 'vidspark',
-      name: 'Vidspark (Primary)',
-      version: '1.0.0',
-      isConfigured: true,
-      isOperational: true,
-      baseUrl: 'https://vidspark.to',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
-    };
-  }
-
-  getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for Vidspark movie: ${req.tmdbId}`);
-    }
-    return `https://vidspark.to/movie/${tmdbId}`;
-  }
-
-  getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for Vidspark TV: ${req.tmdbId}`);
-    }
-    if (!Number.isInteger(season) || season <= 0) {
-      throw new Error(`Invalid season number for Vidspark TV: ${req.seasonNumber}`);
-    }
-    if (!Number.isInteger(episode) || episode <= 0) {
-      throw new Error(`Invalid episode number for Vidspark TV: ${req.episodeNumber}`);
-    }
-    return `https://vidspark.to/tv/${tmdbId}/${season}/${episode}`;
-  }
-
-  validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for Vidspark.' };
-    }
-    if (content.type === 'tv') {
-      const season = Number(content.seasonNumber);
-      const episode = Number(content.episodeNumber);
-      if (!Number.isInteger(season) || season <= 0) {
-        return { valid: false, error: 'Valid season number required for Vidspark TV.' };
-      }
-      if (!Number.isInteger(episode) || episode <= 0) {
-        return { valid: false, error: 'Valid episode number required for Vidspark TV.' };
-      }
-    }
-    return { valid: true };
-  }
-
-  getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
-  }
-
-  async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 10, message: 'Vidspark primary gateway responsive.' };
-  }
-}
-
-export class CinezoServerProvider implements IPlaybackProvider {
-  getProviderName(): string {
-    return 'Cinezo';
-  }
-
-  getInfo(): PlaybackProviderInfo {
-    return {
-      id: 'cinezo',
-      name: 'Cinezo',
-      version: '1.0.0',
-      isConfigured: true,
-      isOperational: true,
-      baseUrl: 'https://player.cinezo.live',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
-    };
-  }
-
-  getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for Cinezo movie: ${req.tmdbId}`);
-    }
-    return `https://player.cinezo.live/embed/movie/${tmdbId}?setting=true&servericon=true`;
-  }
-
-  getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for Cinezo TV: ${req.tmdbId}`);
-    }
-    return `https://player.cinezo.live/embed/tv/${tmdbId}/${season}/${episode}?setting=true&servericon=true`;
-  }
-
-  validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for Cinezo.' };
-    }
-    return { valid: true };
-  }
-
-  getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
-  }
-
-  async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 10, message: 'Cinezo primary provider configured.' };
-  }
-}
-
-export class CinesrcServerProvider implements IPlaybackProvider {
-  getProviderName(): string {
-    return 'Cinesrc';
-  }
-
-  getInfo(): PlaybackProviderInfo {
-    return {
-      id: 'cinesrc',
-      name: 'Cinesrc',
-      version: '1.0.0',
-      isConfigured: true,
-      isOperational: true,
-      baseUrl: 'https://cinesrc.st',
-      capabilities: {
-        supportsIframeEmbed: true,
-        supportsDirectStream: false,
-        supportsEpisodeNavigation: true,
-        supportsSubtitles: true,
-        supportsCustomHeaders: false
-      }
-    };
-  }
-
-  getMovieUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for Cinesrc movie: ${req.tmdbId}`);
-    }
-    return `https://cinesrc.st/embed/movie/${tmdbId}`;
-  }
-
-  getEpisodeUrl(req: PlaybackRequest): string {
-    const tmdbId = Number(req.tmdbId);
-    const season = Number(req.seasonNumber || 1);
-    const episode = Number(req.episodeNumber || 1);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      throw new Error(`Invalid TMDB ID for Cinesrc TV: ${req.tmdbId}`);
-    }
-    return `https://cinesrc.st/embed/tv/${tmdbId}?s=${season}&e=${episode}`;
-  }
-
-  validatePlaybackRequest(content: PlaybackRequest): { valid: boolean; error?: string } {
-    const tmdbId = Number(content.tmdbId);
-    if (!Number.isInteger(tmdbId) || tmdbId <= 0) {
-      return { valid: false, error: 'Valid TMDB ID required for Cinesrc.' };
-    }
-    return { valid: true };
-  }
-
-  getPlaybackUrl(content: PlaybackRequest): string {
-    if (content.type === 'movie') return this.getMovieUrl(content);
-    return this.getEpisodeUrl(content);
-  }
-
-  async checkHealth() {
-    return { status: 'operational' as const, latencyMs: 12, message: 'Cinesrc alternative provider configured.' };
-  }
-}
+const RETIRED_PROVIDER_IDS = new Set(['vidcore', 'moviesapi', 'vidspark', 'strigil']);
 
 class PlaybackService {
   private providers: Map<string, IPlaybackProvider> = new Map();
@@ -653,17 +466,37 @@ class PlaybackService {
   constructor() {
     this.providers.set('cinezo', new CinezoServerProvider());
     this.providers.set('cinesrc', new CinesrcServerProvider());
-    this.providers.set('vidspark', new VidsparkProvider());
+    this.providers.set('vidy', new VidyServerProvider());
+    this.providers.set('vidzen', new VidZenServerProvider());
+    this.providers.set('apiplayer', new APIPlayerServerProvider());
+    this.providers.set('yapgrid', new YapgridServerProvider());
     this.providers.set('nxsha', new NxshaProvider());
-    this.providers.set('vidcore', new VidCoreProvider());
     this.providers.set('vidfast', new VidFastProvider());
     this.providers.set('cinemaos', new CinemaOSProvider());
     this.providers.set('vidrock', new VidRockProvider());
     this.providers.set('ultraplayer', new UltraPlayerProvider());
   }
 
+  resolveProviderId(providerId: string | undefined, contentType: 'movie' | 'tv' = 'movie'): string {
+    const fallback = contentType === 'tv' ? 'cinesrc' : this.defaultProvider;
+    if (!providerId || typeof providerId !== 'string') return fallback;
+    const normalized = providerId.trim().toLowerCase();
+    if (!normalized || RETIRED_PROVIDER_IDS.has(normalized)) return fallback;
+    if (
+      normalized.includes('vidcore') ||
+      normalized.includes('moviesapi') ||
+      normalized.includes('vidspark') ||
+      normalized.includes('strigil')
+    ) {
+      return fallback;
+    }
+    if (this.providers.has(normalized)) return normalized;
+    return normalized;
+  }
+
   getProviderName(providerId?: string): string {
-    const provider = this.providers.get(providerId || this.defaultProvider);
+    const resolved = this.resolveProviderId(providerId, 'movie');
+    const provider = this.providers.get(resolved);
     return provider ? provider.getProviderName() : 'Unknown';
   }
 
@@ -672,8 +505,11 @@ class PlaybackService {
   }
 
   async getPlayback(req: PlaybackRequest): Promise<PlaybackResult> {
-    const defaultForType = req.type === 'tv' ? 'cinesrc' : this.defaultProvider;
-    const providerId = req.provider || defaultForType;
+    if (isAvengersDoomsday(req.tmdbId, req.title, req.imdbId, req.type)) {
+      throw new Error(`AVENGERS_DOOMSDAY_LOCKED: ${AVENGERS_DOOMSDAY_LOCK_MESSAGE}`);
+    }
+
+    const providerId = this.resolveProviderId(req.provider, req.type);
     const provider = this.providers.get(providerId);
 
     if (!provider) {
@@ -686,13 +522,21 @@ class PlaybackService {
     }
 
     const embedUrl = provider.getPlaybackUrl(req);
-    const sessionId = `pb_${providerId}_${req.type}_${req.tmdbId}_${req.seasonNumber || 1}_${req.episodeNumber || 1}_${Date.now()}`;
+    const numericTmdb = isValidPositiveInt(req.tmdbId) ? Number(req.tmdbId) : undefined;
+    const normalizedImdb = isValidImdbId(req.imdbId)
+      ? String(req.imdbId).trim().toLowerCase()
+      : isValidImdbId(req.tmdbId)
+      ? String(req.tmdbId).trim().toLowerCase()
+      : undefined;
+    const idTag = numericTmdb ?? normalizedImdb ?? 'unknown';
+    const sessionId = `pb_${providerId}_${req.type}_${idTag}_${req.seasonNumber || 1}_${req.episodeNumber || 1}_${Date.now()}`;
 
     return {
       provider: providerId,
       providerName: provider.getProviderName(),
       embedUrl,
-      tmdbId: req.tmdbId,
+      tmdbId: numericTmdb,
+      imdbId: normalizedImdb,
       type: req.type,
       seasonNumber: req.seasonNumber,
       episodeNumber: req.episodeNumber,

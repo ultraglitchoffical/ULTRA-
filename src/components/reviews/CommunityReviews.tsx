@@ -63,7 +63,7 @@ export const CommunityReviews: React.FC<CommunityReviewsProps> = ({ type, tmdbId
 
   return (
     <div className="space-y-5 pt-8 border-t border-slate-800/80">
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <div data-tv-zone="reviews-header" className="flex items-center justify-between flex-wrap gap-3">
         <div className="flex items-center gap-2.5">
           <div className="p-2 rounded-xl bg-white/20 text-white border border-white/30">
             <MessageSquare className="w-5 h-5" />
@@ -92,7 +92,7 @@ export const CommunityReviews: React.FC<CommunityReviewsProps> = ({ type, tmdbId
           <p className="text-xs text-slate-500">Be the first to rate and review this title directly on TMDB!</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div data-tv-zone="reviews-list" className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {reviews.map((rev) => {
             const isExpanded = expandedReviewId === rev.id;
             const isLong = rev.content.length > 280;

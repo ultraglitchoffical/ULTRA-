@@ -161,6 +161,7 @@ export const AdminModerationDrawer: React.FC<AdminModerationDrawerProps> = ({
       className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
+      data-tv-modal="true"
       aria-label="Community 4K Moderation Console"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
@@ -192,6 +193,7 @@ export const AdminModerationDrawer: React.FC<AdminModerationDrawerProps> = ({
           <button
             type="button"
             onClick={onClose}
+            data-tv-modal-close="true"
             className={`w-10 h-10 rounded-lg border inline-flex items-center justify-center cursor-pointer ${
               isLight ? 'border-black/15 hover:bg-black/5' : 'border-white/15 hover:bg-white/10'
             }`}

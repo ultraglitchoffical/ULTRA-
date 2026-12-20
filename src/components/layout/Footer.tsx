@@ -19,7 +19,13 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   const [isLanguageModalOpen, setIsLanguageModalOpen] = useState(false);
 
   return (
-    <footer className="w-full border-t border-[var(--ultra-border-subtle)] bg-[var(--ultra-bg-secondary)] mt-auto relative z-10 text-[var(--ultra-text-primary)]">
+    <footer
+      className={`w-full border-t mt-auto relative z-10 text-[var(--ultra-text-primary)] backdrop-blur-md ${
+        isLight
+          ? 'border-black/[0.08] bg-gradient-to-b from-transparent via-white/45 to-white/75'
+          : 'border-white/[0.06] bg-gradient-to-b from-transparent via-black/20 to-black/45'
+      }`}
+    >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
         <div className="grid grid-cols-1 md:grid-cols-4 gap-8 md:gap-12 mb-12">
           
@@ -62,6 +68,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li><button onClick={() => onNavigate('/series')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Series</button></li>
               <li><button onClick={() => onNavigate('/4k-discovery')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">4K Discovery</button></li>
               <li><button onClick={() => onNavigate('/4k-watch-test')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">4K Watch Test</button></li>
+              <li><button onClick={() => onNavigate('/browse-providers')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Browse by Provider</button></li>
               <li><button onClick={() => onNavigate('/genres')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Genres</button></li>
               <li><button onClick={() => onNavigate('/party')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Watch Party</button></li>
             </ul>

@@ -196,7 +196,7 @@ export const WatchQueuePage: React.FC<{ onNavigate: (path: string) => void }> = 
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div data-tv-zone="queue-header-actions" className="flex flex-wrap items-center gap-2.5">
           <button
             onClick={() => {
               setIsSmartQueueMode((prev) => {
@@ -262,6 +262,7 @@ export const WatchQueuePage: React.FC<{ onNavigate: (path: string) => void }> = 
         <div
           ref={queueNav.containerRef}
           {...queueNav.containerProps}
+          data-tv-zone="queue-list"
           role="list"
           aria-label="Watch Queue"
           className="space-y-3"
@@ -392,7 +393,7 @@ export const WatchQueuePage: React.FC<{ onNavigate: (path: string) => void }> = 
           })}
         </div>
       ) : (
-        <div className="py-20 px-6 rounded-3xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] text-center max-w-xl mx-auto space-y-4">
+        <div data-tv-zone="queue-empty" className="py-20 px-6 rounded-3xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] text-center max-w-xl mx-auto space-y-4">
           <div className="w-16 h-16 rounded-2xl bg-[var(--ultra-accent-surface)] border border-[var(--ultra-accent)]/20 text-[var(--ultra-accent)] flex items-center justify-center mx-auto">
             <ListOrdered className="w-8 h-8" />
           </div>

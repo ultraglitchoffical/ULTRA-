@@ -9,7 +9,8 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { SafeImage } from '../components/ui/SafeImage';
 import { ContentItem } from '../types';
-import { resolveTmdbImageUrl, getContentDetailPath, getWatchPath } from '../utils/mediaUrl';
+import { getContentDetailPath, getWatchPath } from '../utils/mediaUrl';
+import { getOptimizedImageUrl, useBackdropQuality } from '../utils/performance';
 import {
   batchResolveClassifications,
   filterCatalogForPolicy,
@@ -52,6 +53,7 @@ export const DoubleFeaturePage: React.FC<{ onNavigate: (path: string) => void }>
   const { addToWatchQueue, isInWatchQueue } = useUserData();
   const { activeAgePolicy } = useAuth();
   const { showToast } = useToast();
+  const { resolvedQuality } = useBackdropQuality();
 
   const [activeTab, setActiveTab] = useState<'double' | 'triple'>('double');
   const [selectedMood, setSelectedMood] = useState<string>('all');
@@ -251,7 +253,10 @@ export const DoubleFeaturePage: React.FC<{ onNavigate: (path: string) => void }>
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto">
+        <div
+          data-tv-zone="double-header-controls"
+          className="flex flex-wrap items-center gap-2.5 self-start lg:self-auto"
+        >
           <div className="flex items-center gap-1 p-1 rounded-xl bg-[var(--ultra-surface-primary)] border border-[var(--ultra-border-subtle)]">
             <button
               onClick={() => setActiveTab('double')}
@@ -287,7 +292,10 @@ export const DoubleFeaturePage: React.FC<{ onNavigate: (path: string) => void }>
       </div>
 
       {/* Mood / Genre Filter Strip */}
-      <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+      <div
+        data-tv-zone="double-mood-strip"
+        className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1"
+      >
         {MOOD_PRESETS.map((m) => (
           <button
             key={m.id}
@@ -330,7 +338,10 @@ export const DoubleFeaturePage: React.FC<{ onNavigate: (path: string) => void }>
                   </p>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0">
+                <div
+                  data-tv-zone={`double-plan-header-${plan.id}`}
+                  className="flex flex-wrap items-center gap-2 self-start sm:self-auto shrink-0"
+                >
                   <button
                     onClick={() =>
                       onNavigate(
@@ -355,9 +366,12 @@ export const DoubleFeaturePage: React.FC<{ onNavigate: (path: string) => void }>
                 </div>
               </div>
 
-              <div className={`grid grid-cols-1 ${plan.items.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'} gap-5`}>
+              <div
+                data-tv-zone={`double-plan-items-${plan.id}`}
+                className={`grid grid-cols-1 ${plan.items.length === 2 ? 'md:grid-cols-2' : 'md:grid-cols-3'} gap-5`}
+              >
                 {plan.items.map((entry, idx) => {
-                  const imgSrc = resolveTmdbImageUrl(entry.item.backdropPath || entry.item.posterPath, 'w780');
+                  const imgSrc = getOptimizedImageUrl(entry.item.backdropPath || entry.item.posterPath, 'backdrop', resolvedQuality);
                   return (
                     <div
                       key={`entry_${entry.item.id}_${idx}`}

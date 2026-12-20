@@ -2,7 +2,6 @@
 
 import { WatchPartyPlayerAdapter, ProviderSyncCapabilities } from './WatchPartyPlayerAdapter';
 import { VidZenWatchPartyAdapter } from './VidZenWatchPartyAdapter';
-import { MoviesApiWatchPartyAdapter } from './MoviesApiWatchPartyAdapter';
 
 export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
   {
@@ -10,20 +9,6 @@ export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
     name: 'VidZen',
     badge: 'Sync Adapter',
     desc: 'Bidirectional play/pause/seek/status postMessage adapter implemented for https://vidzen.fun (external runtime behavior verified per session).',
-    supported: true,
-    supportsPlayPause: true,
-    supportsSeek: true,
-    supportsTimeUpdates: true,
-    supportsDuration: true,
-    supportsEpisodeTransitions: false,
-    supportsPlayerCommands: true,
-    verificationStatus: 'adapter_implemented_external_unverified'
-  },
-  {
-    id: 'moviesapi',
-    name: 'MoviesAPI.to',
-    badge: 'Sync Adapter',
-    desc: 'Bidirectional play/pause/seek/status postMessage adapter implemented for https://moviesapi.to (external runtime behavior verified per session).',
     supported: true,
     supportsPlayPause: true,
     supportsSeek: true,
@@ -66,7 +51,7 @@ export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
 export function isWatchPartySupportedProvider(providerId?: string): boolean {
   if (!providerId) return false;
   const p = providerId.toLowerCase();
-  return p === 'vidzen' || p === 'moviesapi';
+  return p === 'vidzen';
 }
 
 export function getWatchPartyProviderCapability(providerId?: string): ProviderSyncCapabilities | undefined {
@@ -83,9 +68,6 @@ export function createWatchPartyAdapter(
 
   if (normalized === 'vidzen') {
     return new VidZenWatchPartyAdapter(iframe);
-  }
-  if (normalized === 'moviesapi') {
-    return new MoviesApiWatchPartyAdapter(iframe);
   }
 
   console.warn(`[WatchPartyAdapterFactory] Provider "${providerId}" is not enabled for synchronized Watch Party playback.`);

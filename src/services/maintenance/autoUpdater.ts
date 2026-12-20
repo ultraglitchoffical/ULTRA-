@@ -228,18 +228,17 @@ class AutoUpdaterEngine {
     }
   }
 
+  private visibilityHandler: (() => void) | null = null;
+  private visibilityResumeTimer: ReturnType<typeof setTimeout> | null = null;
+
   /**
    * Opportunistic background update checker
    * Respects tab visibility, battery/network state, and throttles intervals
    */
   private setupOpportunisticPolling(): void {
     const runCheck = async () => {
-      // 1. Skip check if document is hidden to conserve CPU & battery
       if (document.hidden) return;
-
-      // 2. Skip check if device is offline
       if (typeof navigator !== 'undefined' && !navigator.onLine) return;
-
       if (this.isChecking) return;
       this.isChecking = true;
 
@@ -257,20 +256,29 @@ class AutoUpdaterEngine {
           }
         }
       } catch {
-        // Silent opportunistic fail (no user interruption)
+        // Silent opportunistic fail
       } finally {
         this.isChecking = false;
       }
     };
 
-    // Run check when tab becomes visible again after being hidden
-    document.addEventListener('visibilitychange', () => {
+    if (this.visibilityHandler) {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+    }
+    this.visibilityHandler = () => {
       if (!document.hidden) {
-        setTimeout(runCheck, 2000);
+        if (this.visibilityResumeTimer) clearTimeout(this.visibilityResumeTimer);
+        this.visibilityResumeTimer = setTimeout(runCheck, 2000);
+      } else if (this.visibilityResumeTimer) {
+        clearTimeout(this.visibilityResumeTimer);
+        this.visibilityResumeTimer = null;
       }
-    });
+    };
+    document.addEventListener('visibilitychange', this.visibilityHandler);
 
-    // Check periodically with 10-minute cadence
+    if (this.checkIntervalTimer) {
+      clearInterval(this.checkIntervalTimer);
+    }
     this.checkIntervalTimer = setInterval(runCheck, 10 * 60 * 1000);
   }
 

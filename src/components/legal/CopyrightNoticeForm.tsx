@@ -176,7 +176,7 @@ export const CopyrightNoticeForm: React.FC = () => {
           </ol>
         </div>
 
-        <div className="pt-4 flex flex-wrap items-center gap-3">
+        <div className="pt-4 flex flex-wrap items-center gap-3" data-tv-zone="legal-copyright-receipt-actions">
           <button
             onClick={() => window.print()}
             className="px-4 py-2 rounded-xl bg-[var(--ultra-bg-primary)] border border-[var(--ultra-border-subtle)] text-xs font-bold text-[var(--ultra-text-primary)] hover:bg-white/5 transition-colors flex items-center gap-2 cursor-pointer"
@@ -224,7 +224,7 @@ export const CopyrightNoticeForm: React.FC = () => {
         </p>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6 text-xs sm:text-sm">
+      <form onSubmit={handleSubmit} className="space-y-6 text-xs sm:text-sm" data-tv-zone="legal-copyright-form">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div className="space-y-1.5">
             <label className="font-bold text-[var(--ultra-text-primary)] flex items-center gap-1">

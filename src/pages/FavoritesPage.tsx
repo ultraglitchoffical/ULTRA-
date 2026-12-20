@@ -8,6 +8,7 @@ import { CardSkeleton, EmptyState } from '../components/ui/RatingBadge';
 import { ContentItem } from '../types/index';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
+import { usePageDefaultAtmosphere } from '../context/HeroAtmosphereContext';
 
 export const FavoritesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   const { favorites } = useUserData();
@@ -43,6 +44,8 @@ export const FavoritesPage: React.FC<{ onNavigate: (path: string) => void }> = (
     itemCount: items.length
   });
 
+  usePageDefaultAtmosphere(items[0], 'collection');
+
   return (
     <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-6">
       {/* Header */}
@@ -77,6 +80,7 @@ export const FavoritesPage: React.FC<{ onNavigate: (path: string) => void }> = (
         <div
           ref={gridNav.containerRef}
           {...gridNav.containerProps}
+          data-tv-group="grid"
           role="list"
           aria-label="Favorite titles"
           className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 sm:gap-4"
@@ -92,13 +96,15 @@ export const FavoritesPage: React.FC<{ onNavigate: (path: string) => void }> = (
           ))}
         </div>
       ) : (
-        <EmptyState
-          title="No Favorites Added Yet"
-          description="Click the Heart icon on any movie or series to mark it as one of your all-time favorites."
-          actionText="Discover Top Rated Movies"
-          onAction={() => onNavigate('/movies')}
-          icon={<Heart className="w-8 h-8 text-white fill-rose-400" />}
-        />
+        <div data-tv-zone="favorites-empty">
+          <EmptyState
+            title="No Favorites Added Yet"
+            description="Click the Heart icon on any movie or series to mark it as one of your all-time favorites."
+            actionText="Discover Top Rated Movies"
+            onAction={() => onNavigate('/movies')}
+            icon={<Heart className="w-8 h-8 text-white fill-rose-400" />}
+          />
+        </div>
       )}
     </div>
   );

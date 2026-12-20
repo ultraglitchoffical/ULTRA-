@@ -1,7 +1,7 @@
 // ULTRA+ Title Artwork & Dynamic Logo Component
 // Renders official TMDB transparent title artwork with fallback to styled Nebula display typography
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useTheme } from '../../context/ThemeContext';
 
 interface TitleArtworkProps {
@@ -20,6 +20,9 @@ export const TitleArtwork: React.FC<TitleArtworkProps> = ({
   tag: Tag = 'h1'
 }) => {
   const [logoFailed, setLogoFailed] = useState(false);
+  useEffect(() => {
+    setLogoFailed(false);
+  }, [logoPath]);
   const { themeMode } = useTheme();
   const isLight = themeMode === 'white' || themeMode === 'pearl';
 

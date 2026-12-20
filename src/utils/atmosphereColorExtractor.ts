@@ -43,15 +43,15 @@ const FALLBACK_PALETTES: AtmospherePalette[] = [
     gradientStyle: 'radial-gradient(circle at 50% 20%, rgba(140, 32, 55, 0.78) 0%, rgba(85, 18, 35, 0.5) 50%, transparent 85%)'
   },
   {
-    primary: 'rgb(24, 110, 95)',
-    secondary: 'rgb(14, 65, 58)',
-    accent: 'rgb(48, 185, 160)',
-    primaryHex: '#186e5f',
-    secondaryHex: '#0e413a',
-    glowRgba: 'rgba(24, 110, 95, 0.78)',
-    ambientRgba: 'rgba(24, 110, 95, 0.45)',
-    deepRgba: 'rgba(24, 110, 95, 0.20)',
-    gradientStyle: 'radial-gradient(circle at 50% 20%, rgba(24, 110, 95, 0.78) 0%, rgba(14, 65, 58, 0.5) 50%, transparent 85%)'
+    primary: 'rgb(42, 46, 56)',
+    secondary: 'rgb(22, 24, 30)',
+    accent: 'rgb(98, 106, 124)',
+    primaryHex: '#2a2e38',
+    secondaryHex: '#16181e',
+    glowRgba: 'rgba(42, 46, 56, 0.72)',
+    ambientRgba: 'rgba(28, 31, 38, 0.48)',
+    deepRgba: 'rgba(18, 20, 24, 0.28)',
+    gradientStyle: 'radial-gradient(circle at 50% 20%, rgba(42, 46, 56, 0.65) 0%, rgba(22, 24, 30, 0.55) 55%, transparent 88%)'
   },
   {
     primary: 'rgb(115, 45, 155)',
@@ -186,6 +186,9 @@ function createCinematicPalette(dominantRgb: [number, number, number], secondary
 
 export function getFallbackPalette(seed: string | number = 'default'): AtmospherePalette {
   const str = String(seed);
+  if (str === 'global_cinema' || str === 'default' || str === '') {
+    return FALLBACK_PALETTES[2];
+  }
   let hash = 0;
   for (let i = 0; i < str.length; i++) {
     hash = (hash << 5) - hash + str.charCodeAt(i);
@@ -212,18 +215,32 @@ export async function extractAtmospherePalette(imageUrl: string, cacheKey?: stri
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
-    
+    img.decoding = 'async';
+    let settled = false;
+
+    const cleanupImg = () => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+    };
+
     // Fallback timer in case image hangs or CORS is blocked
     const timeout = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanupImg();
       const fallback = getFallbackPalette(key);
       paletteCache.set(key, fallback);
       resolve(fallback);
     }, 1200);
 
     img.onload = () => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
+      let canvas: HTMLCanvasElement | null = null;
       try {
-        const canvas = document.createElement('canvas');
+        canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d', { willReadFrequently: true });
         if (!ctx) {
           const fallback = getFallbackPalette(key);
@@ -245,22 +262,20 @@ export async function extractAtmospherePalette(imageUrl: string, cacheKey?: stri
         // Color quantization / binning (filter out extreme blacks & whites)
         const colorBuckets: { [bucketKey: string]: { r: number; g: number; b: number; count: number; sat: number } } = {};
         
-        for (let i = 0; i < data.length; i += 16) { // step by 4 pixels (16 bytes)
+        for (let i = 0; i < data.length; i += 16) {
           const r = data[i];
           const g = data[i + 1];
           const b = data[i + 2];
           const a = data[i + 3];
 
-          if (a < 128) continue; // skip transparent
+          if (a < 128) continue;
 
-          // Skip pure black/white noise
           const brightness = (r + g + b) / 3;
           if (brightness < 18 || brightness > 238) continue;
 
           const [, s] = rgbToHsl(r, g, b);
-          if (s < 12) continue; // skip dull grays
+          if (s < 12) continue;
 
-          // Quantize into 32-value bins
           const qR = Math.floor(r / 32) * 32;
           const qG = Math.floor(g / 32) * 32;
           const qB = Math.floor(b / 32) * 32;
@@ -274,7 +289,6 @@ export async function extractAtmospherePalette(imageUrl: string, cacheKey?: stri
           }
         }
 
-        // Score buckets by count * saturation weight for cinematic vibrancy
         const sorted = Object.values(colorBuckets).sort((a, b) => {
           const scoreA = a.count * Math.pow(a.sat / 50, 1.3);
           const scoreB = b.count * Math.pow(b.sat / 50, 1.3);
@@ -305,11 +319,21 @@ export async function extractAtmospherePalette(imageUrl: string, cacheKey?: stri
         const fallback = getFallbackPalette(key);
         paletteCache.set(key, fallback);
         resolve(fallback);
+      } finally {
+        if (canvas) {
+          canvas.width = 0;
+          canvas.height = 0;
+          canvas = null;
+        }
+        cleanupImg();
       }
     };
 
     img.onerror = () => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
+      cleanupImg();
       const fallback = getFallbackPalette(key);
       paletteCache.set(key, fallback);
       resolve(fallback);

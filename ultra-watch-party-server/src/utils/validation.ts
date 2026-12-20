@@ -28,12 +28,23 @@ export function sanitizeAvatarUrl(raw: unknown): string | undefined {
   if (typeof raw !== 'string') return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (trimmed.startsWith('data:image/')) {
-    return trimmed.slice(0, 2000);
+
+  // Allow compact built-in Watch Party preset avatar tokens (e.g. preset:crimson)
+  if (/^preset:[a-z0-9_-]{2,24}$/.test(trimmed)) {
+    return trimmed;
   }
+
+  // Allow strictly safe raster data URIs up to ~64KB (reject SVG/scripts/HTML)
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
+    return trimmed.length <= 65_536 ? trimmed : undefined;
+  }
+
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+    if (
+      parsed.protocol === 'https:' ||
+      (parsed.protocol === 'http:' && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1'))
+    ) {
       return trimmed.slice(0, 500);
     }
   } catch {
@@ -149,8 +160,9 @@ export function validateCreateRoomInput(body: unknown): { valid: true; data: Cre
       globalCameraAllowed: raw.globalCameraAllowed !== false,
       followersCanControlPlayback: Boolean(raw.followersCanControlPlayback),
       lockWhenStarted: Boolean(raw.lockWhenStarted),
+      autoFullscreenOnJoin: Boolean(raw.autoFullscreenOnJoin),
       maxParticipants: Number.isFinite(Number(raw.maxParticipants))
-        ? Math.max(2, Math.min(50, Math.floor(Number(raw.maxParticipants))))
+        ? Math.max(2, Math.min(1000, Math.floor(Number(raw.maxParticipants))))
         : undefined
     }
   };

@@ -154,7 +154,10 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto w-full sm:w-auto">
+        <div
+          data-tv-zone="compare-header-controls"
+          className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto w-full sm:w-auto"
+        >
           {selectedItems.length >= 2 && (
             <button
               onClick={() => {
@@ -185,16 +188,17 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
               {searchPolicy.filteredItems.length > 0 && (
                 <div className="absolute top-full mt-2 left-0 right-0 z-50 rounded-xl bg-[var(--ultra-surface-modal)] border border-[var(--ultra-border-default)] shadow-2xl p-1 space-y-1 max-h-60 overflow-y-auto">
                   {searchPolicy.filteredItems.map((res) => (
-                    <div
+                    <button
                       key={`cmp_res_${res.type}_${res.id}`}
+                      type="button"
                       onClick={() => void handleAddItem(res)}
-                      className="p-2 rounded-lg hover:bg-[var(--ultra-surface-secondary)] cursor-pointer flex items-center justify-between text-xs text-[var(--ultra-text-primary)]"
+                      className="w-full p-2 rounded-lg hover:bg-[var(--ultra-surface-secondary)] cursor-pointer flex items-center justify-between text-left text-xs text-[var(--ultra-text-primary)]"
                     >
                       <span className="truncate font-semibold">
                         {res.title} ({res.type === 'tv' ? 'Series' : 'Film'})
                       </span>
                       <Plus className="w-3.5 h-3.5 text-[var(--ultra-accent)] shrink-0 ml-2" />
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -205,7 +209,7 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
 
       {/* Comparison Columns Matrix */}
       {visibleSelectedItems.length > 0 ? (
-        <div className={`grid ${gridClass} gap-6`}>
+        <div data-tv-zone="compare-matrix" className={`grid ${gridClass} gap-6`}>
           {visibleSelectedItems.map((item) => {
             const posterSrc = resolveTmdbImageUrl(item.posterPath, 'w500');
             const releaseYear = item.releaseDate ? new Date(item.releaseDate).getFullYear() : item.year;

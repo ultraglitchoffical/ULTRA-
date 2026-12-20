@@ -5,6 +5,7 @@ import { supabase, isSupabaseConfigured } from '../lib/supabase';
 import {
   WatchPartyData,
   WatchPartyPublicSummary,
+  WatchPartyDirectorySummary,
   WatchPartyRoomPreview,
   WatchPartyChatMessage,
   WatchPartyPermissions,
@@ -24,7 +25,22 @@ import { api } from './api';
 
 const GUEST_ID_KEY = 'ultra_wp_guest_id';
 const GUEST_NAME_KEY = 'ultra_wp_guest_name';
+const GUEST_AVATAR_KEY = 'ultra_wp_guest_avatar';
 const ROOM_TOKEN_STORAGE_PREFIX = 'ultra_wp_room_session_v1:';
+
+function sanitizeAvatarClient(candidate?: string | null): string | undefined {
+  if (!candidate || typeof candidate !== 'string') return undefined;
+  const trimmed = candidate.trim();
+  if (!trimmed) return undefined;
+  if (/^preset:[a-z0-9_-]{2,24}$/i.test(trimmed)) return trimmed.toLowerCase();
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed) && trimmed.length <= 65536) {
+    return trimmed;
+  }
+  if ((trimmed.startsWith('https://') || trimmed.startsWith('http://localhost') || trimmed.startsWith('http://127.0.0.1')) && trimmed.length <= 500) {
+    return trimmed;
+  }
+  return undefined;
+}
 
 export interface WatchPartySessionRecord {
   roomId: string;
@@ -58,9 +74,14 @@ export class WatchPartyService {
     return watchPartySocketClient.subscribeConnectionState(cb);
   }
 
-  getOrCreateGuestIdentity(preferredName?: string, agePolicy?: ProfileAgePolicy): WatchPartyIdentity {
+  getOrCreateGuestIdentity(
+    preferredName?: string,
+    agePolicy?: ProfileAgePolicy,
+    preferredAvatar?: string | null
+  ): WatchPartyIdentity {
     let guestId = '';
     let storedName = '';
+    let storedAvatar: string | undefined;
     if (typeof window !== 'undefined') {
       try {
         guestId = sessionStorage.getItem(GUEST_ID_KEY) || localStorage.getItem(GUEST_ID_KEY) || '';
@@ -70,6 +91,7 @@ export class WatchPartyService {
           localStorage.setItem(GUEST_ID_KEY, guestId);
         }
         storedName = localStorage.getItem(GUEST_NAME_KEY) || '';
+        storedAvatar = sanitizeAvatarClient(localStorage.getItem(GUEST_AVATAR_KEY));
       } catch {
         guestId = `guest_${Date.now().toString(36)}`;
       }
@@ -84,10 +106,16 @@ export class WatchPartyService {
       } catch {}
     }
 
+    const resolvedAvatar =
+      preferredAvatar === null
+        ? undefined
+        : sanitizeAvatarClient(preferredAvatar) ?? storedAvatar;
+
     return {
       id: guestId,
       profileId: guestId,
       name: finalName,
+      avatar: resolvedAvatar,
       isGuest: true,
       agePolicy
     };
@@ -97,6 +125,27 @@ export class WatchPartyService {
     if (typeof window === 'undefined' || !name.trim()) return;
     try {
       localStorage.setItem(GUEST_NAME_KEY, name.trim().slice(0, 48));
+    } catch {}
+  }
+
+  getStoredGuestAvatar(): string | undefined {
+    if (typeof window === 'undefined') return undefined;
+    try {
+      return sanitizeAvatarClient(localStorage.getItem(GUEST_AVATAR_KEY));
+    } catch {
+      return undefined;
+    }
+  }
+
+  saveGuestAvatar(avatar?: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+      const clean = sanitizeAvatarClient(avatar);
+      if (clean) {
+        localStorage.setItem(GUEST_AVATAR_KEY, clean);
+      } else {
+        localStorage.removeItem(GUEST_AVATAR_KEY);
+      }
     } catch {}
   }
 
@@ -120,16 +169,9 @@ export class WatchPartyService {
       };
     } | null | undefined,
     agePolicy?: ProfileAgePolicy,
-    guestPreferredName?: string
+    guestPreferredName?: string,
+    guestPreferredAvatar?: string | null
   ): WatchPartyIdentity {
-    const safeUrl = (candidate?: string | null): string | undefined => {
-      if (!candidate || typeof candidate !== 'string') return undefined;
-      const trimmed = candidate.trim();
-      return trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('data:image/')
-        ? trimmed
-        : undefined;
-    };
-
     if (user?.id) {
       const showWpIdentity = activeProfile?.privacySettings?.showWatchPartyIdentity !== false;
       const wpId = showWpIdentity ? activeProfile?.watchPartyIdentity : undefined;
@@ -146,11 +188,11 @@ export class WatchPartyService {
       }
 
       const resolvedAvatar =
-        wpId?.avatarType === 'temporary' && safeUrl(wpId.temporaryAvatarUrl)
-          ? safeUrl(wpId.temporaryAvatarUrl)
-          : safeUrl(activeProfile?.customAvatarUrl) ||
-            safeUrl(activeProfile?.avatar) ||
-            safeUrl(user.avatar);
+        wpId?.avatarType === 'temporary' && sanitizeAvatarClient(wpId.temporaryAvatarUrl)
+          ? sanitizeAvatarClient(wpId.temporaryAvatarUrl)
+          : sanitizeAvatarClient(activeProfile?.customAvatarUrl) ||
+            sanitizeAvatarClient(activeProfile?.avatar) ||
+            sanitizeAvatarClient(user.avatar);
 
       return {
         id: user.id,
@@ -162,7 +204,7 @@ export class WatchPartyService {
       };
     }
 
-    return this.getOrCreateGuestIdentity(guestPreferredName, agePolicy);
+    return this.getOrCreateGuestIdentity(guestPreferredName, agePolicy, guestPreferredAvatar);
   }
 
   getStoredGuestName(): string {
@@ -385,6 +427,7 @@ export class WatchPartyService {
     globalCameraAllowed?: boolean;
     followersCanControlPlayback?: boolean;
     lockWhenStarted?: boolean;
+    autoFullscreenOnJoin?: boolean;
     maxParticipants?: number;
     hostAgePolicy?: ProfileAgePolicy;
   }): Promise<WatchPartyData> {
@@ -433,6 +476,7 @@ export class WatchPartyService {
         globalCameraAllowed: params.globalCameraAllowed,
         followersCanControlPlayback: params.followersCanControlPlayback,
         lockWhenStarted: params.lockWhenStarted,
+        autoFullscreenOnJoin: params.autoFullscreenOnJoin,
         maxParticipants: params.maxParticipants
       })
     });
@@ -556,17 +600,41 @@ export class WatchPartyService {
     return res.rooms || [];
   }
 
+  async getPublicDirectoryState(): Promise<{
+    rooms: WatchPartyPublicSummary[];
+    summary: WatchPartyDirectorySummary;
+  }> {
+    if (!this.isBackendConfigured()) {
+      return { rooms: [], summary: { totalRoomsOnline: 0, totalPeopleWatching: 0 } };
+    }
+    const res = await this.request<{
+      rooms: WatchPartyPublicSummary[];
+      summary?: WatchPartyDirectorySummary;
+    }>('/api/rooms');
+    const rooms = res.rooms || [];
+    const summary: WatchPartyDirectorySummary = res.summary || {
+      totalRoomsOnline: rooms.length,
+      totalPeopleWatching: rooms.reduce((acc, r) => acc + Math.max(0, Number(r.participantCount || 0)), 0)
+    };
+    return { rooms, summary };
+  }
+
   subscribeToPublicParties(
     callback: (parties: WatchPartyPublicSummary[]) => void,
-    onError?: (err: Error) => void
+    onError?: (err: Error) => void,
+    onSummary?: (summary: WatchPartyDirectorySummary) => void
   ): () => void {
     if (!this.isBackendConfigured()) {
       callback([]);
+      onSummary?.({ totalRoomsOnline: 0, totalPeopleWatching: 0 });
       return () => {};
     }
 
-    this.getPublicParties()
-      .then(callback)
+    this.getPublicDirectoryState()
+      .then(({ rooms, summary }) => {
+        callback(rooms);
+        onSummary?.(summary);
+      })
       .catch((err) => onError?.(err instanceof Error ? err : new Error('Unable to load public directory')));
 
     const socket = watchPartySocketClient.ensureConnected();
@@ -575,7 +643,16 @@ export class WatchPartyService {
     }
 
     const onDirectory = (rooms: WatchPartyPublicSummary[]) => {
-      callback(rooms || []);
+      const list = rooms || [];
+      callback(list);
+      onSummary?.({
+        totalRoomsOnline: list.length,
+        totalPeopleWatching: list.reduce((acc, r) => acc + Math.max(0, Number(r.participantCount || 0)), 0)
+      });
+    };
+
+    const onDirectorySummary = (summary: WatchPartyDirectorySummary) => {
+      if (summary) onSummary?.(summary);
     };
 
     const doSubscribe = () => {
@@ -583,6 +660,7 @@ export class WatchPartyService {
     };
 
     socket.on('directory:public_rooms', onDirectory);
+    socket.on('directory:summary', onDirectorySummary);
     socket.on('connect', doSubscribe);
     if (socket.connected) {
       doSubscribe();
@@ -590,6 +668,7 @@ export class WatchPartyService {
 
     return () => {
       socket.off('directory:public_rooms', onDirectory);
+      socket.off('directory:summary', onDirectorySummary);
       socket.off('connect', doSubscribe);
       if (socket.connected) {
         socket.emit('directory:unsubscribe');
@@ -781,6 +860,7 @@ export class WatchPartyService {
       followersCanControlPlayback?: boolean;
       chatAvailable?: boolean;
       lockWhenStarted?: boolean;
+      autoFullscreenOnJoin?: boolean;
       locked?: boolean;
     }
   ): Promise<{ ok: boolean; error?: string }> {
@@ -1003,6 +1083,7 @@ export class WatchPartyService {
         videoAvailable: rawSettings.videoAvailable !== false,
         chatAvailable: rawSettings.chatAvailable !== false,
         publicDiscovery: Boolean(rawSettings.publicDiscovery),
+        autoFullscreenOnJoin: Boolean(rawSettings.autoFullscreenOnJoin),
         customCode: rawSettings.customCode || roomCode,
         customLink: rawSettings.customLink || `/watch-party/${roomCode}`,
         defaultServer: isWatchPartySupportedProvider(rawSettings.defaultServer)

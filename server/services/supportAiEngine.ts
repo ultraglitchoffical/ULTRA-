@@ -23,7 +23,7 @@ async function generateContentWithFallback(params: {
   responseSchema?: any;
   temperature?: number;
 }): Promise<string> {
-  const models = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+  const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
   let lastError: any;
 
   for (const model of models) {
@@ -32,7 +32,6 @@ async function generateContentWithFallback(params: {
       if (params.systemInstruction) config.systemInstruction = params.systemInstruction;
       if (params.responseMimeType) config.responseMimeType = params.responseMimeType;
       if (params.responseSchema) config.responseSchema = params.responseSchema;
-      if (params.temperature !== undefined) config.temperature = params.temperature;
 
       const response = await ai.models.generateContent({
         model,

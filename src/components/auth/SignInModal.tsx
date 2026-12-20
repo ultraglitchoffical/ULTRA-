@@ -178,7 +178,13 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose, initi
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-2xl overflow-y-auto">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Sign in to ULTRA+"
+        data-tv-modal="true"
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-2xl overflow-y-auto"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.93, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -192,6 +198,8 @@ export const SignInModal: React.FC<SignInModalProps> = ({ isOpen, onClose, initi
               setAuthModalState('none');
               onClose();
             }}
+            data-tv-modal-close="true"
+            aria-label="Close sign in dialog"
             className="absolute top-5 right-5 p-2.5 rounded-full bg-white/5 hover:bg-white/15 text-slate-400 hover:text-white transition-colors z-20 cursor-pointer"
             title="Close"
           >

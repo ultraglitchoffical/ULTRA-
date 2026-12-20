@@ -571,6 +571,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
       <div className="max-w-6xl mx-auto space-y-10">
         {/* Top Utility Bar */}
         <motion.div
+          data-tv-zone="install-topbar"
           initial={prefersReducedMotion ? false : { opacity: 0, y: -6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: MOTION_DURATIONS.NORMAL, ease: EASINGS.smoothOut }}
@@ -652,7 +653,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
               </div>
 
               {/* Primary Installation Action Zone */}
-              <div className="space-y-3 pt-1">
+              <div data-tv-zone="install-hero-actions" className="space-y-3 pt-1">
                 {isInstalled ? (
                   <div className="space-y-3">
                     <div
@@ -870,7 +871,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
               </p>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div data-tv-zone="install-status-actions" className="flex items-center gap-2">
               {swRuntime.updateAvailable && (
                 <button
                   type="button"
@@ -990,6 +991,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
             <div
               ref={platformTabNav.containerRef}
               {...platformTabNav.containerProps}
+              data-tv-zone="install-platform-tabs"
               role="tablist"
               aria-label="Select installation platform"
               className={`inline-flex flex-wrap items-center gap-1 p-1 rounded-xl border ${subtleTile}`}
@@ -1035,7 +1037,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
               <span className={`text-xs font-medium ${mutedText}`}>
                 Choose your macOS browser:
               </span>
-              <div className={`inline-flex items-center gap-1 p-1 rounded-lg border ${subtleTile}`}>
+              <div data-tv-zone="install-mac-browsers" className={`inline-flex items-center gap-1 p-1 rounded-lg border ${subtleTile}`}>
                 {(
                   [
                     { id: 'chromium', label: 'Chrome / Edge / Brave' },
@@ -1101,7 +1103,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
                   ((selectedPlatform === 'android' && platformInfo.isAndroid) ||
                     (selectedPlatform === 'windows' && platformInfo.isWindows) ||
                     (selectedPlatform === 'macos' && platformInfo.isMacOS && macBrowser === 'chromium')) && (
-                    <div className="pt-1">
+                    <div data-tv-zone="install-inline-cta" className="pt-1">
                       <button
                         type="button"
                         onClick={handleTriggerInstall}
@@ -1221,7 +1223,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
               </div>
             </div>
 
-            <div className="shrink-0">
+            <div data-tv-zone="install-windows-cta" className="shrink-0">
               {WINDOWS_DESKTOP_RELEASE.isPublished && WINDOWS_DESKTOP_RELEASE.downloadUrl ? (
                 <a
                   href={WINDOWS_DESKTOP_RELEASE.downloadUrl}
@@ -1263,7 +1265,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
             </p>
           </div>
 
-          <div className={`divide-y ${hairline} border-t border-b ${hairline}`}>
+          <div data-tv-zone="install-faq-list" className={`divide-y ${hairline} border-t border-b ${hairline}`}>
             {FAQ_ITEMS.map((item) => {
               const isOpen = openFaqId === item.id;
               return (

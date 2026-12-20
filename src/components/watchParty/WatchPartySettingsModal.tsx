@@ -14,7 +14,8 @@ import {
   Power,
   Link2,
   Trash2,
-  Flag
+  Flag,
+  Maximize2
 } from 'lucide-react';
 import {
   WatchPartyData,
@@ -50,6 +51,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
     Boolean(party.settings.permissions.followersCanControlPlayback)
   );
   const [chatAvailable, setChatAvailable] = useState(party.settings.chatAvailable !== false);
+  const [autoFullscreenOnJoin, setAutoFullscreenOnJoin] = useState(Boolean(party.settings.autoFullscreenOnJoin));
   const [isLocked, setIsLocked] = useState(party.status === 'LOCKED');
   const [isSaving, setIsSaving] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
@@ -85,6 +87,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
       setHostApprovalRequired(party.settings.permissions.hostApprovalRequired);
       setFollowersCanControlPlayback(Boolean(party.settings.permissions.followersCanControlPlayback));
       setChatAvailable(party.settings.chatAvailable !== false);
+      setAutoFullscreenOnJoin(Boolean(party.settings.autoFullscreenOnJoin));
       setIsLocked(party.status === 'LOCKED');
       setLatestInviteLink(null);
       setShowReportForm(false);
@@ -170,6 +173,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
         hostApprovalRequired,
         followersCanControlPlayback,
         chatAvailable,
+        autoFullscreenOnJoin,
         locked: isLocked
       });
 
@@ -199,7 +203,13 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
   };
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-lg">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Room Settings"
+      data-tv-modal="true"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-lg"
+    >
       <div className="w-full max-w-lg bg-[#0C0F16] border border-white/15 rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="flex items-center justify-between border-b border-white/10 pb-4">
           <div className="flex items-center gap-3">
@@ -214,6 +224,8 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
           <button
             type="button"
             onClick={onClose}
+            data-tv-modal-close="true"
+            aria-label="Close room settings"
             className="p-2 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -384,6 +396,14 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
               checked={followersCanControlPlayback}
               disabled={!isHost}
               onChange={setFollowersCanControlPlayback}
+            />
+            <ToggleRow
+              icon={<Maximize2 className="w-3.5 h-3.5 text-emerald-400" />}
+              title="Auto-Fullscreen on Join"
+              desc="Automatically open movie fullscreen for joining participants"
+              checked={autoFullscreenOnJoin}
+              disabled={!isHost}
+              onChange={setAutoFullscreenOnJoin}
             />
             <ToggleRow
               icon={isLocked ? <Lock className="w-3.5 h-3.5 text-rose-400" /> : <Unlock className="w-3.5 h-3.5 text-slate-400" />}

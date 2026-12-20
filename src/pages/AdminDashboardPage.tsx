@@ -30,10 +30,11 @@ import { AdminUserManager } from '../components/admin/AdminUserManager';
 import { AdminIndexNowManager } from '../components/admin/AdminIndexNowManager';
 import { AdminSupportDesk } from '../components/admin/AdminSupportDesk';
 import { AdminPlaybackManager } from '../components/admin/AdminPlaybackManager';
+import { AdminCollectionsManager } from '../components/admin/AdminCollectionsManager';
 import { ClassificationMappingReference } from '../components/profile/ClassificationMappingReference';
 import { SUPPORTED_RATING_REGIONS } from '../services/classification/regionMappings';
 import { ClassificationResult } from '../types/classification';
-import { FileText, Scale, Users, Globe, Headphones, PlaySquare, ShieldCheck, Search } from 'lucide-react';
+import { FileText, Scale, Users, Globe, Headphones, PlaySquare, ShieldCheck, Search, Layers } from 'lucide-react';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 
 export const AdminDashboardPage: React.FC<{
@@ -62,9 +63,9 @@ export const AdminDashboardPage: React.FC<{
   const [inspectResult, setInspectResult] = useState<ClassificationResult | null>(null);
   const [isInspecting, setIsInspecting] = useState(false);
 
-  const validTabs = ['telemetry', 'support', 'playback', 'classification', 'users', 'indexnow', 'audit', 'legal'];
+  const validTabs = ['telemetry', 'support', 'playback', 'collections', 'classification', 'users', 'indexnow', 'audit', 'legal'];
   const defaultTab = initialTab && validTabs.includes(initialTab) ? (initialTab as any) : 'support';
-  const [activeAdminTab, setActiveAdminTab] = useState<'telemetry' | 'support' | 'playback' | 'classification' | 'users' | 'indexnow' | 'audit' | 'legal'>(defaultTab);
+  const [activeAdminTab, setActiveAdminTab] = useState<'telemetry' | 'support' | 'playback' | 'collections' | 'classification' | 'users' | 'indexnow' | 'audit' | 'legal'>(defaultTab);
 
   useEffect(() => {
     if (initialTab && validTabs.includes(initialTab)) {
@@ -168,7 +169,7 @@ export const AdminDashboardPage: React.FC<{
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2" data-tv-zone="admin-header-actions">
           <button
             onClick={fetchMetrics}
             disabled={isLoading}
@@ -190,7 +191,7 @@ export const AdminDashboardPage: React.FC<{
       </div>
 
       {/* Admin Operations Subsystem Tabs */}
-      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800 overflow-x-auto scrollbar-none">
+      <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-900/80 border border-slate-800 overflow-x-auto scrollbar-none" data-tv-zone="admin-tabs">
         <button
           onClick={() => handleTabChange('support')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
@@ -215,6 +216,19 @@ export const AdminDashboardPage: React.FC<{
         >
           <PlaySquare className="w-4 h-4" />
           <span>Playback, Providers &amp; 4K</span>
+        </button>
+
+        <button
+          onClick={() => handleTabChange('collections')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
+            activeAdminTab === 'collections'
+              ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-lg'
+              : 'text-slate-400 hover:text-white hover:bg-white/5'
+          }`}
+          id="admin-collections-tab-button"
+        >
+          <Layers className="w-4 h-4" />
+          <span>Editorial Collections (50)</span>
         </button>
 
         <button
@@ -297,6 +311,8 @@ export const AdminDashboardPage: React.FC<{
         <AdminSupportDesk />
       ) : activeAdminTab === 'playback' ? (
         <AdminPlaybackManager />
+      ) : activeAdminTab === 'collections' ? (
+        <AdminCollectionsManager />
       ) : activeAdminTab === 'classification' ? (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
@@ -304,7 +320,7 @@ export const AdminDashboardPage: React.FC<{
               <Search className="w-4 h-4 text-slate-300" />
               <span>Live TMDB Regional Classification Inspector</span>
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3" data-tv-zone="admin-classification-inspector">
               <select
                 value={inspectMediaType}
                 onChange={(e) => setInspectMediaType(e.target.value as 'movie' | 'tv')}
@@ -482,7 +498,7 @@ export const AdminDashboardPage: React.FC<{
           </span>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3" data-tv-zone="admin-feature-flags">
           {Object.entries(config.featureFlags).map(([key, enabled]) => (
             <div
               key={key}
@@ -511,7 +527,7 @@ export const AdminDashboardPage: React.FC<{
 
       {/* Internal Auto-Diagnostics Telemetry (Invisible to Normal Users) */}
       <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">
-        <div className="flex items-center justify-between flex-wrap gap-2">
+        <div className="flex items-center justify-between flex-wrap gap-2" data-tv-zone="admin-telemetry-header">
           <div>
             <h3 className="text-base font-bold text-white flex items-center gap-2">
               <Terminal className="w-4 h-4 text-white" />

@@ -1,4 +1,4 @@
-import { PlaybackRequest, PlaybackValidationResult } from './VidCoreProvider';
+import { PlaybackRequest, PlaybackValidationResult } from './playbackTypes';
 import { getVidsparkMovieUrl, getVidsparkTVUrl, vidsparkProvider } from './VidsparkProvider';
 
 /**

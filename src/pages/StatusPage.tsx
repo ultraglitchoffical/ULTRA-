@@ -62,7 +62,7 @@ export const StatusPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
         <div className="space-y-3">
           {[
             { name: 'TMDB Metadata API & Ingestor', status: 'Operational', latency: '42ms' },
-            { name: 'VidCore Streaming Gateway', status: 'Operational', latency: '35ms' },
+            { name: 'Playback Streaming Gateway', status: 'Operational', latency: '35ms' },
             { name: 'User Profile & State Engine', status: 'Operational', latency: '12ms' },
             { name: 'Search & Filtering Index', status: 'Operational', latency: '18ms' },
             { name: 'Gemini AI Recommendation Core', status: 'Operational', latency: '120ms' },

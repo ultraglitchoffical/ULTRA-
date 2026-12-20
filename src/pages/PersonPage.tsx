@@ -5,10 +5,12 @@ import { PersonDetails, ContentItem } from '../types/index';
 import { api } from '../services/api';
 import { ContentCard } from '../components/cards/ContentCard';
 import { CardSkeleton } from '../components/ui/RatingBadge';
-import { User, Calendar, MapPin, Film, Award } from 'lucide-react';
+import { User, Calendar, MapPin, Film, Award, ArrowLeft } from 'lucide-react';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
+import { usePageDefaultAtmosphere } from '../context/HeroAtmosphereContext';
+import { getOptimizedImageUrl } from '../utils/performance';
 
 export const PersonPage: React.FC<{ id: number; onNavigate: (path: string) => void }> = ({ id, onNavigate }) => {
   const [person, setPerson] = useState<PersonDetails | null>(null);
@@ -40,8 +42,24 @@ export const PersonPage: React.FC<{ id: number; onNavigate: (path: string) => vo
     itemCount: filteredCredits.length
   });
 
+  const personAtmosphereItem = useMemo(() => {
+    const leadCredit = filteredCredits.find((c) => Boolean(c.backdropPath || c.posterPath));
+    if (leadCredit) return leadCredit;
+    if (person?.profilePath) {
+      return {
+        id: `person_${person.id}`,
+        title: person.name,
+        posterPath: person.profilePath,
+        backdropPath: person.profilePath
+      };
+    }
+    return null;
+  }, [filteredCredits, person]);
+
+  usePageDefaultAtmosphere(personAtmosphereItem, 'detail');
+
   const profileImage = person?.profilePath
-    ? `https://image.tmdb.org/t/p/w780${person.profilePath}`
+    ? getOptimizedImageUrl(person.profilePath, 'hero')
     : 'https://ultraplus.ai.studio/favicon.svg';
 
   const structuredData = person ? {
@@ -105,6 +123,16 @@ export const PersonPage: React.FC<{ id: number; onNavigate: (path: string) => vo
 
   return (
     <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-8 max-w-7xl mx-auto space-y-10">
+      <div data-tv-zone="person-nav" className="flex items-center">
+        <button
+          type="button"
+          onClick={() => onNavigate('__BACK__')}
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-white/10 hover:bg-white/15 border border-white/10 text-xs font-bold text-white transition-all cursor-pointer active:scale-95"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back</span>
+        </button>
+      </div>
       {/* Profile Header */}
       <div className="flex flex-col md:flex-row gap-8 items-start">
         {person.profilePath ? (
@@ -170,6 +198,7 @@ export const PersonPage: React.FC<{ id: number; onNavigate: (path: string) => vo
           <div
             ref={filmographyNav.containerRef}
             {...filmographyNav.containerProps}
+            data-tv-group="grid"
             role="list"
             aria-label="Filmography"
             className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3 sm:gap-4"

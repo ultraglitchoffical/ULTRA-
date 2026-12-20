@@ -32,8 +32,8 @@ export async function getSystemHealthReport(): Promise<SystemHealthReport> {
         lastChecked: new Date().toISOString(),
         message: tmdbHealth.message
       },
-      vidcore: {
-        name: 'VidCore Playback Gateway',
+      playback: {
+        name: 'ULTRA+ Playback Gateway',
         status: playbackHealth.status,
         latencyMs: playbackHealth.latencyMs,
         lastChecked: new Date().toISOString(),
@@ -66,7 +66,6 @@ export async function getSystemHealthReport(): Promise<SystemHealthReport> {
       enableMultiProfiles: true,
       enableKidsMode: true,
       enableHoverPreviews: true,
-      enableVidCorePlayer: true,
       enableDemoCatalogFallback: true
     }
   };

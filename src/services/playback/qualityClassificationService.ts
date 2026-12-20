@@ -518,15 +518,21 @@ class QualityClassificationService {
     }
   }
 
+  private persistTimer: any = null;
+
   private persistLocal(): void {
     if (typeof window === 'undefined') return;
-    try {
-      localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify(Array.from(this.recordsMap.values())));
-      localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.platformSettings));
-      localStorage.setItem(PROVIDER_CONFIG_STORAGE_KEY, JSON.stringify(this.providerConfigs));
-    } catch {
-      // ignore
-    }
+    if (this.persistTimer) clearTimeout(this.persistTimer);
+    this.persistTimer = setTimeout(() => {
+      this.persistTimer = null;
+      try {
+        localStorage.setItem(QUALITY_STORAGE_KEY, JSON.stringify(Array.from(this.recordsMap.values())));
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(this.platformSettings));
+        localStorage.setItem(PROVIDER_CONFIG_STORAGE_KEY, JSON.stringify(this.providerConfigs));
+      } catch {
+        // ignore
+      }
+    }, 600);
   }
 
   private notify(): void {

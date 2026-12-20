@@ -22,13 +22,17 @@ import { WatchPartyRoomPreview } from '../../types/watchParty';
 import { watchPartyWebRTC, DeviceInfo } from '../../services/watchPartyWebRTC';
 import { ClassificationResult } from '../../types/classification';
 import { CertificationBadge } from '../ui/CertificationBadge';
+import { WatchPartyAvatar } from '../ui/WatchPartyAvatar';
+import { GuestAvatarSelector } from './GuestAvatarSelector';
 
 interface WatchPartyPreJoinScreenProps {
   preview: WatchPartyRoomPreview;
   displayName: string;
+  avatar?: string;
   isGuest: boolean;
   isHost: boolean;
   onDisplayNameChange: (name: string) => void;
+  onGuestAvatarChange?: (avatar: string | undefined) => void;
   onEnterRoom: (options: {
     displayName: string;
     password?: string;
@@ -54,9 +58,11 @@ interface WatchPartyPreJoinScreenProps {
 export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = ({
   preview,
   displayName,
+  avatar,
   isGuest,
   isHost,
   onDisplayNameChange,
+  onGuestAvatarChange,
   onEnterRoom,
   onBack,
   lockReason,
@@ -157,7 +163,7 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
   if (lockReason) {
     return (
       <div className="wp-full-min-h w-full bg-[#06070A] flex flex-col items-center p-4 sm:p-6 lg:p-10 text-center overflow-y-auto overflow-x-hidden">
-        <div className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
+        <div data-tv-zone="wp-prejoin-locked" className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl">
           <div className="w-12 h-12 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-center mx-auto">
             <Lock className="w-6 h-6" />
           </div>
@@ -205,7 +211,7 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
 
       <div className="relative z-10 my-auto w-full max-w-[1440px] 2xl:max-w-[1720px] bg-[#0C0F16] border border-white/10 rounded-2xl shadow-2xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
         {/* Left Column: Room & Guest Identity */}
-        <div className="lg:col-span-5 p-5 sm:p-6 lg:p-8 xl:p-9 bg-black/40 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col justify-between gap-5 lg:gap-6 min-w-0">
+        <div data-tv-zone="wp-prejoin-identity" className="lg:col-span-5 p-5 sm:p-6 lg:p-8 xl:p-9 bg-black/40 border-b lg:border-b-0 lg:border-r border-white/10 flex flex-col justify-between gap-5 lg:gap-6 min-w-0">
           <div className="space-y-4 lg:space-y-5 min-w-0">
             <button
               type="button"
@@ -224,7 +230,7 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
               <p className="text-xs lg:text-sm text-slate-400 truncate">
                 Hosted by <strong className="text-white">{hostName}</strong> ·{' '}
                 <span className="tabular-nums">
-                  {preview.participantCount || 1}/{preview.maxParticipants || 12} viewers
+                  {(preview.participantCount || 1).toLocaleString()} / {(preview.maxParticipants || 12).toLocaleString()} viewers
                 </span>
               </p>
             </div>
@@ -320,6 +326,15 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
               />
             </div>
 
+            {isGuest && onGuestAvatarChange && (
+              <GuestAvatarSelector
+                displayName={displayName}
+                value={avatar}
+                onChange={onGuestAvatarChange}
+                compact
+              />
+            )}
+
             {preview.hasPassword && !hasInviteToken && (!isHost || Boolean(joinError && /password/i.test(joinError))) && (
               <div className="space-y-1.5">
                 <label className="text-xs font-semibold text-slate-300 flex items-center gap-1.5">
@@ -346,7 +361,7 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
         </div>
 
         {/* Right Column: Camera & Mic Check */}
-        <div className="lg:col-span-7 p-5 sm:p-6 lg:p-8 xl:p-9 flex flex-col justify-between gap-4 lg:gap-6 min-w-0">
+        <div data-tv-zone="wp-prejoin-av" className="lg:col-span-7 p-5 sm:p-6 lg:p-8 xl:p-9 flex flex-col justify-between gap-4 lg:gap-6 min-w-0">
           <div className="space-y-4 min-w-0">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm lg:text-base font-bold text-white flex items-center gap-2">
@@ -360,11 +375,11 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
               {isCameraOn ? (
                 <video ref={videoPreviewRef} autoPlay playsInline muted className="w-full h-full object-cover -scale-x-100" />
               ) : (
-                <div className="flex flex-col items-center gap-2 p-4 text-center">
-                  <VideoOff className="w-7 h-7 lg:w-9 lg:h-9 text-slate-500" />
-                  <p className="text-xs lg:text-sm font-semibold text-slate-300">Camera Off</p>
+                <div className="flex flex-col items-center gap-2.5 p-4 text-center">
+                  <WatchPartyAvatar name={displayName || 'Viewer'} avatar={avatar} size="xl" />
+                  <p className="text-xs lg:text-sm font-semibold text-slate-200">{displayName || 'Viewer'}</p>
                   <p className="text-[11px] lg:text-xs text-slate-500 max-w-xs">
-                    Enable camera below to preview before entering the Watch Party room.
+                    Camera Off · Enable below to preview video before joining
                   </p>
                 </div>
               )}

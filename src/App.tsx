@@ -1,26 +1,34 @@
 // ULTRA+ Main Application Component
 // Seamless SPA routing, providers, modal orchestration, and responsive layouts
 
-import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react';
+import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { NotificationProvider } from './context/NotificationContext';
-import { UserDataProvider } from './context/UserDataContext';
+import { UserDataProvider, useUserData } from './context/UserDataContext';
 import { ThemeProvider } from './context/ThemeContext';
-import { ModalProvider, useModal } from './context/ModalContext';
-import { HeroAtmosphereProvider, useHeroAtmosphere } from './context/HeroAtmosphereContext';
+import { ModalProvider } from './context/ModalContext';
+import { HeroAtmosphereProvider, useAtmosphereActions } from './context/HeroAtmosphereContext';
 import { HeroAtmosphereBackground } from './components/atmosphere/HeroAtmosphereBackground';
 import { Header } from './components/layout/Header';
 import { Footer } from './components/layout/Footer';
 import { MobileNav } from './components/layout/MobileNav';
 import { SearchOverlay } from './components/search/SearchOverlay';
 import { QuickViewModal, ShareModal, TrailerModal, PinModal } from './components/modals/QuickViewModal';
+import { JikanAnimePreviewModal } from './components/modals/JikanAnimePreviewModal';
 import { SafeBoundary } from './components/maintenance/SafeBoundary';
 import { autoDiagnostics } from './services/maintenance/autoDiagnostics';
-import AdminDebugOverlay from './components/admin/AdminDebugOverlay';
+import { initPerformanceMonitor } from './services/maintenance/performanceMonitor';
+import { attachGlobalCapabilityListeners } from './utils/performance';
 import { OfflineIndicator } from './components/ui/OfflineIndicator';
 import { UltraLoadingScreen } from './components/ui/UltraLoadingScreen';
 import { GuestProgressMigrationModal } from './components/auth/GuestProgressMigrationModal';
+import {
+  useSmartTvNavigation,
+  saveFocusMemoryForRoute,
+  hasSavedFocusMemory,
+  normalizeTvRoute
+} from './hooks/useSmartTvNavigation';
 
 // Primary Core Pages (Loaded synchronously for zero delay on startup)
 import { HomePage } from './pages/HomePage';
@@ -40,10 +48,12 @@ import { FeroPage } from './pages/FeroPage';
 import { WhosWatchingPage } from './pages/WhosWatchingPage';
 
 // Code-Split Heavy & Secondary Pages
+const AnimePage = lazy(() => import('./pages/AnimePage').then(m => ({ default: m.AnimePage })));
 const DiscoverPage = lazy(() => import('./pages/DiscoverPage').then(m => ({ default: m.DiscoverPage })));
 const Community4kDiscoveryPage = lazy(() => import('./pages/Community4kDiscoveryPage').then(m => ({ default: m.Community4kDiscoveryPage })));
 const WatchTestPage = lazy(() => import('./pages/WatchTestPage').then(m => ({ default: m.WatchTestPage })));
 const GenreHubPage = lazy(() => import('./pages/GenreHubPage').then(m => ({ default: m.GenreHubPage })));
+const WatchProvidersPage = lazy(() => import('./pages/WatchProvidersPage').then(m => ({ default: m.WatchProvidersPage })));
 const PersonPage = lazy(() => import('./pages/PersonPage').then(m => ({ default: m.PersonPage })));
 const AdminDashboardPage = lazy(() => import('./pages/AdminDashboardPage').then(m => ({ default: m.AdminDashboardPage })));
 const StatusPage = lazy(() => import('./pages/StatusPage').then(m => ({ default: m.StatusPage })));
@@ -64,9 +74,18 @@ const ContentComparisonPage = lazy(() => import('./pages/ContentComparisonPage')
 const FranchiseTrackerPage = lazy(() => import('./pages/FranchiseTrackerPage').then(m => ({ default: m.FranchiseTrackerPage })));
 const ScreensaverPage = lazy(() => import('./pages/ScreensaverPage').then(m => ({ default: m.ScreensaverPage })));
 const InstallAppPage = lazy(() => import('./pages/InstallAppPage').then(m => ({ default: m.InstallAppPage })));
+const CollectionsPage = lazy(() => import('./pages/CollectionsPage').then(m => ({ default: m.CollectionsPage })));
+const AnimeDiagnosticsPage = import.meta.env.DEV
+  ? lazy(() => import('./pages/AnimeDiagnosticsPage').then(m => ({ default: m.AnimeDiagnosticsPage })))
+  : null;
 
 const CommandPaletteModal = lazy(() => import('./components/modals/CommandPaletteModal').then(m => ({ default: m.CommandPaletteModal })));
 const QuickWatchModal = lazy(() => import('./components/modals/QuickWatchModal').then(m => ({ default: m.QuickWatchModal })));
+const OnboardingPersonalizeModal = lazy(() =>
+  import('./components/personalization/OnboardingPersonalizeModal').then((m) => ({
+    default: m.OnboardingPersonalizeModal
+  }))
+);
 
 function RouteFallback() {
   return (
@@ -96,29 +115,96 @@ function parseHashRoute(hash: string): { path: string; params: Record<string, st
   return { path: pathname, params };
 }
 
+function resolveInitialRoute(): string {
+  const hash = window.location.hash.replace(/^#\/?/, '');
+  if (hash) {
+    return hash.startsWith('/') ? hash : `/${hash}`;
+  }
+  const pathname = window.location.pathname;
+  if (pathname && pathname !== '/') {
+    return pathname;
+  }
+  return '/';
+}
+
 export function AppContent() {
-  const { user, isProfileSelected, isLoading } = useAuth();
-  const { clearHeroAtmosphere } = useHeroAtmosphere();
-  const [currentRoute, setCurrentRoute] = useState<string>(() => {
-    let hash = window.location.hash.replace(/^#\/?/, '');
-    if (hash) {
-      return hash.startsWith('/') ? hash : `/${hash}`;
-    }
-    const pathname = window.location.pathname;
-    if (pathname && pathname !== '/') {
-      return pathname;
-    }
-    return '/';
-  });
+  const { user, activeProfile, isProfileSelected, isLoading } = useAuth();
+  const {
+    onboardingPreferences,
+    history: userHistory,
+    ratings: userRatings,
+    favorites: userFavorites,
+    isLoading: userDataLoading
+  } = useUserData();
+  const { resetRouteAtmosphere } = useAtmosphereActions();
+  const [currentRoute, setCurrentRoute] = useState<string>(() => resolveInitialRoute());
+  const prevPathRef = useRef<string>(parseHashRoute(currentRoute).path);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isQuickWatchOpen, setIsQuickWatchOpen] = useState(false);
+  const [isAutoOnboardingOpen, setIsAutoOnboardingOpen] = useState(false);
+  const [backRestoreTrigger, setBackRestoreTrigger] = useState(0);
+
+  const currentRouteRef = useRef(currentRoute);
+  currentRouteRef.current = currentRoute;
+  const routeHistoryRef = useRef<string[]>([normalizeTvRoute(currentRoute)]);
+  const ignoredHashChangeRef = useRef<string | null>(null);
 
   const navigate = useCallback((path: string) => {
+    const normalizedTarget = normalizeTvRoute(path);
+    const currentNorm = normalizeTvRoute(currentRouteRef.current);
+
+    if (normalizedTarget === '__BACK__') {
+      const stack = routeHistoryRef.current;
+      if (stack.length > 1) {
+        stack.pop();
+        const prevRoute = stack[stack.length - 1] || '/';
+        ignoredHashChangeRef.current = prevRoute;
+        window.location.hash = prevRoute;
+        setCurrentRoute(prevRoute);
+        setBackRestoreTrigger((n) => n + 1);
+        if (!hasSavedFocusMemory(prevRoute)) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+      if (currentNorm !== '/') {
+        routeHistoryRef.current = ['/'];
+        ignoredHashChangeRef.current = '/';
+        window.location.hash = '/';
+        setCurrentRoute('/');
+        setBackRestoreTrigger((n) => n + 1);
+        if (!hasSavedFocusMemory('/')) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      }
+      return;
+    }
+
+    saveFocusMemoryForRoute(currentNorm);
+
+    if (routeHistoryRef.current[routeHistoryRef.current.length - 1] !== path) {
+      routeHistoryRef.current.push(path);
+      if (routeHistoryRef.current.length > 50) {
+        routeHistoryRef.current.shift();
+      }
+    }
+
+    ignoredHashChangeRef.current = path;
     window.location.hash = path;
     setCurrentRoute(path);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, []);
+
+  const handleBackNavigation = useCallback(() => {
+    navigate('__BACK__');
+  }, [navigate]);
+
+  useSmartTvNavigation({
+    onBack: handleBackNavigation,
+    currentRoute,
+    restoreTrigger: backRestoreTrigger
+  });
 
   // When account exists, if profile is not selected for this session, navigate to Who's Watching
   useEffect(() => {
@@ -137,25 +223,71 @@ export function AppContent() {
     }
   }, [user, isProfileSelected, isLoading, currentRoute, navigate]);
 
-  // Clear or neutralize hero atmosphere when navigating to pages without an active hero
+  // Gently offer Personalization Onboarding once per unconfigured profile on first arrival
+  useEffect(() => {
+    if (isLoading || userDataLoading || !user || !isProfileSelected || !activeProfile?.id) return;
+    if (onboardingPreferences?.completedAt || onboardingPreferences?.skippedAt) return;
+    const { path } = parseHashRoute(currentRoute);
+    if (
+      path === '/signin' ||
+      path === '/signup' ||
+      path === '/forgot' ||
+      path === '/reset-password' ||
+      path === '/profiles' ||
+      path === '/whos-watching' ||
+      path.startsWith('/watch/') ||
+      path.startsWith('/party/') ||
+      path.startsWith('/watch-party/')
+    ) {
+      return;
+    }
+
+    const hasExistingTasteSignals =
+      userHistory.length >= 3 ||
+      userRatings.length > 0 ||
+      userFavorites.length > 0 ||
+      Boolean(onboardingPreferences?.genreIds?.length);
+    if (hasExistingTasteSignals) return;
+
+    const seenKey = `ultra_onboarding_offered_${activeProfile.id}`;
+    try {
+      if (sessionStorage.getItem(seenKey)) return;
+      sessionStorage.setItem(seenKey, '1');
+    } catch {}
+
+    const timer = setTimeout(() => {
+      setIsAutoOnboardingOpen(true);
+    }, 900);
+    return () => clearTimeout(timer);
+  }, [
+    isLoading,
+    userDataLoading,
+    user,
+    isProfileSelected,
+    activeProfile?.id,
+    onboardingPreferences,
+    userHistory.length,
+    userRatings.length,
+    userFavorites.length,
+    currentRoute
+  ]);
+
+  // Reset stale interaction/default artwork cleanly when navigating to a new route path
   useEffect(() => {
     const { path } = parseHashRoute(currentRoute);
-    const isHeroRoute =
-      path === '/' ||
-      path === '/movies' ||
-      path === '/tv' ||
-      path === '/series' ||
-      path.startsWith('/movie/') ||
-      path.startsWith('/tv/');
-
-    if (!isHeroRoute) {
-      clearHeroAtmosphere();
+    if (prevPathRef.current !== path) {
+      prevPathRef.current = path;
+      resetRouteAtmosphere();
     }
-  }, [currentRoute, clearHeroAtmosphere]);
+  }, [currentRoute, resetRouteAtmosphere]);
 
-  // Initialize silent auto-diagnostics once
+  // Initialize silent auto-diagnostics, responsive resource listeners, and dev performance monitor once
   useEffect(() => {
+    attachGlobalCapabilityListeners();
     autoDiagnostics.init();
+    if (import.meta.env.DEV) {
+      initPerformanceMonitor();
+    }
   }, []);
 
   useEffect(() => {
@@ -166,8 +298,33 @@ export function AppContent() {
       } else {
         hash = '/';
       }
-      setCurrentRoute(hash);
-      window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      if (ignoredHashChangeRef.current && normalizeTvRoute(ignoredHashChangeRef.current) === normalizeTvRoute(hash)) {
+        ignoredHashChangeRef.current = null;
+        return;
+      }
+
+      const stack = routeHistoryRef.current;
+      const prevInStack = stack.length > 1 ? stack[stack.length - 2] : null;
+      const isBrowserBackToPrev =
+        prevInStack !== null && normalizeTvRoute(prevInStack) === normalizeTvRoute(hash);
+
+      if (isBrowserBackToPrev) {
+        stack.pop();
+        setCurrentRoute(hash);
+        setBackRestoreTrigger((n) => n + 1);
+        if (!hasSavedFocusMemory(hash)) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+      } else {
+        saveFocusMemoryForRoute(currentRouteRef.current);
+        if (stack[stack.length - 1] !== hash) {
+          stack.push(hash);
+          if (stack.length > 50) stack.shift();
+        }
+        setCurrentRoute(hash);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
     };
 
     window.addEventListener('hashchange', handleHashChange);
@@ -331,10 +488,42 @@ export function AppContent() {
       );
     }
 
+    // Curated Discovery Collections: /collections, /collections/:id, /explore
+    const collectionsMatch = path.match(/^\/collections(?:\/([a-zA-Z0-9_-]+))?$/);
+    if (collectionsMatch) {
+      return (
+        <CollectionsPage
+          collectionId={collectionsMatch[1] || undefined}
+          initialCategory={params.category as any}
+          onNavigate={navigate}
+        />
+      );
+    }
+
+    // Genre Explorer Slug Routes: /genres/:slug or /genres/movie/:slug or /genres/tv/:slug
+    const genresSlugMatch = path.match(/^\/genres\/(?:(movie|tv)\/)?([a-z0-9-]+)$/i);
+    if (genresSlugMatch) {
+      const fmt =
+        genresSlugMatch[1]?.toLowerCase() === 'tv'
+          ? 'tv'
+          : genresSlugMatch[1]?.toLowerCase() === 'movie'
+          ? 'movie'
+          : undefined;
+      return (
+        <GenreHubPage
+          onNavigate={navigate}
+          initialMediaType={fmt}
+          initialGenreSlug={genresSlugMatch[2]}
+        />
+      );
+    }
+
     // Standard static pages
     switch (path) {
       case '/':
         return <HomePage onNavigate={navigate} />;
+      case '/explore':
+        return <CollectionsPage initialCategory={params.category as any} onNavigate={navigate} />;
       case '/movies':
         return <MoviesPage onNavigate={navigate} />;
       case '/tv':
@@ -343,8 +532,19 @@ export function AppContent() {
         return <TVShowsPage onNavigate={navigate} />;
       case '/trending':
         return <TrendingPage onNavigate={navigate} />;
+      case '/anime':
+        return <AnimePage onNavigate={navigate} />;
       case '/discover':
         return <DiscoverPage onNavigate={navigate} />;
+      case '/browse-providers':
+      case '/watch-providers':
+      case '/streaming-providers':
+        return (
+          <WatchProvidersPage
+            onNavigate={navigate}
+            initialProviderId={params.providerId ? Number(params.providerId) : undefined}
+          />
+        );
       case '/4k-discovery':
       case '/4k':
         return <Community4kDiscoveryPage onNavigate={navigate} />;
@@ -357,10 +557,22 @@ export function AppContent() {
             onNavigate={navigate}
           />
         );
+      case '/dev/anime-diagnostics':
+      case '/anime-diagnostics':
+        if (import.meta.env.DEV && AnimeDiagnosticsPage) {
+          return <AnimeDiagnosticsPage onNavigate={navigate} />;
+        }
+        return <HomePage onNavigate={navigate} />;
       case '/fero':
         return <FeroPage onNavigate={navigate} />;
       case '/genres':
-        return <GenreHubPage onNavigate={navigate} />;
+        return (
+          <GenreHubPage
+            onNavigate={navigate}
+            initialGenreId={params.genreId ? Number(params.genreId) : undefined}
+            initialMediaType={params.mediaType === 'tv' ? 'tv' : params.mediaType === 'movie' ? 'movie' : undefined}
+          />
+        );
       case '/my-list':
       case '/watchlist':
         return <MyListPage onNavigate={navigate} />;
@@ -491,8 +703,8 @@ export function AppContent() {
   }
 
   return (
-    <div className="min-h-screen bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] flex flex-col transition-colors duration-200 selection:bg-[var(--ultra-accent)] selection:text-[var(--ultra-accent-contrast)] relative">
-      {/* Dynamic Cinematic Hero Atmosphere Background */}
+    <div className="min-h-screen bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] flex flex-col transition-colors duration-200 selection:bg-[var(--ultra-accent)] selection:text-[var(--ultra-accent-contrast)] relative isolate">
+      {/* Dynamic Cinematic Hero Atmosphere Background (Z-0 inside isolate root) */}
       {!isWatching && <HeroAtmosphereBackground />}
 
       {/* Top Header Navigation */}
@@ -507,7 +719,7 @@ export function AppContent() {
       )}
 
       {/* Main Viewport */}
-      <main className="flex-1 w-full">
+      <main className={`flex-1 w-full relative z-10 ${isWatching || isFero ? '' : 'pb-24 md:pb-0'}`}>
         <SafeBoundary componentName={`Route:${currentRoute}`}>
           <Suspense fallback={<RouteFallback />}>
             {renderRoute()}
@@ -552,6 +764,9 @@ export function AppContent() {
       <SafeBoundary isolateOnly componentName="QuickViewModal">
         <QuickViewModal onNavigate={navigate} />
       </SafeBoundary>
+      <SafeBoundary isolateOnly componentName="JikanAnimePreviewModal">
+        <JikanAnimePreviewModal onNavigate={navigate} />
+      </SafeBoundary>
       <SafeBoundary isolateOnly componentName="ShareModal">
         <ShareModal />
       </SafeBoundary>
@@ -562,14 +777,19 @@ export function AppContent() {
         <PinModal />
       </SafeBoundary>
 
-      {/* Admin Debug Diagnostic Overlay */}
-      <SafeBoundary isolateOnly componentName="AdminDebugOverlay">
-        <AdminDebugOverlay />
-      </SafeBoundary>
-
       {/* Guest-to-Account Watch Progress Migration Prompt */}
       <SafeBoundary isolateOnly componentName="GuestProgressMigrationModal">
         <GuestProgressMigrationModal />
+      </SafeBoundary>
+
+      {/* First-Time Profile Personalization Onboarding Wizard */}
+      <SafeBoundary isolateOnly componentName="OnboardingPersonalizeModal">
+        <Suspense fallback={null}>
+          <OnboardingPersonalizeModal
+            isOpen={isAutoOnboardingOpen}
+            onClose={() => setIsAutoOnboardingOpen(false)}
+          />
+        </Suspense>
       </SafeBoundary>
 
       {/* Offline Connectivity Notification Indicator */}
@@ -578,7 +798,9 @@ export function AppContent() {
       {/* Footer & Mobile Bottom Navigation */}
       {!isWatching && !isFero && (
         <>
-          <Footer onNavigate={navigate} />
+          <div className="relative z-10">
+            <Footer onNavigate={navigate} />
+          </div>
           <MobileNav
             currentPath={currentRoute}
             onNavigate={navigate}

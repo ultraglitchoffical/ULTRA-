@@ -2,6 +2,7 @@
 // Supports roving tabIndex, 1D (horizontal/vertical) lists, 2D spatial grids, menus, and card rails
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { smartTvService } from '../services/smartTvService';
 
 export type ArrowNavigationOrientation = 'horizontal' | 'vertical' | 'grid' | 'both';
 
@@ -227,7 +228,7 @@ export function useArrowNavigation<T extends HTMLElement = HTMLDivElement>(
 
   // Auto-focus active element when opened (e.g. dropdown menus)
   useEffect(() => {
-    if (!autoFocus || disabled) return;
+    if (!autoFocus || disabled || smartTvService.isTvModeActive()) return;
     const id = requestAnimationFrame(() => {
       const items = getNavigableItems();
       if (items.length > 0) {
@@ -240,7 +241,7 @@ export function useArrowNavigation<T extends HTMLElement = HTMLDivElement>(
 
   const handleContainerFocusCapture = useCallback(
     (e: React.FocusEvent<T>) => {
-      if (disabled) return;
+      if (disabled || !rovingTabIndex || smartTvService.isTvModeActive()) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
       const itemEl = target.closest<HTMLElement>(itemSelector);
@@ -252,12 +253,12 @@ export function useArrowNavigation<T extends HTMLElement = HTMLDivElement>(
         setActiveIndex(idx);
       }
     },
-    [disabled, getNavigableItems, itemSelector, setActiveIndex]
+    [disabled, getNavigableItems, itemSelector, rovingTabIndex, setActiveIndex]
   );
 
   const handleContainerKeyDown = useCallback(
     (e: React.KeyboardEvent<T>) => {
-      if (disabled) return;
+      if (disabled || smartTvService.isTvModeActive()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       if (isEditableTarget(e.target)) return;
 

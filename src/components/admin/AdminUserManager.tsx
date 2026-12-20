@@ -223,6 +223,7 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
   // Export current users as CSV
@@ -243,6 +244,7 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
     showToast('Exported user directory to CSV', 'success');
   };
 
@@ -530,7 +532,13 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
 
       {/* CREATE USER MODAL */}
       {isCreateModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Create Managed User"
+          data-tv-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+        >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-md w-full p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-lg font-bold text-slate-100 flex items-center gap-2">
@@ -538,8 +546,11 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
                 Create Managed User
               </h3>
               <button
+                type="button"
                 onClick={() => setIsCreateModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-100 rounded-lg"
+                data-tv-modal-close="true"
+                aria-label="Close create user dialog"
+                className="p-1 text-slate-400 hover:text-slate-100 rounded-lg cursor-pointer"
               >
                 ✕
               </button>
@@ -629,7 +640,13 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
 
       {/* CSV BATCH IMPORT MODAL */}
       {isImportModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Batch User Import"
+          data-tv-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+        >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-xl w-full p-6 space-y-5 shadow-2xl">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <h3 className="text-lg font-bold text-slate-100 flex items-center gap-2">
@@ -637,11 +654,14 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
                 Batch User Import (CSV)
               </h3>
               <button
+                type="button"
                 onClick={() => {
                   setIsImportModalOpen(false);
                   setImportResults(null);
                 }}
-                className="p-1 text-slate-400 hover:text-slate-100 rounded-lg"
+                data-tv-modal-close="true"
+                aria-label="Close batch user import"
+                className="p-1 text-slate-400 hover:text-slate-100 rounded-lg cursor-pointer"
               >
                 ✕
               </button>
@@ -664,7 +684,15 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
 
               {/* Upload Dropzone */}
               <div
+                role="button"
+                tabIndex={0}
                 onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 className="border-2 border-dashed border-slate-700 hover:border-blue-500 bg-slate-950/60 p-6 rounded-xl text-center cursor-pointer transition-colors"
               >
                 <input
@@ -746,7 +774,13 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
 
       {/* SUPABASE POSTGRESQL DDL SCHEMA MODAL */}
       {isSchemaModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Supabase PostgreSQL DDL Schema"
+          data-tv-modal="true"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm"
+        >
           <div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-3xl w-full p-6 space-y-4 shadow-2xl flex flex-col max-h-[85vh]">
             <div className="flex items-center justify-between border-b border-slate-800 pb-3">
               <div>
@@ -759,8 +793,11 @@ elena.rostova@example.com,Elena Rostova,elena,admin`;
                 </p>
               </div>
               <button
+                type="button"
                 onClick={() => setIsSchemaModalOpen(false)}
-                className="p-1 text-slate-400 hover:text-slate-100 rounded-lg"
+                data-tv-modal-close="true"
+                aria-label="Close schema modal"
+                className="p-1 text-slate-400 hover:text-slate-100 rounded-lg cursor-pointer"
               >
                 ✕
               </button>

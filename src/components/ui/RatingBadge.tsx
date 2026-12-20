@@ -44,10 +44,10 @@ export const RatingBadge: React.FC<{
       {/* TMDB Score Badge */}
       {validRating !== null && (
         <div
-          className={`flex items-center gap-1 font-bold rounded-full border backdrop-blur-md ${
+          className={`flex items-center gap-1 font-bold rounded-full border ${
             isLight
               ? 'bg-black/[0.06] border-black/15 text-black'
-              : 'bg-black/60 border-white/20 text-white'
+              : 'bg-black/80 border-white/20 text-white'
           } ${isSm ? 'px-2 py-0.5 text-xs' : isLg ? 'px-3 py-1.5 text-base' : 'px-2.5 py-1 text-sm'}`}
           title="TMDB Rating"
         >

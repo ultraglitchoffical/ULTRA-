@@ -10,7 +10,14 @@ let aiClient: GoogleGenAI | null = null;
 function getGeminiClient(): GoogleGenAI | null {
   if (!process.env.GEMINI_API_KEY) return null;
   if (!aiClient) {
-    aiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    aiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build'
+        }
+      }
+    });
   }
   return aiClient;
 }
@@ -88,7 +95,7 @@ Respond ONLY with valid JSON in this exact schema:
   ]
 }`;
 
-    const models = ['gemini-flash-latest', 'gemini-3.8-flash', 'gemini-3.1-flash-lite'];
+    const models = ['gemini-4-hydrogen', 'gemini-3.5-flash-lite'];
     let parsed: any = null;
 
     for (const model of models) {

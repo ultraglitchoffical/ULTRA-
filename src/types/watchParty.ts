@@ -5,7 +5,7 @@ import type { ProfileAgePolicy, UltraAgeBand } from './classification';
 
 export type WatchPartyStatus = 'SCHEDULED' | 'OPEN' | 'LIVE' | 'LOCKED' | 'ENDED' | 'CANCELLED';
 export type WatchPartyPrivacy = 'public' | 'private';
-export type WatchPartyServerId = 'vidzen' | 'moviesapi';
+export type WatchPartyServerId = 'vidzen';
 
 export type WatchPartyConnectionState =
   | 'idle'
@@ -33,6 +33,7 @@ export interface WatchPartyParticipant {
   status: 'connected' | 'waiting_approval' | 'reconnecting' | 'out_of_sync';
   isMuted?: boolean;
   isCameraOn?: boolean;
+  isScreenSharing?: boolean;
   isSpeaking?: boolean;
   micAllowedByHost?: boolean;
   cameraAllowedByHost?: boolean;
@@ -111,6 +112,7 @@ export interface WatchPartySettings {
   videoAvailable: boolean;
   chatAvailable: boolean;
   publicDiscovery: boolean;
+  autoFullscreenOnJoin?: boolean;
   customLink?: string;
   customCode?: string;
   defaultServer: WatchPartyServerId;
@@ -141,6 +143,7 @@ export interface WatchPartyData {
   settings: WatchPartySettings;
   participants: WatchPartyParticipant[];
   waitingRoom: WatchPartyParticipant[];
+  participantCount?: number;
   playbackState: WatchPartyPlaybackState;
   chat: WatchPartyChatMessage[];
   activityLog: WatchPartyActivityLog[];
@@ -149,6 +152,11 @@ export interface WatchPartyData {
   selectedServer: WatchPartyServerId;
   createdAt: string;
   updatedAt: string;
+}
+
+export interface WatchPartyDirectorySummary {
+  totalRoomsOnline: number;
+  totalPeopleWatching: number;
 }
 
 export interface WatchPartyPublicSummary {

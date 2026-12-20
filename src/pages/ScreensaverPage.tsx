@@ -5,10 +5,12 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Play, X, Star, ChevronLeft, ChevronRight, Info } from 'lucide-react';
 import { api } from '../services/api';
 import { ContentItem } from '../types';
-import { resolveTmdbImageUrl, getWatchPath, getContentDetailPath } from '../utils/mediaUrl';
+import { getWatchPath, getContentDetailPath } from '../utils/mediaUrl';
+import { getOptimizedImageUrl, useBackdropQuality } from '../utils/performance';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
 
 export const ScreensaverPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
+  const { resolvedQuality } = useBackdropQuality();
   const [rawItems, setRawItems] = useState<ContentItem[]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [time, setTime] = useState(() =>
@@ -18,9 +20,11 @@ export const ScreensaverPage: React.FC<{ onNavigate: (path: string) => void }> =
   const { filteredItems: items, isCheckingPolicy } = usePolicyFilteredItems(rawItems, rawItems.length > 0);
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setTime(new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
-    }, 1000);
+    const updateClock = () => {
+      const next = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      setTime((prev) => (prev === next ? prev : next));
+    };
+    const timer = setInterval(updateClock, 1000);
     return () => clearInterval(timer);
   }, []);
 
@@ -90,17 +94,19 @@ export const ScreensaverPage: React.FC<{ onNavigate: (path: string) => void }> =
       <div className="fixed inset-0 z-[9999] bg-black flex flex-col items-center justify-center gap-4 text-xs text-white/70 font-mono">
         <div className="w-7 h-7 border-2 border-white/20 border-t-white rounded-full animate-spin" />
         <span>Loading ambient showcase...</span>
-        <button
-          onClick={() => onNavigate('/')}
-          className="px-4 py-2 rounded-lg border border-white/20 text-white hover:bg-white/10 transition-colors cursor-pointer"
-        >
-          Back to Browse
-        </button>
+        <div data-tv-zone="screensaver-loading">
+          <button
+            onClick={() => onNavigate('/')}
+            className="px-4 py-2 rounded-lg border border-white/20 text-white hover:bg-white/10 transition-colors cursor-pointer"
+          >
+            Back to Browse
+          </button>
+        </div>
       </div>
     );
   }
 
-  const backdropSrc = resolveTmdbImageUrl(currentItem.backdropPath, 'original');
+  const backdropSrc = getOptimizedImageUrl(currentItem.backdropPath, 'hero', resolvedQuality);
 
   return (
     <div
@@ -126,7 +132,7 @@ export const ScreensaverPage: React.FC<{ onNavigate: (path: string) => void }> =
           ULTRA+ Ambient Showcase
         </div>
 
-        <div className="flex items-center gap-4">
+        <div data-tv-zone="screensaver-topbar" className="flex items-center gap-4">
           <div className="text-2xl sm:text-4xl font-extrabold text-white font-mono tabular-nums tracking-tight">
             {time}
           </div>
@@ -175,7 +181,7 @@ export const ScreensaverPage: React.FC<{ onNavigate: (path: string) => void }> =
           </p>
         )}
 
-        <div className="pt-2 flex flex-wrap items-center gap-3">
+        <div data-tv-zone="screensaver-controls" className="pt-2 flex flex-wrap items-center gap-3">
           <button
             onClick={(e) => {
               e.stopPropagation();

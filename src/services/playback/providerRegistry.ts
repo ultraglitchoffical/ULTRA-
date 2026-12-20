@@ -1,12 +1,18 @@
-import { PlaybackRequest, PlaybackValidationResult } from './VidCoreProvider';
+import { PlaybackRequest, PlaybackValidationResult } from './playbackTypes';
 import { vidZenProvider, getVidZenMovieUrl, getVidZenTVUrl } from './VidZenProvider';
 import { cinezoProvider, getCinezoMovieUrl, getCinezoTVUrl, CinezoParams } from './CinezoProvider';
 import { cinesrcProvider, getCinesrcMovieUrl, getCinesrcTVUrl } from './CinesrcProvider';
+import {
+  vidyProvider,
+  getVidyMovieUrl,
+  getVidyTVUrl,
+  getVidyAnimeUrl,
+  VIDY_PERMISSIONS_POLICY,
+  VIDY_ALLOWED_HOSTS
+} from './VidyProvider';
 import { apiPlayerProvider, getAPIPlayerMovieUrl, getAPIPlayerTVUrl } from './APIPlayerProvider';
 import { yapgridProvider, getYapgridMovieUrl, getYapgridTVUrl } from './YapgridProvider';
-import { moviesAPIProvider, getMoviesAPIMovieUrl, getMoviesAPITVUrl } from './MoviesAPIProvider';
 import { nxshaProvider } from './NxshaProvider';
-import { vidCoreProvider } from './VidCoreProvider';
 import { vidFastProvider, getVidFastMovieUrl, getVidFastTVUrl } from './VidFastProvider';
 import { cinemaOSProvider, getCinemaOSMovieUrl, getCinemaOSTVUrl } from './CinemaOSProvider';
 import { vidRockProvider, getVidRockMovieUrl, getVidRockTVUrl } from './VidRockProvider';
@@ -42,16 +48,15 @@ export const STANDARD_PERMISSIONS_POLICY = 'autoplay; fullscreen; picture-in-pic
  * Authoritative ULTRA+ Provider Registry (Strict Priority Order):
  * 1. Cinezo (Primary 4K-capable movie default, Sandboxed)
  * 2. Cinesrc (Secondary / Alternative movie provider, Default TV provider)
- * 3. VidZen (Alternative)
- * 4. APIPlayer (Alternative)
- * 5. Yapgrid (Alternative)
- * 6. MoviesAPI.to (Alternative)
+ * 3. Vidy (Alternative, Unsandboxed — Movies, TV & AniList-backed Anime)
+ * 4. VidZen (Alternative)
+ * 5. APIPlayer (Alternative)
+ * 6. Yapgrid (Alternative)
  * 7. NXSHA (Alternative, Sandboxed)
- * 8. VidCore (Alternative, Sandboxed)
- * 9. VidFast (Alternative, Unsandboxed)
- * 10. CinemaOS (Alternative, Unsandboxed)
- * 11. VidRock (Alternative, Unsandboxed)
- * 12. ULTRAPLAYER (Alternative, Unsandboxed)
+ * 8. VidFast (Alternative, Unsandboxed — TMDB & IMDb on player.vidfast.vc)
+ * 9. CinemaOS (Alternative, Unsandboxed)
+ * 10. VidRock (Alternative, Unsandboxed)
+ * 11. ULTRAPLAYER (Alternative, Unsandboxed)
  */
 export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
   {
@@ -90,14 +95,73 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
     autoplayBehavior: 'param',
     supportedContentTypes: ['movie', 'tv'],
     idType: 'tmdb',
-    getMovieUrl: (tmdbId, options) => getCinesrcMovieUrl(tmdbId, options ? { autoplay: options.autoPlay ?? true, resumeSeconds: options.resumeSeconds, disableContinuePrompt: options.disableContinuePrompt ?? true } : undefined),
-    getEpisodeUrl: (tmdbId, season, episode, options) => getCinesrcTVUrl(tmdbId, season, episode, options ? { autoplay: options.autoPlay ?? true, autonext: options.autoNext ?? true, resumeSeconds: options.resumeSeconds, disableContinuePrompt: options.disableContinuePrompt ?? true } : undefined),
+    getMovieUrl: (tmdbId, options) => getCinesrcMovieUrl(tmdbId, options ? { autoplay: options.autoPlay ?? true, resumeSeconds: options.resumeSeconds, disableContinuePrompt: options.disableContinuePrompt ?? true, prioritizeServer: options.prioritizeServer } : undefined),
+    getEpisodeUrl: (tmdbId, season, episode, options) => getCinesrcTVUrl(tmdbId, season, episode, options ? { autoplay: options.autoPlay ?? true, autonext: options.autoNext ?? true, resumeSeconds: options.resumeSeconds, disableContinuePrompt: options.disableContinuePrompt ?? true, prioritizeServer: options.prioritizeServer } : undefined),
     validateRequest: (req) => cinesrcProvider.validatePlaybackRequest(req)
+  },
+  {
+    id: 'vidy',
+    name: 'Vidy',
+    priority: 3,
+    tier: ('alternative' as ProviderTier),
+    badge: 'Alternative',
+    quality: '1080p',
+    desc: 'Unsandboxed stream for movies, TV series, and AniList-verified anime',
+    baseUrl: 'https://vidy.st',
+    allowedHosts: [...VIDY_ALLOWED_HOSTS],
+    sandboxEnabled: false,
+    sandboxTokens: '',
+    permissionsPolicy: VIDY_PERMISSIONS_POLICY,
+    autoplayBehavior: 'param',
+    supportedContentTypes: ['movie', 'tv'],
+    idType: 'tmdb',
+    getMovieUrl: (tmdbId, options) => {
+      if (options?.isAnime) {
+        if (!options?.anilistId) {
+          throw new Error('Verified AniList ID required for Vidy anime playback.');
+        }
+        return getVidyAnimeUrl(options.anilistId, 1, {
+          color: options.vidyColor,
+          progress: options.resumeSeconds,
+          autoplay: options.autoPlay ?? true,
+          isMovie: true
+        });
+      }
+      return getVidyMovieUrl(tmdbId, {
+        color: options?.vidyColor,
+        progress: options?.resumeSeconds,
+        autoplay: options?.autoPlay ?? true
+      });
+    },
+    getEpisodeUrl: (tmdbId, season, episode, options) => {
+      if (options?.isAnime) {
+        if (!options?.anilistId) {
+          throw new Error('Verified AniList ID required for Vidy anime playback.');
+        }
+        return getVidyAnimeUrl(options.anilistId, episode, {
+          color: options.vidyColor,
+          progress: options.resumeSeconds,
+          autoplay: options.autoPlay ?? true,
+          nextEpisode: true,
+          episodeSelector: true,
+          autoplayNextEpisode: options.autoNext ?? true
+        });
+      }
+      return getVidyTVUrl(tmdbId, season, episode, {
+        color: options?.vidyColor,
+        progress: options?.resumeSeconds,
+        autoplay: options?.autoPlay ?? true,
+        nextEpisode: true,
+        episodeSelector: true,
+        autoplayNextEpisode: options?.autoNext ?? true
+      });
+    },
+    validateRequest: (req) => vidyProvider.validatePlaybackRequest(req)
   },
   {
     id: 'vidzen',
     name: 'VidZen',
-    priority: 3,
+    priority: 4,
     tier: ('alternative' as ProviderTier),
     badge: 'Alternative',
     quality: '1080p',
@@ -117,7 +181,7 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
   {
     id: 'apiplayer',
     name: 'APIPlayer',
-    priority: 4,
+    priority: 5,
     tier: ('alternative' as ProviderTier),
     badge: 'Alternative',
     quality: '1080p',
@@ -137,7 +201,7 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
   {
     id: 'yapgrid',
     name: 'Yapgrid',
-    priority: 5,
+    priority: 6,
     tier: ('alternative' as ProviderTier),
     badge: 'Alternative',
     quality: '1080p',
@@ -153,26 +217,6 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
     getMovieUrl: (tmdbId, options) => getYapgridMovieUrl(tmdbId, options?.autoplay ?? true),
     getEpisodeUrl: (tmdbId, season, episode, options) => getYapgridTVUrl(tmdbId, season, episode, options?.autoplay ?? true),
     validateRequest: (req) => yapgridProvider.validatePlaybackRequest(req)
-  },
-  {
-    id: 'moviesapi',
-    name: 'MoviesAPI.to',
-    priority: 6,
-    tier: ('alternative' as ProviderTier),
-    badge: 'Alternative',
-    quality: '1080p',
-    desc: 'Alternative provider with multi-route support',
-    baseUrl: 'https://moviesapi.to',
-    allowedHosts: ['moviesapi.to', 'www.moviesapi.to'],
-    sandboxEnabled: true,
-    sandboxTokens: SECURE_SANDBOX_TOKENS,
-    permissionsPolicy: STANDARD_PERMISSIONS_POLICY,
-    autoplayBehavior: 'param',
-    supportedContentTypes: ['movie', 'tv'],
-    idType: 'tmdb',
-    getMovieUrl: (tmdbId, options) => getMoviesAPIMovieUrl(tmdbId, options?.imdbId, options?.preferImdb),
-    getEpisodeUrl: (tmdbId, season, episode, options) => getMoviesAPITVUrl(tmdbId, season, episode, options?.imdbId, options?.preferImdb, options?.useHyphenRoute),
-    validateRequest: (req) => moviesAPIProvider.validatePlaybackRequest(req)
   },
   {
     id: 'nxsha',
@@ -195,49 +239,30 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
     validateRequest: (req) => nxshaProvider.validatePlaybackRequest(req)
   },
   {
-    id: 'vidcore',
-    name: 'VidCore',
+    id: 'vidfast',
+    name: 'VidFast',
     priority: 8,
     tier: ('alternative' as ProviderTier),
     badge: 'Alternative',
-    quality: 'HD',
-    desc: 'Clean, direct container',
-    baseUrl: 'https://vidcore.org',
-    allowedHosts: ['vidcore.org', 'www.vidcore.org', 'vidcore.io', 'www.vidcore.io'],
-    sandboxEnabled: true,
-    sandboxTokens: SECURE_SANDBOX_TOKENS,
-    permissionsPolicy: STANDARD_PERMISSIONS_POLICY,
-    autoplayBehavior: 'param',
-    supportedContentTypes: ['movie', 'tv'],
-    idType: 'tmdb',
-    getMovieUrl: (tmdbId) => vidCoreProvider.getMovieUrl(Number(tmdbId)),
-    getEpisodeUrl: (tmdbId, season, episode) => vidCoreProvider.getEpisodeUrl(Number(tmdbId), Number(season), Number(episode)),
-    validateRequest: (req) => vidCoreProvider.validatePlaybackRequest(req)
-  },
-  {
-    id: 'vidfast',
-    name: 'VidFast',
-    priority: 9,
-    tier: ('alternative' as ProviderTier),
-    badge: 'Alternative',
     quality: '1080p',
-    desc: 'Fast alternative stream (Unsandboxed)',
-    baseUrl: 'https://vidfast.vc',
-    allowedHosts: ['vidfast.vc', 'www.vidfast.vc'],
+    desc: 'Fast alternative stream (Unsandboxed, TMDB/IMDb)',
+    baseUrl: 'https://player.vidfast.vc',
+    allowedHosts: ['player.vidfast.vc', 'vidfast.vc', 'www.vidfast.vc'],
     sandboxEnabled: false,
     sandboxTokens: '',
     permissionsPolicy: STANDARD_PERMISSIONS_POLICY,
     autoplayBehavior: 'param',
     supportedContentTypes: ['movie', 'tv'],
-    idType: 'tmdb',
-    getMovieUrl: (tmdbId) => getVidFastMovieUrl(tmdbId),
-    getEpisodeUrl: (tmdbId, season, episode) => getVidFastTVUrl(tmdbId, season, episode),
+    idType: 'tmdb-or-imdb',
+    getMovieUrl: (tmdbId, options) => getVidFastMovieUrl(tmdbId, options?.imdbId, options?.preferImdb),
+    getEpisodeUrl: (tmdbId, season, episode, options) =>
+      getVidFastTVUrl(tmdbId, season, episode, options?.imdbId, options?.preferImdb),
     validateRequest: (req) => vidFastProvider.validatePlaybackRequest(req)
   },
   {
     id: 'cinemaos',
     name: 'CinemaOS',
-    priority: 10,
+    priority: 9,
     tier: ('alternative' as ProviderTier),
     badge: 'Alternative',
     quality: '1080p',
@@ -257,7 +282,7 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
   {
     id: 'vidrock',
     name: 'VidRock',
-    priority: 11,
+    priority: 10,
     tier: ('alternative' as ProviderTier),
     badge: 'Alternative',
     quality: '1080p',
@@ -277,7 +302,7 @@ export const PLAYBACK_PROVIDERS: ProviderDefinition[] = ([
   {
     id: 'ultraplayer',
     name: 'ULTRAPLAYER',
-    priority: 12,
+    priority: 11,
     tier: ('alternative' as ProviderTier),
     badge: 'IMDb',
     quality: '1080p',
@@ -333,24 +358,29 @@ export function getProviderById(providerId?: string): ProviderDefinition {
   const direct = PLAYBACK_PROVIDERS.find((p) => p.id === normalized);
   if (direct) return direct;
 
-  // Handle aliases
-  if (normalized.includes('cinezo')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'cinezo') || PLAYBACK_PROVIDERS[0];
-  if (normalized.includes('cinesrc')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'cinesrc') || PLAYBACK_PROVIDERS[1];
-  if (normalized.includes('vidzen')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'vidzen') || PLAYBACK_PROVIDERS[2];
-  if (normalized.includes('apiplayer')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'apiplayer') || PLAYBACK_PROVIDERS[3];
-  if (normalized.includes('yapgrid')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'yapgrid') || PLAYBACK_PROVIDERS[4];
-  if (normalized.includes('moviesapi')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'moviesapi') || PLAYBACK_PROVIDERS[5];
-  if (normalized.includes('nxsha')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'nxsha') || PLAYBACK_PROVIDERS[6];
-  if (normalized.includes('vidcore')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'vidcore') || PLAYBACK_PROVIDERS[7];
-  if (normalized.includes('vidfast')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'vidfast') || PLAYBACK_PROVIDERS[8];
-  if (normalized.includes('cinemaos')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'cinemaos') || PLAYBACK_PROVIDERS[9];
-  if (normalized.includes('vidrock')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'vidrock') || PLAYBACK_PROVIDERS[10];
-  if (normalized.includes('ultraplayer')) return PLAYBACK_PROVIDERS.find((p) => p.id === 'ultraplayer') || PLAYBACK_PROVIDERS[11];
-
   // Retired fallbacks
-  if (normalized.includes('vidspark') || normalized.includes('strigil')) {
+  if (
+    normalized.includes('vidspark') ||
+    normalized.includes('strigil') ||
+    normalized.includes('moviesapi') ||
+    normalized.includes('vidcore')
+  ) {
     return PLAYBACK_PROVIDERS[0]; // fallback to Cinezo primary
   }
+
+  // Handle aliases
+  const findById = (id: string) => PLAYBACK_PROVIDERS.find((p) => p.id === id) || PLAYBACK_PROVIDERS[0];
+  if (normalized.includes('cinezo')) return findById('cinezo');
+  if (normalized.includes('cinesrc')) return findById('cinesrc');
+  if (normalized.includes('vidy')) return findById('vidy');
+  if (normalized.includes('vidzen')) return findById('vidzen');
+  if (normalized.includes('apiplayer')) return findById('apiplayer');
+  if (normalized.includes('yapgrid')) return findById('yapgrid');
+  if (normalized.includes('nxsha')) return findById('nxsha');
+  if (normalized.includes('vidfast')) return findById('vidfast');
+  if (normalized.includes('cinemaos')) return findById('cinemaos');
+  if (normalized.includes('vidrock')) return findById('vidrock');
+  if (normalized.includes('ultraplayer')) return findById('ultraplayer');
 
   // Default to Cinezo Primary
   return PLAYBACK_PROVIDERS[0];

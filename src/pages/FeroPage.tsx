@@ -1,6 +1,6 @@
-// ULTRA+ Fero 2.0 — Conversational AI Cinema Studio
-// ChatGPT-inspired workspace in ULTRA+ identity: collapsible history sidebar, real SSE streaming,
-// multi-turn memory, Supabase profile-scoped persistence, and strictly TMDB-verified inline cards.
+// ULTRA+ Fero — Conversational AI Discovery Studio (Movies, TV Series & Anime)
+// ChatGPT-style workspace in ULTRA+ visual identity: responsive viewport lock, collapsible
+// history rail, real SSE streaming, multi-turn memory, markdown formatting, and verified TMDB cards.
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import {
@@ -15,6 +15,7 @@ import {
   PanelLeftOpen,
   Square,
   ArrowUp,
+  ArrowDown,
   Copy,
   Check,
   RotateCcw,
@@ -35,10 +36,13 @@ import {
   ChevronDown,
   ChevronUp,
   AlertCircle,
-  ExternalLink
+  ExternalLink,
+  Loader2,
+  Zap
 } from 'lucide-react';
 import { useUserData } from '../context/UserDataContext';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import { useToast } from '../context/ToastContext';
 import { api } from '../services/api';
 import {
@@ -50,6 +54,7 @@ import {
 } from '../types/index';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { TasteProfileModal } from '../components/personalization/TasteProfileModal';
+import { FeroMarkdown } from '../components/fero/FeroMarkdown';
 import {
   listFeroConversations,
   createOrSaveFeroConversation,
@@ -62,82 +67,81 @@ import {
   clearAllFeroLocalCache
 } from '../services/feroConversationService';
 import {
-  resolveTmdbImageUrl,
   getContentDetailPath,
   getWatchPath
 } from '../utils/mediaUrl';
+import {
+  useBackdropQuality,
+  getOptimizedImageUrl,
+  recordBackdropLoadMetric
+} from '../utils/performance';
 import {
   batchResolveClassifications,
   filterCatalogForPolicy,
   isPolicyRestricted
 } from '../services/classification/contentPolicyEnforcer';
 import { CertificationBadge } from '../components/ui/CertificationBadge';
+import { TMDB_GENRE_NAMES } from '../services/personalization/tasteAnalyticsHelpers';
 
-type SynapticAccent = 'blue' | 'amber' | 'violet' | 'emerald';
+interface StarterCardOption {
+  id: string;
+  mode: FeroMode;
+  label: string;
+  icon: React.ReactNode;
+  prompt: string;
+  desc: string;
+}
 
-const ACCENT_THEMES: Record<
-  SynapticAccent,
-  { name: string; dot: string; ring: string; button: string; subtleText: string }
-> = {
-  blue: {
-    name: 'Cobalt',
-    dot: '#3B82F6',
-    ring: 'focus-within:border-blue-500/60',
-    button: 'bg-blue-600 hover:bg-blue-500 text-white',
-    subtleText: 'text-blue-400'
-  },
-  amber: {
-    name: 'Amber',
-    dot: '#F59E0B',
-    ring: 'focus-within:border-amber-500/60',
-    button: 'bg-amber-500 hover:bg-amber-400 text-black',
-    subtleText: 'text-amber-400'
-  },
-  violet: {
-    name: 'Violet',
-    dot: '#8B5CF6',
-    ring: 'focus-within:border-violet-500/60',
-    button: 'bg-violet-600 hover:bg-violet-500 text-white',
-    subtleText: 'text-violet-400'
-  },
-  emerald: {
-    name: 'Emerald',
-    dot: '#10B981',
-    ring: 'focus-within:border-emerald-500/60',
-    button: 'bg-emerald-500 hover:bg-emerald-400 text-black',
-    subtleText: 'text-emerald-400'
-  }
-};
-
-const MODE_OPTIONS: { id: FeroMode; label: string; icon: React.ReactNode; prompt: string; desc: string }[] = [
+const STARTER_CARDS: StarterCardOption[] = [
   {
     id: 'tonight',
+    mode: 'tonight',
     label: "Tonight's Picks",
     icon: <Clock className="w-4 h-4" />,
-    prompt: 'What should I watch tonight? Give me curated movie and series options with quick reasoning.',
-    desc: 'Tailored film and series options for this evening'
+    prompt: 'What should I watch tonight? Give me curated movie, series, and anime options with quick reasoning.',
+    desc: 'Tailored films, series, and anime for tonight'
   },
   {
     id: 'hidden_gems',
+    mode: 'hidden_gems',
     label: 'Hidden Gems',
     icon: <Compass className="w-4 h-4" />,
-    prompt: 'Recommend underrated, lesser-known hidden gem movies with strong writing and high craft.',
+    prompt: 'Recommend underrated, lesser-known hidden gem movies or series with strong writing and craft.',
     desc: 'Acclaimed cinema that flew under the mainstream radar'
   },
   {
+    id: 'anime_spotlight',
+    mode: 'discovery',
+    label: 'Anime Spotlight',
+    icon: <Sparkles className="w-4 h-4" />,
+    prompt: 'Recommend standout anime series or anime films tailored to my taste with distinct atmosphere and animation.',
+    desc: 'Acclaimed anime series and films matched to your taste'
+  },
+  {
     id: 'weekend',
+    mode: 'weekend',
     label: 'Weekend Watch Plan',
     icon: <Tv className="w-4 h-4" />,
     prompt: 'Build a structured weekend marathon or double-feature watch plan with viewing order.',
     desc: 'Sequential double features and multi-title marathons'
-  },
-  {
-    id: 'different',
-    label: 'Step Outside Comfort Zone',
-    icon: <RefreshCw className="w-4 h-4" />,
-    prompt: 'Surprise me with critically respected films outside my usual genres.',
-    desc: 'Fresh perspectives across international and prestige cinema'
   }
+];
+
+const MODE_FILTER_CHIPS: { id: FeroMode; label: string }[] = [
+  { id: 'tonight', label: "Tonight's Picks" },
+  { id: 'hidden_gems', label: 'Hidden Gems' },
+  { id: 'binge', label: 'Binge Series' },
+  { id: 'quick_watch', label: 'Quick Watch' },
+  { id: 'weekend', label: 'Weekend Plan' },
+  { id: 'surprise_me', label: 'Surprise Me' },
+  { id: 'different', label: 'Outside Comfort Zone' }
+];
+
+const EXAMPLE_STARTER_PROMPTS = [
+  'Underrated 90s sci-fi movie with sharp writing',
+  'Dark psychological anime thriller similar to Monster',
+  'What do you know about my taste profile so far?',
+  'Slow-burn mystery series I can finish in a weekend'
 ];
 
 function formatRuntime(minutes?: number): string | null {
@@ -148,22 +152,316 @@ function formatRuntime(minutes?: number): string | null {
   return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
+function getDisplayMediaType(item: ContentItem): string {
+  const isAnime =
+    Boolean(item.animeFormat) ||
+    item.keywords?.some((k) => k.toLowerCase() === 'anime') ||
+    (Boolean(item.genreIds?.includes(16)) && item.originalLanguage === 'ja');
+
+  if (isAnime) {
+    return item.type === 'movie' ? 'Anime Film' : 'Anime Series';
+  }
+  return item.type === 'tv' ? 'Series' : 'Movie';
+}
+
+function serializeHistoryMessage(msg: FeroMessage): { role: 'user' | 'assistant'; content: string } {
+  if (msg.sender === 'user') {
+    return { role: 'user', content: msg.text };
+  }
+  const baseText = msg.text.trim();
+  const recTitles = (msg.recommendations || [])
+    .slice(0, 8)
+    .map((r) => `${r.item.title}${r.item.year ? ` (${r.item.year})` : ''}`)
+    .filter(Boolean);
+
+  if (recTitles.length === 0) {
+    return { role: 'assistant', content: baseText };
+  }
+  return {
+    role: 'assistant',
+    content: `${baseText}\n[Recommended titles: ${recTitles.join(', ')}]`
+  };
+}
+
+interface FeroRecommendationCardProps {
+  item: ContentItem;
+  matchReason: string;
+  confidence: number;
+  highlightTag: string;
+  resolvedQuality: 'normal' | 'hd' | '4k';
+  isLight: boolean;
+  ratingRegion: string;
+  inList: boolean;
+  inQueue: boolean;
+  isStreaming: boolean;
+  onNavigate: (path: string) => void;
+  onToggleList: () => void;
+  onToggleQueue: () => void;
+  onAskSimilar: () => void;
+  onNotInterested: () => void;
+}
+
+const FeroRecommendationCard: React.FC<FeroRecommendationCardProps> = ({
+  item,
+  matchReason,
+  confidence,
+  highlightTag,
+  resolvedQuality,
+  isLight,
+  ratingRegion,
+  inList,
+  inQueue,
+  isStreaming,
+  onNavigate,
+  onToggleList,
+  onToggleQueue,
+  onAskSimilar,
+  onNotInterested
+}) => {
+  const rawImg = item.backdropPath || item.posterPath;
+  const imgSrc = getOptimizedImageUrl(rawImg, 'backdrop', resolvedQuality);
+  const [imgFailed, setImgFailed] = useState(false);
+  const loadStartRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : 0);
+
+  useEffect(() => {
+    setImgFailed(false);
+    loadStartRef.current = typeof performance !== 'undefined' ? performance.now() : 0;
+  }, [imgSrc]);
+
+  const runtimeStr = formatRuntime(item.runtime);
+  const detailPath = getContentDetailPath(item);
+  const watchPath = getWatchPath(item);
+  const mediaLabel = getDisplayMediaType(item);
+
+  return (
+    <div
+      data-tv-zone="fero-rec-card"
+      className={`rounded-2xl border overflow-hidden flex flex-col justify-between transition-colors group ${
+        isLight
+          ? 'bg-[var(--ultra-surface-primary)] border-black/10 hover:border-black/25 shadow-sm'
+          : 'bg-[var(--ultra-surface-primary)] border-white/[0.08] hover:border-white/20'
+      }`}
+    >
+      {/* Media Frame */}
+      <button
+        type="button"
+        onClick={() => onNavigate(detailPath)}
+        className={`relative aspect-video w-full overflow-hidden block text-left cursor-pointer ${
+          isLight ? 'bg-neutral-200' : 'bg-[#121622]'
+        }`}
+      >
+        {imgSrc && !imgFailed ? (
+          <img
+            src={imgSrc}
+            alt={item.title}
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onLoad={() => {
+              const elapsed =
+                typeof performance !== 'undefined' ? performance.now() - loadStartRef.current : 0;
+              recordBackdropLoadMetric({ url: imgSrc, durationMs: elapsed, success: true });
+            }}
+            onError={() => {
+              const elapsed =
+                typeof performance !== 'undefined' ? performance.now() - loadStartRef.current : 0;
+              recordBackdropLoadMetric({ url: imgSrc, durationMs: elapsed, success: false });
+              setImgFailed(true);
+            }}
+            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
+          />
+        ) : (
+          <div
+            className={`w-full h-full flex items-center justify-center px-4 text-center text-xs font-medium ${
+              isLight
+                ? 'bg-gradient-to-br from-neutral-200 to-neutral-300 text-neutral-700'
+                : 'bg-gradient-to-br from-[#121622] to-[#080A0F] text-slate-300'
+            }`}
+          >
+            {item.title}
+          </div>
+        )}
+        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
+        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-[11px] font-medium text-white">
+          <span className="truncate">{highlightTag}</span>
+          <span className="tabular-nums shrink-0 opacity-90">
+            {Math.round((confidence || 0.85) * 100)}% match
+          </span>
+        </div>
+      </button>
+
+      <div className="p-3.5 flex-1 flex flex-col justify-between space-y-3">
+        <div className="space-y-1.5 min-w-0">
+          <div
+            className={`flex flex-wrap items-center gap-1.5 text-xs tabular-nums ${
+              isLight ? 'text-neutral-600' : 'text-slate-400'
+            }`}
+          >
+            <span>{mediaLabel}</span>
+            {item.year && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{item.year}</span>
+              </>
+            )}
+            {runtimeStr && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{runtimeStr}</span>
+              </>
+            )}
+            {item.rating > 0 && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span>{item.rating.toFixed(1)} TMDB</span>
+              </>
+            )}
+            <CertificationBadge
+              certification={item.certification || item.contentRating}
+              classification={item.classification}
+              type={item.type}
+              region={ratingRegion}
+              size="xs"
+            />
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onNavigate(detailPath)}
+            className={`text-left text-sm font-semibold hover:underline block w-full truncate cursor-pointer ${
+              isLight ? 'text-neutral-950' : 'text-white'
+            }`}
+          >
+            {item.title}
+          </button>
+
+          <p
+            className={`text-xs leading-relaxed line-clamp-3 ${
+              isLight ? 'text-neutral-700' : 'text-slate-300'
+            }`}
+          >
+            {matchReason}
+          </p>
+        </div>
+
+        {/* Action Bar */}
+        <div
+          className={`pt-2.5 border-t flex flex-wrap items-center gap-1.5 ${
+            isLight ? 'border-black/8' : 'border-white/[0.06]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => onNavigate(watchPath)}
+            className="min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-opacity hover:opacity-90 whitespace-nowrap shrink-0 bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)]"
+          >
+            <Play className="w-3 h-3 fill-current" />
+            <span>Watch</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigate(detailPath)}
+            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              isLight
+                ? 'bg-neutral-100 hover:bg-neutral-200 border-black/10 text-neutral-800'
+                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-slate-200'
+            }`}
+          >
+            <span>Details</span>
+            <ExternalLink className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleList}
+            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              inList
+                ? isLight
+                  ? 'bg-emerald-50 border-emerald-600/35 text-emerald-700'
+                  : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                : isLight
+                ? 'bg-neutral-100 hover:bg-neutral-200 border-black/10 text-neutral-700'
+                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-slate-300'
+            }`}
+            title={inList ? 'Remove from My List' : 'Save to My List'}
+          >
+            {inList ? <BookmarkCheck className="w-3.5 h-3.5" /> : <BookmarkPlus className="w-3.5 h-3.5" />}
+            <span>{inList ? 'Saved' : 'List'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleQueue}
+            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+              inQueue
+                ? isLight
+                  ? 'bg-blue-50 border-blue-600/35 text-blue-700'
+                  : 'bg-blue-500/15 border-blue-500/35 text-blue-300'
+                : isLight
+                ? 'bg-neutral-100 hover:bg-neutral-200 border-black/10 text-neutral-700'
+                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-slate-300'
+            }`}
+            title={inQueue ? 'Remove from Watch Queue' : 'Add to Watch Queue'}
+          >
+            <ListPlus className="w-3.5 h-3.5" />
+            <span>{inQueue ? 'Queued' : 'Queue'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onAskSimilar}
+            disabled={isStreaming}
+            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium cursor-pointer disabled:opacity-40 whitespace-nowrap shrink-0 transition-colors ${
+              isLight
+                ? 'bg-neutral-100 hover:bg-neutral-200 border-black/10 text-neutral-700'
+                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-slate-300 hover:text-white'
+            }`}
+            title="Ask Fero for more like this"
+          >
+            Similar
+          </button>
+
+          <button
+            type="button"
+            onClick={onNotInterested}
+            className={`min-h-[34px] min-w-[34px] ml-auto rounded-lg flex items-center justify-center cursor-pointer transition-colors ${
+              isLight
+                ? 'bg-neutral-100 hover:bg-rose-50 text-neutral-500 hover:text-rose-600'
+                : 'bg-white/[0.04] hover:bg-rose-500/15 text-slate-500 hover:text-rose-300'
+            }`}
+            title="Not interested"
+            aria-label={`Mark ${item.title} not interested`}
+          >
+            <ThumbsDown className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   usePageSEO({
-    title: 'Fero 2.0 — AI Cinema Assistant — ULTRA+',
+    title: 'Fero — AI Cinema, TV & Anime Assistant — ULTRA+',
     description:
-      'Conversational cinema intelligence grounded in verified TMDB metadata and your active ULTRA+ profile.',
+      'Conversational movie, TV series, and anime discovery grounded in verified TMDB metadata and your active ULTRA+ profile.',
     path: '/fero',
     isPrivate: false
   });
 
   const { user, activeProfile, isKidsMode, activeAgePolicy } = useAuth();
+  const { resolvedMode } = useTheme();
+  const isLight = resolvedMode === 'white' || resolvedMode === 'pearl';
+  const { resolvedQuality } = useBackdropQuality();
+
   const {
     tasteProfile,
     myList,
     history,
     continueWatching,
     ratings,
+    notInterested,
     isInMyList,
     addToMyList,
     removeFromMyList,
@@ -183,7 +481,6 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
   );
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
-  const [selectedAccent, setSelectedAccent] = useState<SynapticAccent>('blue');
   const [activeMode, setActiveMode] = useState<FeroMode | null>(null);
   const [isTasteModalOpen, setIsTasteModalOpen] = useState(false);
 
@@ -206,22 +503,24 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
   const [copiedMessageId, setCopiedMessageId] = useState<string | null>(null);
   const [expandedThoughtId, setExpandedThoughtId] = useState<string | null>(null);
   const [dismissedIds, setDismissedIds] = useState<Set<number>>(new Set());
+  const [showScrollBottom, setShowScrollBottom] = useState(false);
 
   const abortControllerRef = useRef<AbortController | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef<boolean>(true);
   const handledUrlSeedRef = useRef<string | null>(null);
-  const activeAccent = ACCENT_THEMES[selectedAccent];
 
-  // Auto-resize multi-line composer
+  // Auto-resize multi-line composer cleanly up to 160px
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 168)}px`;
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
   }, [composerText]);
 
-  // Build real userContext scoped strictly to active profile & age policy
+  // Build userContext scoped strictly to active profile & age policy
   const buildUserContext = useCallback(
     (seedOverride?: FeroUserContext['contextContent']): FeroUserContext => ({
       profileName: activeProfile?.displayName || activeProfile?.name || user?.name || 'Guest',
@@ -239,9 +538,36 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         rating: r.rating,
         type: r.type
       })),
+      dislikedTitles: Array.from(
+        new Set([
+          ...ratings.filter((r) => r.rating <= 4).map((r) => r.title),
+          ...notInterested.map((n) => n.title)
+        ])
+      ).slice(0, 15),
+      abandonedTitles: continueWatching
+        .filter((c) => (c.percentage || 0) > 0 && (c.percentage || 0) < 20)
+        .slice(0, 10)
+        .map((c) => c.title),
+      interestClusterLabels: (tasteProfile.interestClusters || []).slice(0, 5).map((c) => c.label),
+      animeAffinityPercent: tasteProfile.formatBreakdown?.animeAffinityScore,
+      preferredLanguageNames: (tasteProfile.weightedLanguages || []).slice(0, 4).map((l) => l.label),
+      onboardingGenres: (tasteProfile.onboardingPreferences?.genreIds || [])
+        .map((gid) => TMDB_GENRE_NAMES[gid])
+        .filter(Boolean),
       contextContent: seedOverride || null
     }),
-    [activeProfile, user?.name, isKidsMode, activeAgePolicy, myList, history, continueWatching, ratings]
+    [
+      activeProfile,
+      user?.name,
+      isKidsMode,
+      activeAgePolicy,
+      myList,
+      history,
+      continueWatching,
+      ratings,
+      notInterested,
+      tasteProfile
+    ]
   );
 
   // Load conversations when user or activeProfile changes
@@ -286,10 +612,27 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     return () => window.removeEventListener('ultra:logout', handleLogout);
   }, []);
 
-  // Scroll to bottom smoothly when new content arrives
+  const handleMessageScroll = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 140;
+    isNearBottomRef.current = nearBottom;
+    setShowScrollBottom(!nearBottom && el.scrollHeight > el.clientHeight + 200);
+  }, []);
+
+  const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
+    isNearBottomRef.current = true;
+    setShowScrollBottom(false);
+    messagesEndRef.current?.scrollIntoView({ behavior });
+  }, []);
+
+  // Only auto-scroll when the user is near the bottom
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages.length, streamStatus]);
+    if (isNearBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: isStreaming ? 'auto' : 'smooth' });
+    }
+  }, [messages, streamStatus, isStreaming]);
 
   const startNewChat = useCallback(() => {
     abortControllerRef.current?.abort();
@@ -300,6 +643,8 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     setMessages([]);
     setActiveMode(null);
     setMobileDrawerOpen(false);
+    setShowScrollBottom(false);
+    isNearBottomRef.current = true;
     setTimeout(() => textareaRef.current?.focus(), 50);
   }, []);
 
@@ -312,6 +657,10 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     setMessages(conv.messages || []);
     setActiveMode(conv.mode || null);
     setMobileDrawerOpen(false);
+    isNearBottomRef.current = true;
+    setTimeout(() => {
+      messagesEndRef.current?.scrollIntoView({ behavior: 'auto' });
+    }, 30);
   }, []);
 
   const stopGenerating = useCallback(() => {
@@ -321,7 +670,6 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     }
     setIsStreaming(false);
     setStreamStatus(null);
-    // Remove incomplete streaming message rather than saving partial/corrupted output
     setMessages((prev) => prev.filter((m) => !m.isStreaming));
   }, []);
 
@@ -340,7 +688,6 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       const modeToUse = options?.modeOverride !== undefined ? options.modeOverride : activeMode;
       const nowIso = new Date().toISOString();
 
-      // Determine conversation record
       let targetConvId = activeConversationId;
       let currentConversation = conversations.find((c) => c.id === targetConvId) || null;
 
@@ -361,7 +708,7 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         setActiveConversationId(targetConvId);
       }
 
-      // Compute prior completed turns for multi-turn memory
+      // Compute prior completed turns for multi-turn memory & title deduplication
       let baseMessages = messages;
       if (options?.replaceFromMessageId) {
         const idx = messages.findIndex((m) => m.id === options.replaceFromMessageId);
@@ -373,10 +720,7 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       const conversationHistory = baseMessages
         .filter((m) => !m.isStreaming && !m.error && m.text.trim().length > 0)
         .slice(-12)
-        .map((m) => ({
-          role: m.sender === 'user' ? ('user' as const) : ('assistant' as const),
-          content: m.text
-        }));
+        .map(serializeHistoryMessage);
 
       const userMsg: FeroMessage = {
         id: `msg_u_${Date.now()}`,
@@ -400,12 +744,12 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         ? [...baseMessages, placeholderAssistantMsg]
         : [...baseMessages, userMsg, placeholderAssistantMsg];
 
+      isNearBottomRef.current = true;
       setMessages(nextThreadAfterUser);
       setComposerText('');
       setIsStreaming(true);
-      setStreamStatus('Reasoning over your request...');
+      setStreamStatus('Analyzing your request...');
 
-      // Ensure conversation exists in state & persistence, and save the completed user message
       const updatedConvBeforeReply: FeroConversation = {
         ...currentConversation,
         lastMessageAt: nowIso,
@@ -613,7 +957,9 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       window.history.replaceState(null, '', '#/fero');
       const finalPrompt =
         seedPrompt ||
-        `Recommend movies and shows similar in tone and appeal to "${seedTitle}" (${seedType === 'tv' ? 'TV Series' : 'Movie'}) and explain what makes them great companion watches.`;
+        `Recommend movies, series, or anime similar in tone and appeal to "${seedTitle}" (${
+          seedType === 'tv' ? 'Series' : 'Movie'
+        }) and explain what makes them great companion watches.`;
 
       void sendMessage(finalPrompt, {
         seedContextContent: seedTitle
@@ -638,7 +984,6 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     const msgIdx = messages.findIndex((m) => m.id === msgId);
     if (msgIdx <= 0) return;
 
-    // Walk backward to find the user prompt that triggered this assistant message
     for (let i = msgIdx - 1; i >= 0; i--) {
       if (messages[i].sender === 'user') {
         void sendMessage(messages[i].text, { replaceFromMessageId: msgId });
@@ -700,11 +1045,18 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     myList.length > 0 ||
     ratings.length > 0;
 
+  const activeConversationTitle =
+    conversations.find((c) => c.id === activeConversationId)?.title || 'Fero';
+
   const renderSidebarGroup = (label: string, items: FeroConversation[]) => {
     if (items.length === 0) return null;
     return (
-      <div className="space-y-1">
-        <p className="px-2.5 pt-3 pb-1 text-[11px] font-semibold text-slate-500">
+      <div className="space-y-0.5">
+        <p
+          className={`px-2.5 pt-3 pb-1 text-[11px] font-semibold ${
+            isLight ? 'text-neutral-500' : 'text-slate-500'
+          }`}
+        >
           {label}
         </p>
         {items.map((conv) => {
@@ -715,9 +1067,13 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
           return (
             <div
               key={conv.id}
-              className={`group relative flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs transition-colors ${
+              className={`group relative flex items-center gap-1.5 px-2.5 py-2 rounded-xl text-xs transition-colors ${
                 isActive
-                  ? 'bg-white/[0.09] text-white font-semibold'
+                  ? isLight
+                    ? 'bg-black/8 text-neutral-950 font-semibold'
+                    : 'bg-white/[0.09] text-white font-semibold'
+                  : isLight
+                  ? 'text-neutral-700 hover:bg-black/5 hover:text-neutral-950'
                   : 'text-slate-300 hover:bg-white/[0.04] hover:text-white'
               }`}
             >
@@ -732,29 +1088,46 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                     if (e.key === 'Enter') void handleConfirmRename(conv.id);
                     if (e.key === 'Escape') setRenamingId(null);
                   }}
-                  className="flex-1 bg-black/50 border border-white/20 rounded-lg px-2 py-1 text-xs text-white focus:outline-none"
+                  className={`flex-1 min-w-0 rounded-lg px-2 py-1 text-xs focus:outline-none border ${
+                    isLight
+                      ? 'bg-white border-black/20 text-neutral-950'
+                      : 'bg-black/50 border-white/20 text-white'
+                  }`}
                 />
               ) : (
                 <button
                   type="button"
+                  data-tv-active={isActive ? 'true' : undefined}
                   onClick={() => selectConversation(conv)}
                   className="flex-1 flex items-center gap-2 text-left min-w-0 cursor-pointer"
                 >
-                  <MessageSquare className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                  <MessageSquare
+                    className={`w-3.5 h-3.5 shrink-0 ${
+                      isLight ? 'text-neutral-500' : 'text-slate-400'
+                    }`}
+                  />
                   <span className="truncate">{conv.title}</span>
                 </button>
               )}
 
               {!isRenaming && (
-                <div className="flex items-center gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
+                <div className="flex items-center gap-0.5 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity shrink-0">
                   <button
                     type="button"
                     onClick={() => void handleTogglePin(conv)}
-                    className="p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+                    className={`p-1 rounded-md cursor-pointer ${
+                      isLight
+                        ? 'hover:bg-black/10 text-neutral-500 hover:text-neutral-900'
+                        : 'hover:bg-white/10 text-slate-400 hover:text-white'
+                    }`}
                     title={conv.isPinned ? 'Unpin conversation' : 'Pin conversation'}
                     aria-label={conv.isPinned ? 'Unpin conversation' : 'Pin conversation'}
                   >
-                    {conv.isPinned ? <PinOff className="w-3 h-3 text-amber-400" /> : <Pin className="w-3 h-3" />}
+                    {conv.isPinned ? (
+                      <PinOff className="w-3 h-3 text-amber-500" />
+                    ) : (
+                      <Pin className="w-3 h-3" />
+                    )}
                   </button>
                   <button
                     type="button"
@@ -762,7 +1135,11 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                       setRenamingId(conv.id);
                       setRenameDraft(conv.title);
                     }}
-                    className="p-1 rounded-md hover:bg-white/10 text-slate-400 hover:text-white cursor-pointer"
+                    className={`p-1 rounded-md cursor-pointer ${
+                      isLight
+                        ? 'hover:bg-black/10 text-neutral-500 hover:text-neutral-900'
+                        : 'hover:bg-white/10 text-slate-400 hover:text-white'
+                    }`}
                     title="Rename conversation"
                     aria-label="Rename conversation"
                   >
@@ -776,13 +1153,19 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                     }}
                     className={`p-1 rounded-md transition-colors cursor-pointer ${
                       isConfirmDelete
-                        ? 'bg-rose-500/25 text-rose-300 font-semibold px-1.5'
+                        ? 'bg-rose-500/20 text-rose-500 font-semibold px-1.5'
+                        : isLight
+                        ? 'hover:bg-rose-500/10 text-neutral-500 hover:text-rose-600'
                         : 'hover:bg-rose-500/15 text-slate-400 hover:text-rose-400'
                     }`}
                     title={isConfirmDelete ? 'Click again to delete' : 'Delete conversation'}
                     aria-label="Delete conversation"
                   >
-                    {isConfirmDelete ? <span className="text-[10px]">Delete?</span> : <Trash2 className="w-3 h-3" />}
+                    {isConfirmDelete ? (
+                      <span className="text-[10px]">Delete?</span>
+                    ) : (
+                      <Trash2 className="w-3 h-3" />
+                    )}
                   </button>
                 </div>
               )}
@@ -794,16 +1177,26 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
   };
 
   const sidebarContent = (
-    <div className="flex flex-col h-full bg-[#090B10] border-r border-white/[0.07]">
+    <div
+      className={`flex flex-col h-full border-r ${
+        isLight
+          ? 'bg-[var(--ultra-bg-secondary)] border-black/10 text-neutral-900'
+          : 'bg-[var(--ultra-bg-secondary)] border-white/[0.07] text-slate-100'
+      }`}
+    >
       {/* Sidebar Top Controls */}
-      <div className="p-3 space-y-2.5 border-b border-white/[0.06]">
+      <div
+        className={`p-3 space-y-2.5 border-b ${
+          isLight ? 'border-black/8' : 'border-white/[0.06]'
+        }`}
+      >
         <div className="flex items-center justify-between gap-2">
           <button
             type="button"
             onClick={startNewChat}
-            className="flex-1 min-h-[40px] px-3 rounded-xl bg-white text-black hover:bg-slate-200 font-semibold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer whitespace-nowrap"
+            className="flex-1 min-h-[40px] px-3 rounded-xl font-semibold text-xs flex items-center justify-center gap-2 transition-opacity hover:opacity-90 cursor-pointer whitespace-nowrap bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)]"
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-4 h-4 shrink-0" />
             <span>New Chat</span>
           </button>
 
@@ -813,7 +1206,11 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
               setSidebarOpen(false);
               setMobileDrawerOpen(false);
             }}
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+            className={`min-h-[40px] min-w-[40px] rounded-xl border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+              isLight
+                ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-neutral-700'
+                : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300 hover:text-white'
+            }`}
             title="Collapse sidebar"
             aria-label="Collapse sidebar"
           >
@@ -823,19 +1220,29 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
         {/* Conversation Search */}
         <div className="relative">
-          <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search
+            className={`w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none ${
+              isLight ? 'text-neutral-500' : 'text-slate-500'
+            }`}
+          />
           <input
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search conversations..."
-            className="w-full min-h-[36px] pl-8 pr-7 rounded-xl bg-white/[0.04] border border-white/[0.08] focus:border-white/25 text-xs text-white placeholder-slate-500 focus:outline-none"
+            placeholder="Search chats..."
+            className={`w-full min-h-[36px] pl-8 pr-7 rounded-xl border text-xs focus:outline-none ${
+              isLight
+                ? 'bg-white border-black/10 focus:border-black/30 text-neutral-900 placeholder-neutral-500'
+                : 'bg-white/[0.04] border-white/[0.08] focus:border-white/25 text-white placeholder-slate-500'
+            }`}
           />
           {searchQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+              className={`absolute right-2 top-1/2 -translate-y-1/2 ${
+                isLight ? 'text-neutral-500 hover:text-neutral-900' : 'text-slate-400 hover:text-white'
+              }`}
               aria-label="Clear search"
             >
               <X className="w-3.5 h-3.5" />
@@ -845,22 +1252,27 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       </div>
 
       {/* Grouped Conversation History */}
-      <div className="flex-1 overflow-y-auto px-2 pb-4 custom-scrollbar">
+      <div className="flex-1 overflow-y-auto px-2 pb-4 custom-scrollbar min-h-0">
         {loadingConversations ? (
           <div className="space-y-2 p-2">
             {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="h-9 rounded-xl bg-white/[0.04] animate-pulse" />
+              <div
+                key={i}
+                className={`h-9 rounded-xl animate-pulse ${
+                  isLight ? 'bg-black/[0.05]' : 'bg-white/[0.04]'
+                }`}
+              />
             ))}
           </div>
         ) : filteredConversations.length === 0 ? (
           <div className="px-3 py-8 text-center space-y-1.5">
-            <p className="text-xs font-medium text-slate-400">
+            <p className={`text-xs font-medium ${isLight ? 'text-neutral-600' : 'text-slate-400'}`}>
               {searchQuery ? 'No matching chats found' : 'No saved conversations yet'}
             </p>
-            <p className="text-[11px] text-slate-500 leading-relaxed">
+            <p className={`text-[11px] leading-relaxed ${isLight ? 'text-neutral-500' : 'text-slate-500'}`}>
               {searchQuery
                 ? 'Try a different keyword.'
-                : 'Start a chat to save recommendations and cinema discussions to this profile.'}
+                : 'Start a conversation to save your movie, TV, and anime picks to this profile.'}
             </p>
           </div>
         ) : (
@@ -875,26 +1287,34 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       </div>
 
       {/* Sidebar Footer: Active Profile & Taste Map */}
-      <div className="p-3 border-t border-white/[0.06] space-y-2">
+      <div
+        className={`p-3 border-t space-y-2 ${
+          isLight ? 'border-black/8' : 'border-white/[0.06]'
+        }`}
+      >
         <button
           type="button"
           onClick={() => setIsTasteModalOpen(true)}
-          className="w-full min-h-[40px] px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs font-medium text-slate-200 flex items-center justify-between transition-colors cursor-pointer"
+          className={`w-full min-h-[40px] px-3 rounded-xl border text-xs font-medium flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+            isLight
+              ? 'bg-white hover:bg-neutral-100 border-black/10 text-neutral-900'
+              : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-slate-200'
+          }`}
         >
-          <span className="flex items-center gap-2 truncate">
-            <SlidersHorizontal className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+          <span className="flex items-center gap-2 truncate min-w-0">
+            <SlidersHorizontal className="w-3.5 h-3.5 opacity-70 shrink-0" />
             <span className="truncate">
               {activeProfile?.displayName || activeProfile?.name || 'Guest'} · Taste Map
             </span>
           </span>
-          <span className="text-[11px] text-slate-400 tabular-nums shrink-0">
+          <span className="text-[11px] opacity-70 tabular-nums shrink-0">
             {tasteProfile.totalSignalsCount}
           </span>
         </button>
 
         {!isRemoteBacked && user && !user.id.startsWith('usr_') && (
-          <p className="text-[10px] text-slate-500 px-1 leading-snug">
-            Session history cached locally until database migration is applied.
+          <p className={`text-[10px] px-1 leading-snug ${isLight ? 'text-neutral-500' : 'text-slate-500'}`}>
+            Saved locally on this device.
           </p>
         )}
       </div>
@@ -902,19 +1322,27 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
   );
 
   return (
-    <div className="h-[calc(100vh-4rem)] mt-16 w-full bg-[#06070A] text-slate-100 flex overflow-hidden relative">
+    <div
+      className="h-[calc(100dvh-4rem)] mt-16 md:h-[calc((100dvh/var(--ultra-zoom,1))-4.5rem)] md:mt-[4.5rem] w-full max-w-full bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] flex overflow-hidden relative"
+    >
       {/* Desktop Collapsible Sidebar */}
       {sidebarOpen && (
-        <aside className="hidden lg:block w-[272px] shrink-0 h-full">
+        <aside data-tv-group="sidebar" className="hidden lg:block w-[272px] shrink-0 h-full min-h-0">
           {sidebarContent}
         </aside>
       )}
 
       {/* Mobile Slide-Over Drawer */}
       {mobileDrawerOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex">
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-tv-modal="true"
+          aria-label="Fero conversations"
+          className="lg:hidden fixed inset-0 z-50 flex"
+        >
           <div
-            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
+            className="fixed inset-0 bg-black/70 backdrop-blur-sm"
             onClick={() => setMobileDrawerOpen(false)}
           />
           <aside className="relative z-10 w-[280px] max-w-[85vw] h-full shadow-2xl">
@@ -924,15 +1352,30 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       )}
 
       {/* Main Conversational Canvas */}
-      <div className="flex-1 flex flex-col min-w-0 h-full relative">
-        {/* Clean Workspace Top Bar */}
-        <div className="shrink-0 h-14 px-3 sm:px-6 border-b border-white/[0.07] bg-[#06070A]/90 backdrop-blur-md flex items-center justify-between gap-4">
+      <div
+        data-tv-group="sidebar-panel"
+        className="flex-1 flex flex-col min-w-0 min-h-0 h-full relative"
+      >
+        {/* Clean 3-Zone Workspace Bar */}
+        <div
+          data-tv-zone="fero-topbar"
+          className={`shrink-0 h-13 px-3 sm:px-6 border-b backdrop-blur-md flex items-center justify-between gap-4 ${
+            isLight
+              ? 'border-black/8 bg-[var(--ultra-bg-primary)]/90'
+              : 'border-white/[0.07] bg-[var(--ultra-bg-primary)]/90'
+          }`}
+        >
+          {/* Zone 1: Sidebar Toggle + Thread Title */}
           <div className="flex items-center gap-2.5 min-w-0">
             {!sidebarOpen && (
               <button
                 type="button"
                 onClick={() => setSidebarOpen(true)}
-                className="hidden lg:flex min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-slate-300 hover:text-white items-center justify-center transition-colors cursor-pointer"
+                className={`hidden lg:flex min-h-[36px] min-w-[36px] rounded-lg border items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                  isLight
+                    ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-neutral-700'
+                    : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300 hover:text-white'
+                }`}
                 title="Open conversations sidebar"
                 aria-label="Open conversations sidebar"
               >
@@ -943,132 +1386,157 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             <button
               type="button"
               onClick={() => setMobileDrawerOpen(true)}
-              className="lg:hidden min-h-[36px] min-w-[36px] rounded-lg bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 text-slate-300 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
+              className={`lg:hidden min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center transition-colors cursor-pointer shrink-0 ${
+                isLight
+                  ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-neutral-700'
+                  : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/10 text-slate-300 hover:text-white'
+              }`}
               title="Open conversations"
               aria-label="Open conversations"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center gap-2 min-w-0">
-              <div className="w-7 h-7 rounded-lg bg-white/[0.06] border border-white/10 flex items-center justify-center shrink-0">
-                <Sparkles className={`w-3.5 h-3.5 ${activeAccent.subtleText}`} />
-              </div>
-              <div className="min-w-0">
-                <h1 className="text-sm font-semibold text-white truncate">
-                  {conversations.find((c) => c.id === activeConversationId)?.title || 'Fero 2.0'}
-                </h1>
-              </div>
-            </div>
+            <h1 className="text-sm font-semibold truncate whitespace-nowrap">
+              {activeConversationTitle}
+            </h1>
           </div>
 
-          {/* Right Workspace Actions */}
-          <div className="flex items-center gap-3 shrink-0">
+          {/* Zone 2: Quiet Context Readout */}
+          <div
+            className={`hidden md:flex items-center gap-2 text-xs tabular-nums whitespace-nowrap shrink-0 ${
+              isLight ? 'text-neutral-600' : 'text-slate-400'
+            }`}
+          >
             {(isKidsMode || isPolicyRestricted(activeAgePolicy)) && (
-              <span className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-amber-300">
-                <Shield className="w-3.5 h-3.5" />
-                <span>
-                  {isKidsMode
-                    ? `Kids Safe · ${activeAgePolicy.maxAgeBand}`
-                    : `Filtered · ULTRA+ ${activeAgePolicy.maxAgeBand} (${activeAgePolicy.ratingRegion})`}
+              <>
+                <span className="inline-flex items-center gap-1 font-medium text-amber-500">
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>
+                    {isKidsMode
+                      ? `Kids Safe · ${activeAgePolicy.maxAgeBand}`
+                      : `${activeAgePolicy.maxAgeBand} (${activeAgePolicy.ratingRegion})`}
+                  </span>
                 </span>
-              </span>
+                <span aria-hidden="true">·</span>
+              </>
             )}
-
-            <span className="hidden md:inline text-xs text-slate-400 tabular-nums">
+            <span>
               {hasSignals
                 ? `${tasteProfile.totalSignalsCount} taste signals`
-                : 'Explore Mode · No history yet'}
+                : 'Explore mode'}
             </span>
+          </div>
 
-            {/* Subtle Accent Color Dots */}
-            <div className="hidden sm:flex items-center gap-1.5 px-2 py-1 rounded-lg bg-white/[0.03] border border-white/[0.07]">
-              {(Object.keys(ACCENT_THEMES) as SynapticAccent[]).map((accKey) => (
-                <button
-                  key={accKey}
-                  type="button"
-                  onClick={() => setSelectedAccent(accKey)}
-                  style={{ backgroundColor: ACCENT_THEMES[accKey].dot }}
-                  className={`w-3.5 h-3.5 rounded-full transition-transform cursor-pointer ${
-                    selectedAccent === accKey
-                      ? 'ring-2 ring-white ring-offset-2 ring-offset-[#06070A] scale-110'
-                      : 'opacity-50 hover:opacity-100'
-                  }`}
-                  title={`${ACCENT_THEMES[accKey].name} accent`}
-                  aria-label={`Select ${ACCENT_THEMES[accKey].name} accent`}
-                />
-              ))}
-            </div>
-
+          {/* Zone 3: Single Primary Action */}
+          <div className="flex items-center shrink-0">
             <button
               type="button"
               onClick={startNewChat}
-              className="lg:hidden min-h-[36px] px-3 rounded-lg bg-white text-black font-semibold text-xs flex items-center gap-1.5 cursor-pointer whitespace-nowrap"
+              className={`min-h-[36px] px-3 rounded-lg border font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0 transition-colors ${
+                isLight
+                  ? 'bg-neutral-900 hover:bg-neutral-800 border-neutral-900 text-white'
+                  : 'bg-white/[0.07] hover:bg-white/[0.12] border-white/12 text-white'
+              }`}
             >
               <Plus className="w-3.5 h-3.5" />
-              <span>New</span>
+              <span>New Chat</span>
             </button>
           </div>
         </div>
 
         {/* Scrollable Message Stream */}
-        <div className="flex-1 overflow-y-auto px-3 sm:px-6 py-6 custom-scrollbar">
+        <div
+          ref={scrollContainerRef}
+          onScroll={handleMessageScroll}
+          className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-3 sm:px-6 py-5 sm:py-7 custom-scrollbar relative"
+        >
           {messages.length === 0 ? (
             /* Clean Empty Conversation Welcome Stage */
-            <div className="max-w-3xl mx-auto min-h-full flex flex-col justify-center py-6 space-y-8">
-              <div className="space-y-3 text-center sm:text-left">
-                <div className="inline-flex items-center gap-2 text-xs font-semibold text-slate-400">
-                  <Bot className={`w-4 h-4 ${activeAccent.subtleText}`} />
-                  <span>ULTRA+ Cinema Intelligence</span>
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-white text-balance">
-                  What are you in the mood to watch{activeProfile?.displayName || activeProfile?.name ? `, ${activeProfile?.displayName || activeProfile?.name}` : ''}?
+            <div className="max-w-3xl mx-auto min-h-full flex flex-col justify-center py-4 sm:py-6 space-y-7">
+              <div className="space-y-2.5 text-center sm:text-left">
+                <p
+                  className={`text-xs font-medium inline-flex items-center gap-2 ${
+                    isLight ? 'text-neutral-600' : 'text-slate-400'
+                  }`}
+                >
+                  <Bot className="w-4 h-4 text-[var(--ultra-accent)]" />
+                  <span>ULTRA+ Movie, Series & Anime Assistant</span>
+                </p>
+                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-balance">
+                  What are you in the mood to watch
+                  {activeProfile?.displayName || activeProfile?.name
+                    ? `, ${activeProfile?.displayName || activeProfile?.name}`
+                    : ''}
+                  ?
                 </h2>
-                <p className="text-sm text-slate-400 max-w-2xl leading-relaxed">
+                <p
+                  className={`text-sm max-w-2xl leading-relaxed ${
+                    isLight ? 'text-neutral-600' : 'text-slate-400'
+                  }`}
+                >
                   {hasSignals
-                    ? `Grounded in your real ULTRA+ profile (${tasteProfile.totalSignalsCount} signals across ratings, history, and My List). Every recommendation is verified directly against TMDB.`
-                    : 'This profile does not have watch history or ratings logged yet. Tell me genres, directors, moods, or titles you enjoy—every pick is verified directly against TMDB.'}
+                    ? `Grounded in your active profile (${tasteProfile.totalSignalsCount} signals across ratings, history, and My List). Every recommendation is verified directly against TMDB.`
+                    : 'This profile does not have watch history or ratings logged yet. Tell me genres, moods, anime, series, or movies you enjoy—every pick is verified against TMDB.'}
                 </p>
               </div>
 
               {/* 4 Starter Discovery Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {MODE_OPTIONS.map((mode) => (
+              <div data-tv-group="grid" className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {STARTER_CARDS.map((card) => (
                   <button
-                    key={mode.id}
+                    key={card.id}
                     type="button"
+                    data-tv-grid-item="true"
                     onClick={() => {
-                      setActiveMode(mode.id);
-                      void sendMessage(mode.prompt, { modeOverride: mode.id });
+                      setActiveMode(card.mode);
+                      void sendMessage(card.prompt, { modeOverride: card.mode });
                     }}
-                    className="p-4 rounded-2xl bg-[#0D1017] hover:bg-[#131722] border border-white/[0.08] hover:border-white/20 text-left transition-colors flex items-start gap-3.5 cursor-pointer group"
+                    className={`p-4 rounded-2xl border text-left transition-colors flex items-start gap-3.5 cursor-pointer group ${
+                      isLight
+                        ? 'bg-[var(--ultra-surface-primary)] hover:bg-[var(--ultra-surface-secondary)] border-black/10 hover:border-black/20'
+                        : 'bg-[var(--ultra-surface-primary)] hover:bg-[var(--ultra-surface-secondary)] border-white/[0.08] hover:border-white/20'
+                    }`}
                   >
-                    <div className="w-9 h-9 rounded-xl bg-white/[0.05] text-slate-300 group-hover:text-white flex items-center justify-center shrink-0">
-                      {mode.icon}
+                    <div
+                      className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                        isLight
+                          ? 'bg-neutral-100 text-neutral-700 group-hover:text-neutral-950'
+                          : 'bg-white/[0.05] text-slate-300 group-hover:text-white'
+                      }`}
+                    >
+                      {card.icon}
                     </div>
-                    <div className="min-w-0 space-y-1">
-                      <p className="text-sm font-semibold text-white">{mode.label}</p>
-                      <p className="text-xs text-slate-400 leading-relaxed">{mode.desc}</p>
+                    <div className="min-w-0 space-y-0.5">
+                      <p className="text-sm font-semibold">{card.label}</p>
+                      <p
+                        className={`text-xs leading-relaxed ${
+                          isLight ? 'text-neutral-600' : 'text-slate-400'
+                        }`}
+                      >
+                        {card.desc}
+                      </p>
                     </div>
                   </button>
                 ))}
               </div>
 
               {/* Example Starter Prompts */}
-              <div className="space-y-2">
-                <p className="text-xs font-medium text-slate-500">Try asking Fero</p>
+              <div data-tv-zone="fero-examples" className="space-y-2">
+                <p className={`text-xs font-medium ${isLight ? 'text-neutral-500' : 'text-slate-500'}`}>
+                  Try asking Fero
+                </p>
                 <div className="flex flex-wrap gap-2">
-                  {[
-                    'Underrated 90s sci-fi movie with sharp writing',
-                    'Dark slow-burn mystery series under 2 seasons',
-                    'What do you know about my taste so far?',
-                    'Plan a mind-bending double feature for tonight'
-                  ].map((example) => (
+                  {EXAMPLE_STARTER_PROMPTS.map((example) => (
                     <button
                       key={example}
                       type="button"
                       onClick={() => void sendMessage(example)}
-                      className="px-3.5 py-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.08] text-xs text-slate-300 hover:text-white transition-colors cursor-pointer text-left"
+                      className={`px-3.5 py-2 rounded-xl border text-xs transition-colors cursor-pointer text-left ${
+                        isLight
+                          ? 'bg-neutral-100 hover:bg-neutral-200 border-black/8 text-neutral-800'
+                          : 'bg-white/[0.04] hover:bg-white/[0.08] border-white/[0.08] text-slate-300 hover:text-white'
+                      }`}
                     >
                       {example}
                     </button>
@@ -1078,7 +1546,7 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             </div>
           ) : (
             /* Active Conversation Thread */
-            <div className="max-w-3xl mx-auto space-y-8 pb-6">
+            <div className="max-w-3xl mx-auto space-y-7 pb-4 min-w-0">
               {messages.map((msg, msgIdx) => {
                 const isFero = msg.sender === 'fero';
                 const isLatestFero = isFero && msgIdx === messages.length - 1;
@@ -1115,23 +1583,36 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                   : rawWatchPlan;
 
                 return (
-                  <div key={msg.id} className="space-y-4">
+                  <div key={msg.id} className="space-y-4 min-w-0">
                     {isFero ? (
-                      /* Assistant Message */
-                      <div className="flex items-start gap-3.5 sm:gap-4">
-                        <div className="w-8 h-8 rounded-full bg-[#111521] border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
-                          <Bot className={`w-4 h-4 ${activeAccent.subtleText}`} />
+                      /* Assistant Turn */
+                      <div className="flex items-start gap-3 sm:gap-4 min-w-0">
+                        <div
+                          className={`w-8 h-8 rounded-full border flex items-center justify-center shrink-0 mt-0.5 ${
+                            isLight
+                              ? 'bg-neutral-100 border-black/10 text-neutral-800'
+                              : 'bg-[var(--ultra-surface-secondary)] border-white/10 text-[var(--ultra-accent)]'
+                          }`}
+                        >
+                          <Bot className="w-4 h-4" />
                         </div>
 
                         <div className="flex-1 min-w-0 space-y-4">
                           {/* Error State */}
                           {msg.error ? (
-                            <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 space-y-3">
-                              <div className="flex items-start gap-2.5 text-xs text-rose-200">
-                                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                                <div className="space-y-1">
+                            <div
+                              data-tv-zone="fero-msg-retry"
+                              className={`p-4 rounded-2xl border space-y-3 ${
+                                isLight
+                                  ? 'bg-rose-50 border-rose-200 text-rose-900'
+                                  : 'bg-rose-500/10 border-rose-500/30 text-rose-100'
+                              }`}
+                            >
+                              <div className="flex items-start gap-2.5 text-xs">
+                                <AlertCircle className="w-4 h-4 text-rose-500 shrink-0 mt-0.5" />
+                                <div className="space-y-1 min-w-0">
                                   <p className="font-semibold">Unable to complete response</p>
-                                  <p className="text-rose-200/80">{msg.error}</p>
+                                  <p className="opacity-85 break-words">{msg.error}</p>
                                 </div>
                               </div>
                               {msg.failedPrompt && (
@@ -1142,7 +1623,11 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                                       replaceFromMessageId: msg.id
                                     })
                                   }
-                                  className="px-3.5 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/30 text-xs font-semibold text-white inline-flex items-center gap-1.5 cursor-pointer"
+                                  className={`px-3.5 py-1.5 rounded-lg border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap ${
+                                    isLight
+                                      ? 'bg-white hover:bg-rose-100 border-rose-300 text-rose-800'
+                                      : 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-400/30 text-white'
+                                  }`}
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
                                   <span>Retry</span>
@@ -1150,22 +1635,44 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                               )}
                             </div>
                           ) : (
-                            <div className="space-y-3">
-                              {/* Prose Response + Live Streaming Cursor */}
-                              <div className="text-[15px] leading-relaxed text-slate-100 whitespace-pre-line">
-                                {msg.text}
-                                {msg.isStreaming && (
-                                  <span className="inline-block w-2 h-4 ml-1 bg-white/80 align-middle animate-pulse" />
-                                )}
-                              </div>
+                            <div className="space-y-3 min-w-0">
+                              {/* Thinking / Verifying Status Banner before or during prose */}
+                              {msg.isStreaming && !msg.text && (
+                                <div
+                                  className={`inline-flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl border text-xs font-medium ${
+                                    isLight
+                                      ? 'bg-neutral-100 border-black/8 text-neutral-700'
+                                      : 'bg-[var(--ultra-surface-primary)] border-white/[0.08] text-slate-300'
+                                  }`}
+                                >
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0 text-[var(--ultra-accent)]" />
+                                  <span>{streamStatus || 'Thinking...'}</span>
+                                </div>
+                              )}
 
-                              {msg.isStreaming && streamStatus && (
-                                <p className="text-xs text-slate-400">{streamStatus}</p>
+                              {/* Formatted Markdown Prose */}
+                              {(msg.text || msg.isStreaming) && msg.text && (
+                                <FeroMarkdown
+                                  content={msg.text}
+                                  isLight={isLight}
+                                  isStreaming={Boolean(msg.isStreaming)}
+                                />
+                              )}
+
+                              {msg.isStreaming && msg.text && streamStatus && (
+                                <p
+                                  className={`inline-flex items-center gap-2 text-xs ${
+                                    isLight ? 'text-neutral-500' : 'text-slate-400'
+                                  }`}
+                                >
+                                  <Loader2 className="w-3 h-3 animate-spin shrink-0" />
+                                  <span>{streamStatus}</span>
+                                </p>
                               )}
 
                               {/* Collapsible Reasoning Summary */}
                               {!msg.isStreaming && msg.thought && (
-                                <div>
+                                <div data-tv-zone="fero-msg-thought">
                                   <button
                                     type="button"
                                     onClick={() =>
@@ -1173,7 +1680,11 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                                         expandedThoughtId === msg.id ? null : msg.id
                                       )
                                     }
-                                    className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
+                                    className={`inline-flex items-center gap-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                                      isLight
+                                        ? 'text-neutral-500 hover:text-neutral-900'
+                                        : 'text-slate-400 hover:text-slate-200'
+                                    }`}
                                   >
                                     {expandedThoughtId === msg.id ? (
                                       <ChevronUp className="w-3.5 h-3.5" />
@@ -1182,12 +1693,18 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                                     )}
                                     <span>
                                       {expandedThoughtId === msg.id
-                                        ? 'Hide recommendation notes'
-                                        : 'View recommendation notes'}
+                                        ? 'Hide reasoning notes'
+                                        : 'View reasoning notes'}
                                     </span>
                                   </button>
                                   {expandedThoughtId === msg.id && (
-                                    <div className="mt-2 p-3.5 rounded-xl bg-[#0C0F16] border border-white/[0.07] text-xs text-slate-300 leading-relaxed whitespace-pre-line">
+                                    <div
+                                      className={`mt-2 p-3.5 rounded-xl border text-xs leading-relaxed whitespace-pre-line ${
+                                        isLight
+                                          ? 'bg-neutral-50 border-black/10 text-neutral-700'
+                                          : 'bg-[var(--ultra-surface-primary)] border-white/[0.07] text-slate-300'
+                                      }`}
+                                    >
                                       {msg.thought}
                                     </div>
                                   )}
@@ -1196,189 +1713,54 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                             </div>
                           )}
 
-                          {/* Grounded Verified TMDB Recommendations Grid */}
+                          {/* Verified Recommendations Grid */}
                           {visibleRecs.length > 0 && (
                             <div className="space-y-3 pt-1">
-                              <p className="text-xs font-semibold text-slate-400 tabular-nums">
+                              <p
+                                className={`text-xs font-semibold tabular-nums ${
+                                  isLight ? 'text-neutral-600' : 'text-slate-400'
+                                }`}
+                              >
                                 Verified Recommendations ({visibleRecs.length})
                               </p>
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                                 {visibleRecs.map((rec) => {
                                   const item = rec.item;
-                                  const imgSrc = resolveTmdbImageUrl(
-                                    item.backdropPath || item.posterPath,
-                                    'w780'
-                                  );
-                                  const inList = isInMyList(item.id);
-                                  const inQueue = isInWatchQueue(item.id, item.type);
-                                  const runtimeStr = formatRuntime(item.runtime);
-                                  const detailPath = getContentDetailPath(item);
-                                  const watchPath = getWatchPath(item);
-
                                   return (
-                                    <div
+                                    <FeroRecommendationCard
                                       key={`${item.type}_${item.id}`}
-                                      className="rounded-2xl bg-[#0C0F16] border border-white/[0.08] hover:border-white/20 overflow-hidden flex flex-col justify-between transition-colors group"
-                                    >
-                                      {/* Clean Media Frame */}
-                                      <button
-                                        type="button"
-                                        onClick={() => onNavigate(detailPath)}
-                                        className="relative aspect-video w-full bg-[#121622] overflow-hidden block text-left cursor-pointer"
-                                      >
-                                        {imgSrc ? (
-                                          <img
-                                            src={imgSrc}
-                                            alt={item.title}
-                                            referrerPolicy="no-referrer"
-                                            className="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                                          />
-                                        ) : (
-                                          <div className="w-full h-full flex items-center justify-center px-4 text-center text-xs font-medium text-slate-400">
-                                            {item.title}
-                                          </div>
-                                        )}
-                                        <div className="absolute inset-0 bg-gradient-to-t from-[#0C0F16] via-transparent to-black/25" />
-                                        <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between text-[11px] font-medium text-white/90">
-                                          <span className="truncate">{rec.highlightTag}</span>
-                                          <span className="tabular-nums shrink-0 ml-2">
-                                            {Math.round((rec.confidence || 0.85) * 100)}% match
-                                          </span>
-                                        </div>
-                                      </button>
-
-                                      <div className="p-3.5 flex-1 flex flex-col justify-between space-y-3">
-                                        <div className="space-y-1.5">
-                                          <div className="flex flex-wrap items-center gap-1.5 text-xs text-slate-400 tabular-nums">
-                                            <span>{item.type === 'tv' ? 'Series' : 'Movie'}</span>
-                                            {item.year && (
-                                              <>
-                                                <span aria-hidden="true">·</span>
-                                                <span>{item.year}</span>
-                                              </>
-                                            )}
-                                            {runtimeStr && (
-                                              <>
-                                                <span aria-hidden="true">·</span>
-                                                <span>{runtimeStr}</span>
-                                              </>
-                                            )}
-                                            {item.rating > 0 && (
-                                              <>
-                                                <span aria-hidden="true">·</span>
-                                                <span>{item.rating.toFixed(1)} TMDB</span>
-                                              </>
-                                            )}
-                                            <CertificationBadge
-                                              certification={item.certification || item.contentRating}
-                                              classification={item.classification}
-                                              type={item.type}
-                                              region={activeAgePolicy.ratingRegion}
-                                              size="xs"
-                                            />
-                                          </div>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => onNavigate(detailPath)}
-                                            className="text-left text-sm font-semibold text-white hover:underline block w-full truncate cursor-pointer"
-                                          >
-                                            {item.title}
-                                          </button>
-
-                                          <p className="text-xs text-slate-300 leading-relaxed">
-                                            {rec.matchReason}
-                                          </p>
-                                        </div>
-
-                                        {/* Action Bar */}
-                                        <div className="pt-2.5 border-t border-white/[0.06] flex flex-wrap items-center gap-1.5">
-                                          <button
-                                            type="button"
-                                            onClick={() => onNavigate(watchPath)}
-                                            className={`min-h-[34px] px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${activeAccent.button}`}
-                                          >
-                                            <Play className="w-3 h-3 fill-current" />
-                                            <span>Watch</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => onNavigate(detailPath)}
-                                            className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-slate-200 inline-flex items-center gap-1 cursor-pointer"
-                                          >
-                                            <span>Details</span>
-                                            <ExternalLink className="w-3 h-3" />
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              inList ? removeFromMyList(item.id) : addToMyList(item)
-                                            }
-                                            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                                              inList
-                                                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
-                                                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-slate-300'
-                                            }`}
-                                            title={inList ? 'Remove from My List' : 'Save to My List'}
-                                          >
-                                            {inList ? (
-                                              <BookmarkCheck className="w-3.5 h-3.5" />
-                                            ) : (
-                                              <BookmarkPlus className="w-3.5 h-3.5" />
-                                            )}
-                                            <span>{inList ? 'Saved' : 'List'}</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              inQueue
-                                                ? removeFromWatchQueue(item.id)
-                                                : addToWatchQueue(item)
-                                            }
-                                            className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 cursor-pointer ${
-                                              inQueue
-                                                ? 'bg-blue-500/15 border-blue-500/35 text-blue-300'
-                                                : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/[0.08] text-slate-300'
-                                            }`}
-                                            title={inQueue ? 'In Watch Queue' : 'Add to Watch Queue'}
-                                          >
-                                            <ListPlus className="w-3.5 h-3.5" />
-                                            <span>{inQueue ? 'Queued' : 'Queue'}</span>
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() =>
-                                              void sendMessage(
-                                                `Recommend more titles like "${item.title}" and explain what connects them.`
-                                              )
-                                            }
-                                            disabled={isStreaming}
-                                            className="min-h-[34px] px-2.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-xs font-medium text-slate-300 hover:text-white cursor-pointer disabled:opacity-40"
-                                            title="Ask Fero for more like this"
-                                          >
-                                            Similar
-                                          </button>
-
-                                          <button
-                                            type="button"
-                                            onClick={() => {
-                                              void markNotInterested(item);
-                                              setDismissedIds((prev) => new Set(prev).add(item.id));
-                                              showToast(`Dismissed "${item.title}"`, 'info');
-                                            }}
-                                            className="min-h-[34px] min-w-[34px] ml-auto rounded-lg bg-white/[0.04] hover:bg-rose-500/15 text-slate-500 hover:text-rose-300 flex items-center justify-center cursor-pointer"
-                                            title="Not interested"
-                                            aria-label={`Mark ${item.title} not interested`}
-                                          >
-                                            <ThumbsDown className="w-3.5 h-3.5" />
-                                          </button>
-                                        </div>
-                                      </div>
-                                    </div>
+                                      item={item}
+                                      matchReason={rec.matchReason}
+                                      confidence={rec.confidence}
+                                      highlightTag={rec.highlightTag}
+                                      resolvedQuality={resolvedQuality}
+                                      isLight={isLight}
+                                      ratingRegion={activeAgePolicy.ratingRegion}
+                                      inList={isInMyList(item.id)}
+                                      inQueue={isInWatchQueue(item.id, item.type)}
+                                      isStreaming={isStreaming}
+                                      onNavigate={onNavigate}
+                                      onToggleList={() =>
+                                        isInMyList(item.id)
+                                          ? removeFromMyList(item.id)
+                                          : addToMyList(item)
+                                      }
+                                      onToggleQueue={() =>
+                                        isInWatchQueue(item.id, item.type)
+                                          ? removeFromWatchQueue(item.id)
+                                          : addToWatchQueue(item)
+                                      }
+                                      onAskSimilar={() =>
+                                        void sendMessage(
+                                          `Recommend more titles like "${item.title}" and explain what connects them.`
+                                        )
+                                      }
+                                      onNotInterested={() => {
+                                        void markNotInterested(item);
+                                        setDismissedIds((prev) => new Set(prev).add(item.id));
+                                        showToast(`Dismissed "${item.title}"`, 'info');
+                                      }}
+                                    />
                                   );
                                 })}
                               </div>
@@ -1387,30 +1769,49 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
                           {/* Structured Watch Plan */}
                           {!msg.isStreaming && visibleWatchPlan.length > 0 && (
-                            <div className="p-4 rounded-2xl bg-[#0C0F16] border border-white/[0.08] space-y-3">
-                              <p className="text-xs font-semibold text-white">
-                                Suggested Viewing Order
-                              </p>
+                            <div
+                              data-tv-zone="fero-watch-plan"
+                              className={`p-4 rounded-2xl border space-y-3 ${
+                                isLight
+                                  ? 'bg-[var(--ultra-surface-primary)] border-black/10'
+                                  : 'bg-[var(--ultra-surface-primary)] border-white/[0.08]'
+                              }`}
+                            >
+                              <p className="text-xs font-semibold">Suggested Viewing Order</p>
                               <div className="space-y-2.5">
                                 {visibleWatchPlan.map((step, idx) => (
                                   <div
                                     key={idx}
-                                    className="flex items-start justify-between gap-3 p-3 rounded-xl bg-white/[0.02] border border-white/[0.05]"
+                                    className={`flex items-start justify-between gap-3 p-3 rounded-xl border ${
+                                      isLight
+                                        ? 'bg-neutral-50 border-black/6'
+                                        : 'bg-white/[0.02] border-white/[0.05]'
+                                    }`}
                                   >
                                     <div className="min-w-0 space-y-0.5">
-                                      <p className="text-xs font-semibold text-white">
+                                      <p className="text-xs font-semibold tabular-nums">
                                         {idx + 1}. {step.content.title}
                                         {step.content.year ? ` (${step.content.year})` : ''}
                                       </p>
-                                      <p className="text-xs text-slate-400">{step.phaseTitle}</p>
-                                      <p className="text-xs text-slate-300 leading-relaxed">
+                                      <p
+                                        className={`text-xs ${
+                                          isLight ? 'text-neutral-500' : 'text-slate-400'
+                                        }`}
+                                      >
+                                        {step.phaseTitle}
+                                      </p>
+                                      <p
+                                        className={`text-xs leading-relaxed ${
+                                          isLight ? 'text-neutral-700' : 'text-slate-300'
+                                        }`}
+                                      >
                                         {step.rationale}
                                       </p>
                                     </div>
                                     <button
                                       type="button"
                                       onClick={() => onNavigate(getWatchPath(step.content))}
-                                      className="shrink-0 min-h-[32px] px-3 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-semibold cursor-pointer"
+                                      className="shrink-0 min-h-[32px] px-3 rounded-lg bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] hover:opacity-90 text-xs font-semibold cursor-pointer whitespace-nowrap"
                                     >
                                       Watch
                                     </button>
@@ -1422,16 +1823,23 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
                           {/* Assistant Action Bar (Copy & Regenerate) */}
                           {!msg.isStreaming && !msg.error && msg.text && (
-                            <div className="flex items-center gap-3 text-xs text-slate-400">
+                            <div
+                              data-tv-zone="fero-msg-actions"
+                              className={`flex items-center gap-4 text-xs ${
+                                isLight ? 'text-neutral-500' : 'text-slate-400'
+                              }`}
+                            >
                               <button
                                 type="button"
                                 onClick={() => void handleCopyMessage(msg)}
-                                className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer"
+                                className={`inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                                  isLight ? 'hover:text-neutral-950' : 'hover:text-white'
+                                }`}
                               >
                                 {copiedMessageId === msg.id ? (
                                   <>
-                                    <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                    <span className="text-emerald-400">Copied</span>
+                                    <Check className="w-3.5 h-3.5 text-emerald-500" />
+                                    <span className="text-emerald-500">Copied</span>
                                   </>
                                 ) : (
                                   <>
@@ -1446,7 +1854,9 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                                   type="button"
                                   onClick={() => handleRegenerateMessage(msg.id)}
                                   disabled={isStreaming}
-                                  className="inline-flex items-center gap-1.5 hover:text-white transition-colors cursor-pointer disabled:opacity-40"
+                                  className={`inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-40 ${
+                                    isLight ? 'hover:text-neutral-950' : 'hover:text-white'
+                                  }`}
                                 >
                                   <RotateCcw className="w-3.5 h-3.5" />
                                   <span>Regenerate</span>
@@ -1457,17 +1867,21 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
                           {/* Follow-up Suggestion Chips on Latest Message */}
                           {isLatestFero && !msg.isStreaming && !msg.error && (
-                            <div className="flex flex-wrap gap-2 pt-1">
+                            <div data-tv-zone="fero-suggestions" className="flex flex-wrap gap-2 pt-1">
                               {(msg.suggestedPrompts && msg.suggestedPrompts.length > 0
                                 ? msg.suggestedPrompts
-                                : ['Tell me more about the top pick', 'Find similar but darker']
+                                : ['Tell me more about #1', 'Find similar but darker']
                               ).map((sug) => (
                                 <button
                                   key={sug}
                                   type="button"
                                   onClick={() => void sendMessage(sug)}
                                   disabled={isStreaming}
-                                  className="px-3 py-1.5 rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/[0.08] text-xs text-slate-300 hover:text-white transition-colors cursor-pointer disabled:opacity-40 text-left"
+                                  className={`px-3 py-1.5 rounded-xl border text-xs transition-colors cursor-pointer disabled:opacity-40 text-left ${
+                                    isLight
+                                      ? 'bg-neutral-100 hover:bg-neutral-200 border-black/10 text-neutral-800'
+                                      : 'bg-white/[0.04] hover:bg-white/[0.09] border-white/[0.08] text-slate-300 hover:text-white'
+                                  }`}
                                 >
                                   {sug}
                                 </button>
@@ -1477,9 +1891,15 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                         </div>
                       </div>
                     ) : (
-                      /* User Message */
+                      /* User Turn */
                       <div className="flex justify-end">
-                        <div className="max-w-[85%] sm:max-w-[75%] px-4 py-3 rounded-2xl bg-[#161B26] border border-white/10 text-sm text-white leading-relaxed whitespace-pre-line">
+                        <div
+                          className={`max-w-[88%] sm:max-w-[76%] px-4 py-3 rounded-2xl border text-[14.5px] sm:text-[15px] leading-relaxed whitespace-pre-wrap break-words ${
+                            isLight
+                              ? 'bg-[var(--ultra-surface-secondary)] border-black/10 text-neutral-950'
+                              : 'bg-[var(--ultra-surface-secondary)] border-white/10 text-white'
+                          }`}
+                        >
                           {msg.text}
                         </div>
                       </div>
@@ -1493,21 +1913,49 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
           )}
         </div>
 
+        {/* Floating Scroll-to-Latest Button */}
+        {showScrollBottom && (
+          <div className="pointer-events-none absolute bottom-32 inset-x-0 flex justify-center z-20">
+            <button
+              type="button"
+              onClick={() => scrollToBottom('smooth')}
+              className={`pointer-events-auto min-h-[34px] px-3 rounded-full border shadow-lg text-xs font-medium inline-flex items-center gap-1.5 cursor-pointer transition-transform hover:scale-105 ${
+                isLight
+                  ? 'bg-white border-black/15 text-neutral-900'
+                  : 'bg-[var(--ultra-surface-elevated)] border-white/15 text-white'
+              }`}
+              aria-label="Scroll to latest message"
+            >
+              <ArrowDown className="w-3.5 h-3.5" />
+              <span>Latest</span>
+            </button>
+          </div>
+        )}
+
         {/* Bottom Docked Auto-Expanding Multi-Line Composer */}
-        <div className="shrink-0 px-3 sm:px-6 pb-4 pt-2 bg-gradient-to-t from-[#06070A] via-[#06070A] to-transparent">
+        <div
+          className={`shrink-0 px-3 sm:px-6 pb-3 sm:pb-4 pt-2 border-t ${
+            isLight
+              ? 'border-black/6 bg-[var(--ultra-bg-primary)]'
+              : 'border-white/[0.05] bg-[var(--ultra-bg-primary)]'
+          }`}
+        >
           <div className="max-w-3xl mx-auto space-y-2">
             {/* Active Mode Filter Strip */}
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {MODE_OPTIONS.map((m) => {
+            <div data-tv-zone="fero-modes" className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {MODE_FILTER_CHIPS.map((m) => {
                 const isSelected = activeMode === m.id;
                 return (
                   <button
                     key={m.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => setActiveMode(isSelected ? null : m.id)}
                     className={`px-2.5 py-1 rounded-lg text-xs font-medium whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                       isSelected
-                        ? 'bg-white text-black border-white'
+                        ? 'bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] border-[var(--ultra-accent)]'
+                        : isLight
+                        ? 'bg-neutral-100 hover:bg-neutral-200 text-neutral-700 border-black/8'
                         : 'bg-white/[0.03] hover:bg-white/[0.07] text-slate-400 hover:text-white border-white/[0.08]'
                     }`}
                   >
@@ -1518,7 +1966,12 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             </div>
 
             <div
-              className={`rounded-2xl bg-[#0D1017] border border-white/15 ${activeAccent.ring} p-2 sm:p-2.5 flex items-end gap-2 shadow-2xl transition-colors`}
+              data-tv-zone="fero-composer"
+              className={`rounded-2xl border p-2 sm:p-2.5 flex items-end gap-2 shadow-lg transition-colors ${
+                isLight
+                  ? 'bg-[var(--ultra-surface-primary)] border-black/15 focus-within:border-black/40'
+                  : 'bg-[var(--ultra-surface-primary)] border-white/15 focus-within:border-white/35'
+              }`}
             >
               <textarea
                 ref={textareaRef}
@@ -1533,15 +1986,21 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                     }
                   }
                 }}
-                placeholder="Ask Fero anything about movies or series... (Shift+Enter for new line)"
-                className="flex-1 bg-transparent px-2.5 py-2 text-sm text-white placeholder-slate-500 resize-none focus:outline-none max-h-[168px] leading-relaxed"
+                placeholder="Ask Fero about movies, TV series, or anime..."
+                className={`flex-1 min-w-0 bg-transparent px-2.5 py-2 text-sm resize-none focus:outline-none max-h-[160px] leading-relaxed ${
+                  isLight
+                    ? 'text-neutral-950 placeholder-neutral-500'
+                    : 'text-white placeholder-slate-500'
+                }`}
               />
 
               {isStreaming ? (
                 <button
                   type="button"
                   onClick={stopGenerating}
-                  className="min-h-[40px] px-3.5 rounded-xl bg-white text-black hover:bg-slate-200 font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                  className={`min-h-[40px] px-3.5 rounded-xl font-semibold text-xs inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-opacity hover:opacity-90 whitespace-nowrap ${
+                    isLight ? 'bg-neutral-900 text-white' : 'bg-white text-black'
+                  }`}
                   aria-label="Stop generating"
                 >
                   <Square className="w-3.5 h-3.5 fill-current" />
@@ -1552,13 +2011,25 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                   type="button"
                   onClick={() => void sendMessage(composerText)}
                   disabled={!composerText.trim()}
-                  className={`min-h-[40px] min-w-[40px] px-3.5 rounded-xl font-semibold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${activeAccent.button}`}
+                  className="min-h-[40px] min-w-[40px] px-3.5 rounded-xl font-semibold text-xs inline-flex items-center justify-center gap-1.5 shrink-0 transition-opacity cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] hover:opacity-90"
                   aria-label="Send message"
                 >
                   <ArrowUp className="w-4 h-4" />
                   <span className="hidden sm:inline">Send</span>
                 </button>
               )}
+            </div>
+
+            <div
+              className={`hidden sm:flex items-center justify-between text-[11px] px-1 ${
+                isLight ? 'text-neutral-500' : 'text-slate-500'
+              }`}
+            >
+              <span className="inline-flex items-center gap-1">
+                <Zap className="w-3 h-3" />
+                <span>Verified against live TMDB metadata for movies, TV, and anime</span>
+              </span>
+              <span>Enter to send · Shift+Enter for new line</span>
             </div>
           </div>
         </div>

@@ -1,205 +1,269 @@
-// Standalone infinite-looping cinematic movie marquee component
-// Calculates optimal row count and items per row dynamically based on viewport dimensions
+// Two-sided Sign-In cinematic showcase marquee
+// Dynamically pulls multi-genre, multi-era TMDB movies & series (posters + backdrops)
+// with independent opposite-direction speeds, zero adjacent duplicates, and reduced-motion support.
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { Film } from 'lucide-react';
 import { api } from '../../services/api';
 import { ContentItem } from '../../types/index';
 
-// Ultra-sleek backup pool of cinematic artwork in case TMDB is loading or offline
-const FALLBACK_SHOWCASE_POOL = [
-  { id: 101, title: "Dune: Part Two", posterPath: "/uhUO7vQQKvCTfQWubOt5MAKokbL.jpg" },
-  { id: 102, title: "Oppenheimer", posterPath: "/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg" },
-  { id: 103, title: "Interstellar", posterPath: "/gEU2QniE6E77NI6Szz4pXS8gmoo.jpg" },
-  { id: 104, title: "The Dark Knight", posterPath: "/qJ2tW6WMUDux911QEWPilfR0C3g.jpg" },
-  { id: 105, title: "Inception", posterPath: "/edv5CZvWj09upOsy2Y6IwDhK8bt.jpg" },
-  { id: 106, title: "The Matrix", posterPath: "/f89U3wzPwMUOW67v2A0S9u9gSTg.jpg" },
-  { id: 107, title: "Gladiator II", posterPath: "/vstS899nQAnp076R2bY59V5pD3e.jpg" },
-  { id: 108, title: "Barbie", posterPath: "/iuFN7636g38CC0ti7gdY3uYmS36.jpg" },
-  { id: 109, title: "Spider-Man: Across the Spider-Verse", posterPath: "/8vt4IK667j4Y6j8v6z68677fXvA.jpg" },
-  { id: 110, title: "The Batman", posterPath: "/74xTEgt7R36P6IDBS3695viYz7d.jpg" },
-  { id: 111, title: "Succession", posterPath: "/vwBa9Of9f0SAnl269v7I6g2pU6X.jpg" },
-  { id: 112, title: "The Last of Us", posterPath: "/uKvLSj6oR0961j686b6v8z7y8y.jpg" },
-  { id: 113, title: "Game of Thrones", posterPath: "/1JbrVqC1kC8hB7kE44k9P2w4F4v.jpg" },
-  { id: 114, title: "Breaking Bad", posterPath: "/ggFHVNu6YYI5L9pCfOacjizRGt.jpg" },
-  { id: 115, title: "Stranger Things", posterPath: "/uOOtwVbSr4QDjAGIifLDwpb2Pdl.jpg" },
-  { id: 116, title: "Avatar: The Way of Water", posterPath: "/t68Xb7O7S8oTfXfO69ZzD2rWbH.jpg" },
-  { id: 117, title: "Jurassic Park", posterPath: "/o9Of9f0SAnl269v7I6g2pU6X.jpg" }
+interface ShowcaseArtworkItem {
+  id: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  releaseYear?: string;
+}
+
+const FALLBACK_SHOWCASE_POOL: ShowcaseArtworkItem[] = [
+  { id: 693134, mediaType: 'movie', title: 'Dune: Part Two', posterPath: '/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg', backdropPath: '/xOMo8BRK7PfcJv9JCnx7s5hj0PX.jpg' },
+  { id: 872585, mediaType: 'movie', title: 'Oppenheimer', posterPath: '/8Gxv8gSFCU0XGDykEGv7zR1n2ua.jpg', backdropPath: '/fm6KqXpk3M2HVveHwCrBSSBaO0V.jpg' },
+  { id: 157336, mediaType: 'movie', title: 'Interstellar', posterPath: '/gEU2QniE6E77NI6Szz4pXS8gmoo.jpg', backdropPath: '/xJHokMbljvjADYdit5fK5VQsXEG.jpg' },
+  { id: 155, mediaType: 'movie', title: 'The Dark Knight', posterPath: '/qJ2tW6WMUDux911QEWPilfR0C3g.jpg', backdropPath: '/dqK9Hag1054tghRQSqLSfrkvQnA.jpg' },
+  { id: 27205, mediaType: 'movie', title: 'Inception', posterPath: '/edv5CZvWj09upOsy2Y6IwDhK8bt.jpg', backdropPath: '/8ZTVqvKDQ8emSGUEMjsS4yHAwrp.jpg' },
+  { id: 603, mediaType: 'movie', title: 'The Matrix', posterPath: '/f89U3wzPwMUOW67v2A0S9u9gSTg.jpg', backdropPath: '/oMsxZEvz9a708d49b6UdZK1KAo5.jpg' },
+  { id: 1396, mediaType: 'tv', title: 'Breaking Bad', posterPath: '/ztkUQFLlC19CCMYHW9o1zWhJRNq.jpg', backdropPath: '/9faGSFi5jam6pDWGNd0p8JcJgXQ.jpg' },
+  { id: 100088, mediaType: 'tv', title: 'The Last of Us', posterPath: '/uKvLSj6oR0961j686b6v8z7y8y.jpg', backdropPath: '/uDgy6hyPd82kOHh6I95FLtLnj6p.jpg' },
+  { id: 66732, mediaType: 'tv', title: 'Stranger Things', posterPath: '/uOOtwVbSr4QDjAGIifLDwpb2Pdl.jpg', backdropPath: '/56v2KjBlU4XaOv9rVYEQypROD7P.jpg' },
+  { id: 76600, mediaType: 'movie', title: 'Avatar: The Way of Water', posterPath: '/t6HIqrRAclMCA60NsSmeqe9RmNV.jpg', backdropPath: '/8rpDcsfLJypbO6vREc0547VKqEv.jpg' },
+  { id: 569094, mediaType: 'movie', title: 'Spider-Man: Across the Spider-Verse', posterPath: '/8Vt6mWEReuy4Of61Lnj5Xj704m8.jpg', backdropPath: '/4HodYYKEIsGOdinkGi2Ucz6X9i0.jpg' },
+  { id: 414906, mediaType: 'movie', title: 'The Batman', posterPath: '/74xTEgt7R36Fpooo50r9T25onhq.jpg', backdropPath: '/b0PlSFdDwbyK0cf5RxwDpaOJQvQ.jpg' }
 ];
 
-export const SignInMovieMarquee: React.FC = () => {
-  const [movies, setMovies] = useState<any[]>([]);
-  const [viewport, setViewport] = useState({ width: 1200, height: 800 });
+const ROW_CONFIGS = [
+  { direction: 'left' as const, durationSeconds: 74, layout: 'mixed' as const },
+  { direction: 'right' as const, durationSeconds: 92, layout: 'portrait' as const },
+  { direction: 'left' as const, durationSeconds: 108, layout: 'mixed' as const },
+  { direction: 'right' as const, durationSeconds: 82, layout: 'landscape' as const }
+];
 
-  // Calculate dynamic grid parameters based on actual viewport dimensions
-  const gridDensity = useMemo(() => {
-    const cardWidth = dimensionsToCardSize(viewport.width).width;
-    const cardHeight = dimensionsToCardSize(viewport.width).height;
+function buildDeduplicatedSequence(
+  pool: ShowcaseArtworkItem[],
+  targetLength: number,
+  seedOffset: number
+): ShowcaseArtworkItem[] {
+  if (pool.length === 0) return [];
+  const rotated = [
+    ...pool.slice(seedOffset % pool.length),
+    ...pool.slice(0, seedOffset % pool.length)
+  ];
 
-    // Viewport width-based row items calculation (ensure we have enough items to span 300% width for absolute seamless loop transitions)
-    const itemsPerRow = Math.max(8, Math.ceil((viewport.width * 3) / cardWidth));
+  // Ensure enough candidates cleanly ordered with different neighbors and seam
+  const sequence: ShowcaseArtworkItem[] = [];
+  let cursor = 0;
+  let guard = 0;
 
-    // Viewport height-based row count calculation
-    // More viewport height = more vertical rows needed to fully cover the backdrop container
-    let rowCount = 3;
-    if (viewport.height < 600) {
-      rowCount = 2;
-    } else if (viewport.height >= 600 && viewport.height < 950) {
-      rowCount = 3;
-    } else if (viewport.height >= 950 && viewport.height < 1300) {
-      rowCount = 4;
-    } else {
-      rowCount = 5;
+  while (sequence.length < targetLength && guard < targetLength * 6) {
+    guard++;
+    const candidate = rotated[cursor % rotated.length];
+    cursor += 1 + (guard % 3);
+
+    const prev = sequence[sequence.length - 1];
+    if (prev && prev.id === candidate.id && rotated.length > 1) {
+      continue;
     }
+    sequence.push(candidate);
+  }
 
-    return { rowCount, itemsPerRow };
-  }, [viewport]);
+  // Fix loop seam so last item != first item
+  if (sequence.length > 2 && sequence[0].id === sequence[sequence.length - 1].id) {
+    const swapIdx = sequence.findIndex(
+      (item, idx) =>
+        idx > 0 &&
+        idx < sequence.length - 1 &&
+        item.id !== sequence[0].id &&
+        item.id !== sequence[sequence.length - 2].id
+    );
+    if (swapIdx > 0) {
+      const tmp = sequence[sequence.length - 1];
+      sequence[sequence.length - 1] = sequence[swapIdx];
+      sequence[swapIdx] = tmp;
+    }
+  }
 
-  // Track window dimensions using custom ResizeObserver/Event orchestration
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
+  return sequence;
+}
 
-    const handleResize = () => {
-      setViewport({
-        width: window.innerWidth,
-        height: window.innerHeight
-      });
-    };
+const MarqueeTile: React.FC<{
+  item: ShowcaseArtworkItem;
+  isLandscape: boolean;
+}> = ({ item, isLandscape }) => {
+  const [failed, setFailed] = useState(false);
 
-    window.addEventListener('resize', handleResize);
-    handleResize(); // Initial measurement
+  const imageUrl = useMemo(() => {
+    if (isLandscape && item.backdropPath) {
+      return item.backdropPath.startsWith('http')
+        ? item.backdropPath
+        : `https://image.tmdb.org/t/p/w780${item.backdropPath}`;
+    }
+    if (item.posterPath) {
+      return item.posterPath.startsWith('http')
+        ? item.posterPath
+        : `https://image.tmdb.org/t/p/w342${item.posterPath}`;
+    }
+    if (item.backdropPath) {
+      return item.backdropPath.startsWith('http')
+        ? item.backdropPath
+        : `https://image.tmdb.org/t/p/w780${item.backdropPath}`;
+    }
+    return '';
+  }, [item, isLandscape]);
 
-    return () => window.removeEventListener('resize', handleResize);
-  }, []);
+  const sizeClass = isLandscape
+    ? 'w-[210px] h-[126px] sm:w-[250px] sm:h-[148px] xl:w-[280px] xl:h-[166px]'
+    : 'w-[104px] h-[156px] sm:w-[122px] sm:h-[184px] xl:w-[138px] xl:h-[207px]';
 
-  // Fetch real trending movie poster entries from TMDB API
+  return (
+    <div
+      className={`${sizeClass} rounded-xl overflow-hidden border border-white/[0.08] bg-[#14171d] shadow-xl relative shrink-0`}
+    >
+      {!failed && imageUrl ? (
+        <img
+          src={imageUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover select-none pointer-events-none"
+        />
+      ) : (
+        <div className="w-full h-full bg-gradient-to-br from-[#1d2129] to-[#111318] flex flex-col items-center justify-center p-3 text-center">
+          <Film className="w-5 h-5 text-white/30 mb-1.5" />
+          <span className="text-[11px] font-medium text-white/45 line-clamp-2">{item.title}</span>
+        </div>
+      )}
+      <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/15" />
+    </div>
+  );
+};
+
+export const SignInMovieMarquee: React.FC<{ variant?: 'split' | 'mobile-band' }> = ({
+  variant = 'split'
+}) => {
+  const [pool, setPool] = useState<ShowcaseArtworkItem[]>(FALLBACK_SHOWCASE_POOL);
+
   useEffect(() => {
     let active = true;
 
-    async function fetchTrendingMarquee() {
+    async function loadCatalogueArtwork() {
       try {
-        const [trendingWeek, popularMovies] = await Promise.all([
-          api.getTrending('movie', 'week').catch(() => []),
-          api.getPopular('movie').catch(() => [])
+        const [
+          trendingMovies,
+          trendingTv,
+          popularMovies,
+          popularTv,
+          topRatedMovies,
+          topRatedTv
+        ] = await Promise.all([
+          api.getTrending('movie', 'week').catch(() => [] as ContentItem[]),
+          api.getTrending('tv', 'week').catch(() => [] as ContentItem[]),
+          api.getPopular('movie').catch(() => [] as ContentItem[]),
+          api.getPopular('tv').catch(() => [] as ContentItem[]),
+          api.getTopRated('movie').catch(() => [] as ContentItem[]),
+          api.getTopRated('tv').catch(() => [] as ContentItem[])
         ]);
 
-        const merged = [...trendingWeek, ...popularMovies];
-        
-        // Filter out items without proper posters and deduplicate
-        const unique = new Map<number, ContentItem>();
-        merged.forEach((item) => {
-          if (item && item.id && item.posterPath) {
-            unique.set(item.id, item);
+        // Interleave across categories & media types so genres, franchises and eras stay diverse
+        const buckets = [
+          trendingMovies,
+          trendingTv,
+          topRatedMovies,
+          popularTv,
+          popularMovies,
+          topRatedTv
+        ];
+
+        const interleaved: ContentItem[] = [];
+        const maxLen = Math.max(...buckets.map((b) => b.length), 0);
+        for (let i = 0; i < maxLen; i++) {
+          for (const bucket of buckets) {
+            if (bucket[i]) interleaved.push(bucket[i]);
           }
-        });
-
-        const list = Array.from(unique.values()).map(m => ({
-          id: m.id,
-          title: m.title,
-          posterPath: m.posterPath
-        }));
-
-        if (active && list.length > 5) {
-          // Perform random shuffle for maximum dynamic variety on each load
-          setMovies(list.sort(() => 0.5 - Math.random()));
         }
-      } catch (err) {
-        // Handled silently, defaults back to high-fidelity pool
+
+        const deduped = new Map<string, ShowcaseArtworkItem>();
+        for (const item of interleaved) {
+          if (!item || !item.id) continue;
+          if (!item.posterPath && !item.backdropPath) continue;
+          const mediaType: 'movie' | 'tv' = item.type === 'tv' ? 'tv' : 'movie';
+          const key = `${mediaType}:${item.id}`;
+          if (!deduped.has(key)) {
+            deduped.set(key, {
+              id: item.id,
+              mediaType,
+              title: item.title,
+              posterPath: item.posterPath,
+              backdropPath: item.backdropPath,
+              releaseYear: item.releaseDate?.slice(0, 4)
+            });
+          }
+        }
+
+        const resolved = Array.from(deduped.values());
+        if (active && resolved.length >= 12) {
+          setPool(resolved);
+        }
+      } catch {
+        // Fallback showcase pool stays active seamlessly
       }
     }
 
-    fetchTrendingMarquee();
+    loadCatalogueArtwork();
     return () => {
       active = false;
     };
   }, []);
 
-  // Helper helper to size cards according to responsive breakpoints
-  function dimensionsToCardSize(width: number) {
-    if (width < 640) {
-      return { width: 110, height: 165 };
-    } else if (width >= 640 && width < 1024) {
-      return { width: 130, height: 195 };
-    } else {
-      return { width: 150, height: 225 };
-    }
-  }
+  const rows = useMemo(() => {
+    const activeConfigs = variant === 'mobile-band' ? ROW_CONFIGS.slice(0, 2) : ROW_CONFIGS;
+    const perHalfCount = variant === 'mobile-band' ? 10 : 14;
 
-  // Create infinite loops by multiplying elements to prevent visual resetting gaps
-  const tracks = useMemo(() => {
-    const activePool = movies.length >= 10 ? movies : FALLBACK_SHOWCASE_POOL;
-    const rows: any[][] = [];
-
-    const shuffle = (arr: any[]) => [...arr].sort(() => 0.5 - Math.random());
-
-    for (let r = 0; r < gridDensity.rowCount; r++) {
-      let rowItems = shuffle(activePool);
-      
-      // Pad out array to fulfill calculations for required width density
-      while (rowItems.length < gridDensity.itemsPerRow) {
-        rowItems = [...rowItems, ...shuffle(activePool)];
-      }
-
-      // Truncate to exact target items per row to prevent layout mismatches
-      const slicedItems = rowItems.slice(0, gridDensity.itemsPerRow);
-
-      // Repeat items 3 times to guarantee that css translateX animations (-33.333%) loop perfectly
-      rows.push([...slicedItems, ...slicedItems, ...slicedItems]);
-    }
-
-    return rows;
-  }, [movies, gridDensity]);
+    return activeConfigs.map((cfg, rowIdx) => {
+      // Shift pool per row by prime offsets so rows display staggered titles
+      const halfSequence = buildDeduplicatedSequence(pool, perHalfCount, rowIdx * 7 + 3);
+      // Duplicate the sequence cleanly once (-50% translate) for seamless infinite scroll
+      const fullTrack = [...halfSequence, ...halfSequence];
+      return {
+        ...cfg,
+        rowIdx,
+        items: fullTrack
+      };
+    });
+  }, [pool, variant]);
 
   return (
-    <div id="signin-cinematic-marquee" className="absolute inset-0 z-0 overflow-hidden flex flex-col justify-between py-4 select-none opacity-40 pointer-events-none">
-      <style>{`
-        @keyframes marqueeLeftInfinite {
-          0% { transform: translate3d(0, 0, 0); }
-          100% { transform: translate3d(-33.3333%, 0, 0); }
-        }
-        @keyframes marqueeRightInfinite {
-          0% { transform: translate3d(-33.3333%, 0, 0); }
-          100% { transform: translate3d(0, 0, 0); }
-        }
-        .animate-marquee-left-track {
-          display: flex;
-          width: max-content;
-          animation: marqueeLeftInfinite 90s linear infinite;
-        }
-        .animate-marquee-right-track {
-          display: flex;
-          width: max-content;
-          animation: marqueeRightInfinite 90s linear infinite;
-        }
-        .signin-marquee-track:hover .animate-marquee-left-track,
-        .signin-marquee-track:hover .animate-marquee-right-track {
-          animation-play-state: paused;
-        }
-      `}</style>
+    <div
+      aria-hidden="true"
+      className="w-full h-full flex flex-col justify-center gap-3.5 sm:gap-4 overflow-hidden select-none pointer-events-none"
+    >
+      {rows.map((row) => {
+        const trackClass =
+          row.direction === 'left' ? 'signin-marquee-track-left' : 'signin-marquee-track-right';
 
-      {tracks.map((track, rowIndex) => {
-        const isLeft = rowIndex % 2 === 0;
-        
         return (
-          <div
-            key={`marquee-row-${rowIndex}`}
-            className="signin-marquee-track overflow-hidden w-full py-1.5 sm:py-2.5"
-          >
-            <div className={isLeft ? "animate-marquee-left-track gap-4" : "animate-marquee-right-track gap-4"}>
-              {track.map((movie, index) => (
-                <div
-                  key={`movie-${rowIndex}-${index}-${movie.id}`}
-                  className="w-[110px] h-[165px] sm:w-[130px] sm:h-[195px] md:w-[150px] md:h-[225px] rounded-xl overflow-hidden border border-white/5 bg-[#0A0D14] shadow-lg relative shrink-0 transition-all duration-300 hover:border-indigo-500/35 hover:scale-105"
-                >
-                  <img
-                    src={`https://image.tmdb.org/t/p/w342${movie.posterPath}`}
-                    alt={movie.title}
-                    className="w-full h-full object-cover select-none pointer-events-none"
-                    referrerPolicy="no-referrer"
-                    loading="lazy"
+          <div key={`marquee-row-${row.rowIdx}`} className="w-full overflow-hidden">
+            <div
+              className={`${trackClass} gap-3 sm:gap-4`}
+              style={{ ['--marquee-duration' as string]: `${row.durationSeconds}s` }}
+            >
+              {row.items.map((item, idx) => {
+                const useLandscape =
+                  row.layout === 'landscape'
+                    ? Boolean(item.backdropPath)
+                    : row.layout === 'mixed'
+                      ? idx % 3 === 0 && Boolean(item.backdropPath)
+                      : false;
+
+                return (
+                  <MarqueeTile
+                    key={`row-${row.rowIdx}-${idx}-${item.mediaType}-${item.id}`}
+                    item={item}
+                    isLandscape={useLandscape}
                   />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#04060A]/80 via-transparent to-transparent opacity-80" />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         );

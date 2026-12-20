@@ -70,7 +70,13 @@ export const StreamDiagnosticsModal: React.FC<StreamDiagnosticsModalProps> = ({
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xl">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Stream Diagnostics and Failover Inspector"
+        data-tv-modal="true"
+        className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/80 backdrop-blur-xl"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.95, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -98,6 +104,7 @@ export const StreamDiagnosticsModal: React.FC<StreamDiagnosticsModalProps> = ({
 
             <button
               onClick={onClose}
+              data-tv-modal-close="true"
               className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
               aria-label="Close"
             >
@@ -133,32 +140,17 @@ export const StreamDiagnosticsModal: React.FC<StreamDiagnosticsModalProps> = ({
               )}
             </div>
 
-            {/* AdBlock Status */}
+            {/* Browser Protection Note */}
             <div className="p-3.5 rounded-2xl bg-white/[0.02] border border-white/10 flex items-center justify-between">
               <div className="space-y-0.5">
-                <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">AdBlock Detector</span>
-                <p className="text-sm font-bold flex items-center gap-1.5">
-                  {isProtected ? (
-                    <>
-                      <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                      <span className="text-emerald-400">Protected ({report?.browserDisplayName || 'Browser'})</span>
-                    </>
-                  ) : (
-                    <>
-                      <ShieldAlert className="w-4 h-4 text-amber-400" />
-                      <span className="text-amber-400">Not Detected</span>
-                    </>
-                  )}
+                <span className="text-[11px] text-slate-400 uppercase tracking-wider font-semibold">Browser Info</span>
+                <p className="text-sm font-bold flex items-center gap-1.5 text-slate-200">
+                  <ShieldAlert className="w-4 h-4 text-slate-400" />
+                  <span>{report?.browserDisplayName || 'Browser'} — unverifiable</span>
                 </p>
               </div>
-              <span
-                className={`text-[10px] px-2 py-0.5 rounded-full font-bold border ${
-                  isProtected
-                    ? 'bg-emerald-500/10 text-emerald-300 border-emerald-500/30'
-                    : 'bg-amber-500/10 text-amber-300 border-amber-500/30'
-                }`}
-              >
-                {isProtected ? 'Auto-Switch Enabled' : 'Manual Selection'}
+              <span className="text-[10px] px-2 py-0.5 rounded-full font-bold border bg-white/[0.06] text-slate-300 border-white/15">
+                Manual Selection
               </span>
             </div>
           </div>
@@ -167,7 +159,7 @@ export const StreamDiagnosticsModal: React.FC<StreamDiagnosticsModalProps> = ({
           <div className="px-5 py-3 bg-gradient-to-r from-purple-900/20 via-transparent to-transparent border-b border-white/5 flex items-center gap-2 text-xs">
             <Zap className="w-4 h-4 text-purple-400 shrink-0" />
             <p className="text-slate-300 text-[11px] leading-tight">
-              <strong>Failover Policy:</strong> <strong>Vidspark</strong> is the primary provider. If Vidspark experiences an unavailable stream or connection issue, playback gracefully transitions or offers alternative verified mirrors (NXSHA, VidCore, VidFast, CinemaOS).
+              <strong>Failover Policy:</strong> <strong>Cinezo</strong> (movies) and <strong>Cinesrc</strong> (TV) are the primary providers. If the active stream is unavailable, playback gracefully transitions or offers alternative verified mirrors (NXSHA, VidFast, CinemaOS, VidRock).
             </p>
           </div>
 

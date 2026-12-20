@@ -96,6 +96,7 @@ export interface WatchPartyParticipantRecord {
   status: 'connected' | 'waiting_approval' | 'reconnecting' | 'out_of_sync';
   isMuted: boolean;
   isCameraOn: boolean;
+  isScreenSharing?: boolean;
   isSpeaking: boolean;
   micAllowedByHost: boolean;
   cameraAllowedByHost: boolean;
@@ -111,6 +112,7 @@ export interface WatchPartySettings {
   videoAvailable: boolean;
   chatAvailable: boolean;
   publicDiscovery: boolean;
+  autoFullscreenOnJoin?: boolean;
   customCode: string;
   customLink: string;
   defaultServer: 'vidzen' | 'moviesapi';
@@ -181,6 +183,11 @@ export interface WatchPartyPublicSummary {
   updatedAt: string;
 }
 
+export interface WatchPartyDirectorySummary {
+  totalRoomsOnline: number;
+  totalPeopleWatching: number;
+}
+
 export interface WatchPartyRoomSnapshot {
   id: string;
   roomCode: string;
@@ -193,6 +200,7 @@ export interface WatchPartyRoomSnapshot {
   privacy: WatchPartyPrivacy;
   status: WatchPartyStatus;
   hasPassword: boolean;
+  participantCount?: number;
   effectiveMaxAgeBand?: UltraAgeBand;
   scheduledTime?: string | null;
   startedAt?: string | null;

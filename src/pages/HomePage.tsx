@@ -3,26 +3,34 @@
 
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
-import { ContentItem, WatchProgress } from '../types/index';
+import { ContentItem, PersonalizedRailSection, WatchProgress } from '../types/index';
 import { api } from '../services/api';
 import { useUserData } from '../context/UserDataContext';
 import { useAuth } from '../context/AuthContext';
 import { HeroBanner } from '../components/hero/HeroBanner';
 import { ContentRow } from '../components/carousels/ContentRow';
 import { Top10Row } from '../components/carousels/Top10Row';
+import { ProviderShowcaseRow } from '../components/carousels/ProviderShowcaseRow';
 import { RowSkeleton } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
 import { ScrollToTop } from '../components/ui/ScrollToTop';
-import { Sparkles, Compass, Flame, Film, Tv, Award, Clock, Layers } from 'lucide-react';
+import { SafeBoundary } from '../components/maintenance/SafeBoundary';
+import { Sparkles, Compass, Flame, Film, Tv, Award, Clock, Layers, ArrowRight } from 'lucide-react';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { EASINGS, MOTION_DURATIONS } from '../utils/motion';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import { ClassificationResult } from '../types/classification';
+import { PopulatedCuratedCollection } from '../types/curatedCollections';
 import {
   batchResolveClassifications,
   filterCatalogForPolicy,
   isPolicyRestricted
 } from '../services/classification/contentPolicyEnforcer';
+import {
+  generatePersonalizedHeroPicks,
+  selectPersonalizedRails
+} from '../services/personalizationEngine';
+import { RecommendationExposureTracker } from '../services/RecommendationExposureTracker';
 
 // Controlled stable shuffling based on quality checks for Discovery Mode
 function getCuratedDiscoveryList(items: ContentItem[], seedOffset: number = 0): ContentItem[] {
@@ -78,10 +86,14 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     path: '/',
     isPrivate: false
   });
-  const { continueWatching, favorites, myList, history } = useUserData();
+  const { continueWatching, favorites, myList, history, ratings, notInterested, tasteProfile } = useUserData();
   const { activeProfile, user, activeAgePolicy } = useAuth();
   const isKidsMode = activeAgePolicy.isKids;
   const policyRestricted = isPolicyRestricted(activeAgePolicy);
+
+  useEffect(() => {
+    RecommendationExposureTracker.setActiveProfileScope(activeProfile?.id || (user ? user.id : 'guest'));
+  }, [activeProfile?.id, user]);
 
   const [classificationLookup, setClassificationLookup] = useState<Map<string, ClassificationResult>>(() => new Map());
   const [isInitialPolicyReady, setIsInitialPolicyReady] = useState<boolean>(() => !policyRestricted);
@@ -105,34 +117,59 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
   const [awardWinning, setAwardWinning] = useState<ContentItem[]>([]);
   const [fourKMovies, setFourKMovies] = useState<ContentItem[]>([]);
 
-  // Personalized State
-  const [anchorRecommendations, setAnchorRecommendations] = useState<{ anchorTitle: string; items: ContentItem[] } | null>(null);
-  const [secondaryAnchorRecommendations, setSecondaryAnchorRecommendations] = useState<{ anchorTitle: string; items: ContentItem[] } | null>(null);
-  const [userGenrePicks, setUserGenrePicks] = useState<{ genreName: string; items: ContentItem[] }[]>([]);
+  // Personalized 2.0 Candidate Pools
+  const [anchorRecommendations, setAnchorRecommendations] = useState<{ anchor: ContentItem; anchorTitle: string; items: ContentItem[] } | null>(null);
+  const [secondaryAnchorRecommendations, setSecondaryAnchorRecommendations] = useState<{ anchor: ContentItem; anchorTitle: string; items: ContentItem[] } | null>(null);
+  const [userGenrePicks, setUserGenrePicks] = useState<{ genreId: number; genreName: string; items: ContentItem[] }[]>([]);
+  const [personalizedAnimePool, setPersonalizedAnimePool] = useState<ContentItem[]>([]);
   const [recommendedForYou, setRecommendedForYou] = useState<ContentItem[]>([]);
+  const [homeCuratedRails, setHomeCuratedRails] = useState<PopulatedCuratedCollection[]>([]);
+  const [homeCuratedTotal, setHomeCuratedTotal] = useState<number>(50);
 
   const [isLoading, setIsLoading] = useState(true);
 
-  // Authoritative central recommendation mode
+  // Authoritative central recommendation mode (supports onboarding seeds & guest signals too)
   const recommendationMode = useMemo(() => {
-    if (!user || !activeProfile) return 'DISCOVERY';
-    // Meaningful watch activity triggers personalization
-    const hasSignals = history.length > 0 || continueWatching.length > 0 || favorites.length > 0 || myList.length > 0;
+    if (tasteProfile.personalizationSettings?.enabled === false) return 'DISCOVERY';
+    const hasSignals =
+      history.length > 0 ||
+      continueWatching.length > 0 ||
+      favorites.length > 0 ||
+      myList.length > 0 ||
+      ratings.length > 0 ||
+      tasteProfile.totalSignalsCount > 0 ||
+      Boolean(tasteProfile.onboardingPreferences?.genreIds?.length);
     return hasSignals ? 'PERSONALIZED' : 'DISCOVERY';
-  }, [user, activeProfile, history.length, continueWatching.length, favorites.length, myList.length]);
+  }, [
+    tasteProfile.personalizationSettings?.enabled,
+    tasteProfile.totalSignalsCount,
+    tasteProfile.onboardingPreferences?.genreIds?.length,
+    history.length,
+    continueWatching.length,
+    favorites.length,
+    myList.length,
+    ratings.length
+  ]);
 
-  // Check if user has active history / list activity (Returning vs Cold-Start)
-  const hasUserActivity = useMemo(() => {
-    return recommendationMode === 'PERSONALIZED';
-  }, [recommendationMode]);
+  const hasUserActivity = recommendationMode === 'PERSONALIZED';
 
-  // Primitive Activity Key to prevent unnecessary re-fetches and re-renders
+  // Primitive Activity Key to prevent redundant re-fetches
   const userActivityKey = useMemo(() => {
     const cw = continueWatching[0]?.tmdbId || '';
     const fav = favorites.find((f) => f && f.contentId)?.contentId || '';
     const hist = history.find((h) => h && h.contentId)?.contentId || '';
-    return `${cw}_${fav}_${hist}_${continueWatching.length}_${favorites.length}_${myList.length}_${history.length}`;
-  }, [continueWatching, favorites, myList, history]);
+    const topG = tasteProfile.favoriteGenres.slice(0, 2).map((g) => g.genreId).join('-');
+    return `${activeProfile?.id || 'guest'}_${cw}_${fav}_${hist}_${continueWatching.length}_${favorites.length}_${myList.length}_${history.length}_${ratings.length}_${notInterested.length}_${topG}`;
+  }, [
+    activeProfile?.id,
+    continueWatching,
+    favorites,
+    myList,
+    history,
+    ratings.length,
+    notInterested.length,
+    tasteProfile.favoriteGenres
+  ]);
 
   // Controlled row rotation for discovery mode based on day of week to guarantee variation for guest users
   const discoveryRowOrder = useMemo(() => {
@@ -330,6 +367,9 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         setTop10TVDaily(t10TV);
         setIsLoading(false); // Render hero banner and top rows immediately!
 
+        await new Promise((resolve) => setTimeout(resolve, 180));
+        if (!isMounted) return;
+
         // Tier 2: Progressive background load for secondary category rows
         const [top, topTV, up, nowPlay, airing, onAir] = await Promise.all([
           api.getTopRated('movie'),
@@ -347,6 +387,9 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         setNowPlaying(nowPlay);
         setAiringTV(airing);
         setOnTheAir(onAir);
+
+        await new Promise((resolve) => setTimeout(resolve, 350));
+        if (!isMounted) return;
 
         // Tier 3: Deep genre & curated rows
         const [act, com, sciFi, anim, awards] = await Promise.all([
@@ -424,17 +467,17 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     };
   }, []);
 
-  // Compute Personalized Recommendations separately when user activity changes
+  // Compute Personalized 2.0 Candidate Pools separately when user activity changes
   useEffect(() => {
     let isMounted = true;
 
     async function loadPersonalizedRails() {
-      // 1. FIRST GATE: If in Discovery Mode, instantly clear all states and return
       if (recommendationMode === 'DISCOVERY') {
         if (isMounted) {
           setAnchorRecommendations(null);
           setSecondaryAnchorRecommendations(null);
           setUserGenrePicks([]);
+          setPersonalizedAnimePool([]);
           setRecommendedForYou([]);
         }
         return;
@@ -443,145 +486,125 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       try {
         const candidateAnchors: { id: number; type: 'movie' | 'tv'; title: string }[] = [];
 
-        if (continueWatching.length > 0 && continueWatching[0] && continueWatching[0].tmdbId) {
+        if (continueWatching.length > 0 && continueWatching[0]?.tmdbId) {
           candidateAnchors.push({
             id: continueWatching[0].tmdbId,
             type: continueWatching[0].type,
             title: continueWatching[0].title
           });
         }
+
+        const highRated = [...(ratings || [])]
+          .filter((r) => r && r.contentId && r.rating >= 7.5)
+          .sort((a, b) => b.rating - a.rating);
+        for (const hr of highRated) {
+          if (!candidateAnchors.some((a) => a.id === hr.contentId && a.type === hr.type)) {
+            candidateAnchors.push({ id: hr.contentId, type: hr.type, title: hr.title });
+          }
+          if (candidateAnchors.length >= 3) break;
+        }
+
         const validFav = favorites.find((f) => f && f.contentId);
         if (validFav && !candidateAnchors.some((a) => a.id === validFav.contentId)) {
-          candidateAnchors.push({
-            id: validFav.contentId,
-            type: validFav.type,
-            title: validFav.title
-          });
+          candidateAnchors.push({ id: validFav.contentId, type: validFav.type, title: validFav.title });
         }
         const validMyList = myList.find((m) => m && m.contentId);
         if (validMyList && !candidateAnchors.some((a) => a.id === validMyList.contentId)) {
-          candidateAnchors.push({
-            id: validMyList.contentId,
-            type: validMyList.type,
-            title: validMyList.title
-          });
+          candidateAnchors.push({ id: validMyList.contentId, type: validMyList.type, title: validMyList.title });
         }
         const validHist = history.find((h) => h && h.contentId);
         if (validHist && !candidateAnchors.some((a) => a.id === validHist.contentId)) {
-          candidateAnchors.push({
-            id: validHist.contentId,
-            type: validHist.type,
-            title: validHist.title
-          });
+          candidateAnchors.push({ id: validHist.contentId, type: validHist.type, title: validHist.title });
         }
 
         const recPromises: Promise<any>[] = [];
-        // Only fetch recommendations if we have user watch activity
         if (candidateAnchors.length > 0) {
           const first = candidateAnchors[0];
           recPromises.push(
-            api.getRecommendations(first.type, first.id).then((recs) => ({
-              type: 'primary',
-              title: first.title,
-              recs
-            })).catch(() => null)
+            api
+              .getRecommendations(first.type, first.id)
+              .then((recs) => ({ slot: 'primary', anchor: first, recs }))
+              .catch(() => null)
           );
         }
         if (candidateAnchors.length > 1) {
           const second = candidateAnchors[1];
           recPromises.push(
-            api.getRecommendations(second.type, second.id).then((recs) => ({
-              type: 'secondary',
-              title: second.title,
-              recs
-            })).catch(() => null)
+            api
+              .getRecommendations(second.type, second.id)
+              .then((recs) => ({ slot: 'secondary', anchor: second, recs }))
+              .catch(() => null)
           );
         }
 
-        const recResults = await Promise.all(recPromises);
+        const shouldFetchAnime =
+          (tasteProfile.formatBreakdown?.animeAffinityScore ?? 0) >= 18 ||
+          Boolean(tasteProfile.onboardingPreferences?.includeAnime);
+
+        const animeFetchPromise = shouldFetchAnime
+          ? Promise.all([
+              api.discover({ mediaType: 'tv', genreId: 16, language: 'ja', sortBy: 'popularity.desc' }).catch(() => []),
+              api.discover({ mediaType: 'movie', genreId: 16, language: 'ja', sortBy: 'vote_average.desc' }).catch(() => [])
+            ]).then(([tvAnime, movieAnime]) => [...tvAnime, ...movieAnime])
+          : Promise.resolve<ContentItem[]>([]);
+
+        const topGenresToFetch = tasteProfile.favoriteGenres.slice(0, 3);
+        const genrePoolPromises = topGenresToFetch.map((fg) =>
+          api
+            .discover({ genreId: fg.genreId, sortBy: 'popularity.desc' })
+            .then((items) => ({ genreId: fg.genreId, genreName: fg.genreName, items }))
+            .catch(() => null)
+        );
+
+        const [recResults, fetchedAnime, genreResults] = await Promise.all([
+          Promise.all(recPromises),
+          animeFetchPromise,
+          Promise.all(genrePoolPromises)
+        ]);
+
         if (!isMounted) return;
 
-        // Clear anchor states to ensure if they became invalid they are not persisted
+        let primaryAnchorItems: ContentItem[] = [];
         setAnchorRecommendations(null);
         setSecondaryAnchorRecommendations(null);
 
-        recResults.forEach((res) => {
-          if (!res) return;
-          if (res.type === 'primary' && res.recs?.length > 0) {
-            setAnchorRecommendations({ anchorTitle: res.title, items: res.recs });
-          } else if (res.type === 'secondary' && res.recs?.length > 0) {
-            setSecondaryAnchorRecommendations({ anchorTitle: res.title, items: res.recs });
-          }
-        });
-
-        // AI + TMDB blended recommendation engine for users
-        if (candidateAnchors.length > 0) {
-          const first = candidateAnchors[0];
-          
-          Promise.all([
-            api.getRecommendations(first.type, first.id).catch(() => []),
-            api.getTrending('all', 'day').catch(() => [])
-          ]).then(([recs, trendingList]) => {
-            if (!isMounted) return;
-            const blended: ContentItem[] = [];
-            const seen = new Set<number>();
-            
-            // 40% AI / TMDB custom picks matching taste
-            recs.slice(0, 8).forEach(item => {
-              if (item && item.id && !seen.has(item.id)) {
-                blended.push({
-                  ...item,
-                  personalizedLabel: 'AI Recommendation'
-                });
-                seen.add(item.id);
-              }
-            });
-            
-            // 60% Trending hits (some or most)
-            trendingList.slice(0, 12).forEach(item => {
-              if (item && item.id && !seen.has(item.id)) {
-                blended.push(item);
-                seen.add(item.id);
-              }
-            });
-            
-            setRecommendedForYou(blended.slice(0, 15));
-          });
-        } else {
-          setRecommendedForYou([]);
-        }
-
-        // Compute user's favorite genre counts
-        const genreCounts: Record<number, { name: string; count: number }> = {};
-        const addGenres = (genresList: { id: number; name: string }[]) => {
-          genresList?.forEach((g) => {
-            if (!g || !g.id) return;
-            if (!genreCounts[g.id]) genreCounts[g.id] = { name: g.name, count: 0 };
-            genreCounts[g.id].count += 1;
-          });
-        };
-
-        myList.forEach((m) => m && addGenres(m.genres || []));
-        history.forEach((h) => h && addGenres(h.genres || []));
-
-        const sortedGenres = Object.entries(genreCounts)
-          .sort((a, b) => b[1].count - a[1].count)
-          .slice(0, 2);
-
-        if (sortedGenres.length > 0) {
-          const genrePromises = sortedGenres.map(([gId, info]) =>
-            api.discover({ genreId: Number(gId), sortBy: 'popularity.desc' }).then((items) => ({
-              genreName: info.name,
-              items
-            })).catch(() => null)
-          );
-
-          const genreResults = await Promise.all(genrePromises);
-          if (isMounted) {
-            const validGenrePicks = genreResults.filter((g): g is { genreName: string; items: ContentItem[] } => Boolean(g && g.items.length > 0));
-            setUserGenrePicks(validGenrePicks);
+        for (const res of recResults) {
+          if (!res || !res.recs?.length) continue;
+          const anchorItem: ContentItem = {
+            id: res.anchor.id,
+            tmdbId: res.anchor.id,
+            type: res.anchor.type,
+            title: res.anchor.title,
+            overview: '',
+            posterPath: null,
+            backdropPath: null,
+            releaseDate: '',
+            rating: 0,
+            voteCount: 0,
+            genres: []
+          };
+          if (res.slot === 'primary') {
+            primaryAnchorItems = res.recs;
+            setAnchorRecommendations({ anchor: anchorItem, anchorTitle: res.anchor.title, items: res.recs });
+          } else if (res.slot === 'secondary') {
+            setSecondaryAnchorRecommendations({ anchor: anchorItem, anchorTitle: res.anchor.title, items: res.recs });
           }
         }
+
+        setPersonalizedAnimePool(fetchedAnime);
+        setUserGenrePicks(
+          genreResults.filter((g): g is { genreId: number; genreName: string; items: ContentItem[] } =>
+            Boolean(g && g.items.length > 0)
+          )
+        );
+
+        // Unified high-confidence picks pool from anchors + genre picks + anime
+        const combinedPicks = [
+          ...primaryAnchorItems,
+          ...genreResults.flatMap((g) => (g ? g.items.slice(0, 8) : [])),
+          ...fetchedAnime.slice(0, 10)
+        ];
+        setRecommendedForYou(combinedPicks);
       } catch {
         // Fallback handled silently
       }
@@ -592,7 +615,61 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     return () => {
       isMounted = false;
     };
-  }, [userActivityKey, hasUserActivity, user, activeProfile, recommendationMode]);
+  }, [
+    userActivityKey,
+    hasUserActivity,
+    recommendationMode,
+    tasteProfile.formatBreakdown?.animeAffinityScore,
+    tasteProfile.onboardingPreferences?.includeAnime
+  ]);
+
+  // Fetch Smart Rotating / Fero-Aligned Subset from the 50 New Curated Discovery Collections
+  useEffect(() => {
+    let isMounted = true;
+
+    const isPersonalized = recommendationMode === 'PERSONALIZED';
+    const topGenreIds = isPersonalized
+      ? tasteProfile.favoriteGenres.slice(0, 5).map((g) => g.genreId)
+      : [];
+    const dislikedGenreIds = isPersonalized
+      ? Array.from(
+          new Set([
+            ...(tasteProfile.dislikedGenres || []).map((g) => g.genreId),
+            ...(tasteProfile.dislikedGenreIds || [])
+          ])
+        )
+      : [];
+
+    const watchedKeys = isPersonalized
+      ? Array.from(
+          new Set([
+            ...history.map((h) => `${h.type}_${h.contentId}`),
+            ...continueWatching.map((cw) => `${cw.type}_${cw.tmdbId}`)
+          ])
+        )
+      : [];
+
+    api
+      .getHomeCuratedRails({
+        topGenreIds,
+        dislikedGenreIds,
+        watchedKeys,
+        personalized: isPersonalized,
+        limit: 8
+      })
+      .then((res) => {
+        if (!isMounted) return;
+        setHomeCuratedRails(res.rails || []);
+        if (res.totalAvailable) setHomeCuratedTotal(res.totalAvailable);
+      })
+      .catch(() => {
+        // Non-fatal fallback
+      });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [recommendationMode, userActivityKey]);
 
   // Unique Continue Watching items & progress mapping
   const uniqueContinueWatching = useMemo(() => {
@@ -662,80 +739,114 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     [fourKMovies, activeAgePolicy, classificationLookup]
   );
 
-  // Hero Selection & Deduplication Engine (age-policy enforced before deduplication)
-  const { heroItems, deduplicatedRails } = useMemo(() => {
-    const seenIds = new Set<number>();
+  // Personalisation 2.0 Adaptive Hero + Rail Planner & Page-Wide Deduplication
+  const { heroItems, adaptivePersonalizedRails, deduplicatedRails } = useMemo(() => {
+    RecommendationExposureTracker.resetPageSession();
+    const seenKeys = new Set<string>();
     const filterList = (list: ContentItem[]) =>
       filterCatalogForPolicy(list, activeAgePolicy, classificationLookup);
 
-    // Prepare Hero Pool
-    const rawHeroPool: (ContentItem & { personalizedLabel?: string })[] = [];
-
-    if (recommendationMode === 'PERSONALIZED') {
-      if (anchorRecommendations?.items?.length) {
-        filterList(anchorRecommendations.items).filter((i) => i && i.id).slice(0, 3).forEach((item) => {
-          rawHeroPool.push({
-            ...item,
-            personalizedLabel: `Because You Watched ${anchorRecommendations.anchorTitle}`
-          });
-        });
-      }
-
-      if (filteredContinueItems.length > 0 && filteredContinueItems[0] && filteredContinueItems[0].id) {
-        rawHeroPool.push({
-          ...filteredContinueItems[0],
-          personalizedLabel: 'Continue Your Journey'
-        });
-      }
-    }
-
-    // In Discovery Mode, shuffle the trending items for hero selection to vary the featured content
     const eligibleTrending = filterList(trending);
     const eligiblePopularMovies = filterList(popularMovies);
     const eligiblePopularTV = filterList(popularTV);
     const eligibleTopRated = filterList(topRated);
     const eligibleUpcoming = filterList(upcoming);
+    const eligibleAnime = filterList(personalizedAnimePool);
+    const eligibleRecs = filterList(recommendedForYou);
 
-    const trendingSource = recommendationMode === 'DISCOVERY'
-      ? getCuratedDiscoveryList(eligibleTrending, 99)
-      : eligibleTrending;
+    const isPersonalized = recommendationMode === 'PERSONALIZED';
 
-    trendingSource.filter((i) => i && i.id).slice(0, 10).forEach((item) => {
-      if (!rawHeroPool.some((h) => h && h.id === item.id)) {
-        rawHeroPool.push({
-          ...item,
-          personalizedLabel: 'Trending Now'
-        });
+    let chosenHeroItems: (ContentItem & { personalizedLabel?: string })[] = [];
+    let plannedPersonalizedRails: PersonalizedRailSection[] = [];
+
+    if (isPersonalized) {
+      const heroPicks = generatePersonalizedHeroPicks({
+        tasteProfile,
+        popularItems: [...eligiblePopularMovies, ...eligiblePopularTV],
+        continueItems: filteredContinueItems,
+        trendingItems: eligibleTrending
+      });
+      chosenHeroItems = heroPicks.map((p) => ({
+        ...p.item,
+        personalizedLabel: p.reasonBadge
+      }));
+
+      const becauseAnchors: Array<{ anchor: ContentItem; similarItems: ContentItem[] }> = [];
+      if (anchorRecommendations) {
+        const filteredAnchorItems = filterList(anchorRecommendations.items);
+        if (filteredAnchorItems.length >= 4) {
+          becauseAnchors.push({ anchor: anchorRecommendations.anchor, similarItems: filteredAnchorItems });
+        }
+      }
+      if (secondaryAnchorRecommendations) {
+        const filteredSecItems = filterList(secondaryAnchorRecommendations.items);
+        if (filteredSecItems.length >= 4) {
+          becauseAnchors.push({ anchor: secondaryAnchorRecommendations.anchor, similarItems: filteredSecItems });
+        }
+      }
+
+      const filteredGenrePools = userGenrePicks.map((gp) => ({
+        genreId: gp.genreId,
+        genreName: gp.genreName,
+        items: filterList(gp.items)
+      }));
+
+      plannedPersonalizedRails = selectPersonalizedRails({
+        tasteProfile,
+        profileName: activeProfile?.displayName || activeProfile?.name,
+        continueItems: filteredContinueItems,
+        trendingItems: eligibleTrending,
+        topRatedItems: [...eligibleTopRated, ...filterList(topRatedTV)],
+        genrePools: filteredGenrePools,
+        highRatedPicks: eligibleRecs,
+        upcomingItems: eligibleUpcoming,
+        animeItems: eligibleAnime,
+        becauseAnchors
+      }).filter(
+        (rail) =>
+          rail.id !== 'continue_watching' &&
+          rail.id !== 'upcoming_premieres' // Rendered in its dedicated Discovery row
+      );
+    } else {
+      const trendingSource = getCuratedDiscoveryList(eligibleTrending, 99);
+      chosenHeroItems = trendingSource
+        .filter((i) => i && i.id && i.backdropPath)
+        .slice(0, 10)
+        .map((item) => ({ ...item, personalizedLabel: 'Trending Now' }));
+    }
+
+    chosenHeroItems.forEach((item) => {
+      if (item && item.id) {
+        seenKeys.add(`${item.type}:${item.tmdbId || item.id}`);
+        RecommendationExposureTracker.markPageSeen(item.id, item.type);
       }
     });
 
-    const chosenHeroItems = rawHeroPool.filter((i) => i && i.id).slice(0, 10);
-    chosenHeroItems.forEach((item) => {
-      if (item && item.id) seenIds.add(item.id);
+    plannedPersonalizedRails.forEach((rail) => {
+      rail.items.forEach((item) => {
+        seenKeys.add(`${item.type}:${item.tmdbId || item.id}`);
+      });
     });
 
-    // Deduplicate function helper
     const dedupe = (itemsList: ContentItem[], max = 20): ContentItem[] => {
       const filtered: ContentItem[] = [];
       const validList = (itemsList || []).filter((i) => i && i.id);
       for (const item of validList) {
-        if (!seenIds.has(item.id)) {
+        const k = `${item.type}:${item.tmdbId || item.id}`;
+        if (!seenKeys.has(k) && !tasteProfile.notInterestedTitles?.includes(item.id)) {
           filtered.push(item);
-          seenIds.add(item.id);
+          seenKeys.add(k);
+          RecommendationExposureTracker.markPageSeen(item.id, item.type);
           if (filtered.length >= max) break;
         }
       }
       return filtered.length > 0 ? filtered : validList;
     };
 
-    const isPersonalized = recommendationMode === 'PERSONALIZED';
-
     return {
       heroItems: chosenHeroItems,
+      adaptivePersonalizedRails: plannedPersonalizedRails,
       deduplicatedRails: {
-        anchorRecs: isPersonalized && anchorRecommendations ? dedupe(filterList(anchorRecommendations.items)) : [],
-        secondaryAnchorRecs: isPersonalized && secondaryAnchorRecommendations ? dedupe(filterList(secondaryAnchorRecommendations.items)) : [],
-        recommended: isPersonalized ? dedupe(filterList(recommendedForYou)) : [],
         trendingToday: dedupe(isPersonalized ? eligibleTrending : getCuratedDiscoveryList(eligibleTrending, 10)),
         popularMoviesRail: dedupe(isPersonalized ? eligiblePopularMovies : getCuratedDiscoveryList(eligiblePopularMovies, 20)),
         popularTVRail: dedupe(isPersonalized ? eligiblePopularTV : getCuratedDiscoveryList(eligiblePopularTV, 30)),
@@ -745,14 +856,20 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     };
   }, [
     recommendationMode,
+    tasteProfile,
+    activeProfile?.displayName,
+    activeProfile?.name,
     anchorRecommendations,
     secondaryAnchorRecommendations,
     filteredContinueItems,
     trending,
     recommendedForYou,
+    personalizedAnimePool,
+    userGenrePicks,
     popularMovies,
     popularTV,
     topRated,
+    topRatedTV,
     upcoming,
     activeAgePolicy,
     classificationLookup
@@ -766,6 +883,11 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
   // Batch-resolve regional TMDB classifications across HomePage pools without per-card request storms
   useEffect(() => {
+    if (!policyRestricted) {
+      setIsInitialPolicyReady(true);
+      return;
+    }
+
     let active = true;
     const allPool: ContentItem[] = [
       ...trending,
@@ -790,8 +912,10 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
       ...(anchorRecommendations?.items || []),
       ...(secondaryAnchorRecommendations?.items || []),
       ...recommendedForYou,
+      ...personalizedAnimePool,
       ...userGenrePicks.flatMap((gp) => gp.items),
-      ...extraCuratedRails.flatMap((r) => r.items)
+      ...extraCuratedRails.flatMap((r) => r.items),
+      ...homeCuratedRails.flatMap((r) => r.items)
     ];
 
     if (allPool.length === 0) {
@@ -843,7 +967,8 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     secondaryAnchorRecommendations,
     recommendedForYou,
     userGenrePicks,
-    extraCuratedRails
+    extraCuratedRails,
+    homeCuratedRails
   ]);
 
   const loadMoreRails = useCallback(async () => {
@@ -915,117 +1040,163 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     <div className="min-h-screen pb-24 space-y-4 bg-transparent overflow-x-hidden relative">
       {/* Featured Cinematic Hero Showcase with Trailer Previews & Dynamic Hero Atmosphere */}
       {heroItems.length > 0 && (
-        <div className="relative z-10 -mt-2 sm:-mt-4">
-          <HeroBanner
-            items={heroItems}
-            onNavigate={onNavigate}
-          />
-        </div>
+        <SafeBoundary isolateOnly componentName="HomeHeroBanner">
+          <div className="relative z-10 -mt-2 sm:-mt-4 -mb-4 sm:-mb-8">
+            <HeroBanner
+              items={heroItems}
+              onNavigate={onNavigate}
+            />
+          </div>
+        </SafeBoundary>
       )}
+
+      {/* Dynamic TMDB Streaming Providers Strip */}
+      <SafeBoundary isolateOnly componentName="HomeProviderShowcaseRow">
+        <ProviderShowcaseRow onNavigate={onNavigate} />
+      </SafeBoundary>
 
       {/* ================= TIER 1 RAILS (Immediate Priority) ================= */}
       {/* Row 1: Continue Watching Rail (Unified for both Members and Browser-Local Guests; non-destructively hidden if above profile age limit) */}
       {filteredContinueItems.length > 0 && (
-        <ContentRow
-          title="Continue Watching"
-          subtitle="Pick up right where you left off"
-          items={filteredContinueItems}
-          variant="continueWatching"
-          progressMap={progressMap}
-          progressList={filteredUniqueContinueWatching}
-          seeAllPath="/continue-watching"
-          onNavigate={onNavigate}
-        />
+        <SafeBoundary isolateOnly componentName="HomeContinueWatchingRow">
+          <ContentRow
+            title="Continue Watching"
+            subtitle="Pick up right where you left off"
+            items={filteredContinueItems}
+            variant="continueWatching"
+            progressMap={progressMap}
+            progressList={filteredUniqueContinueWatching}
+            seeAllPath="/continue-watching"
+            onNavigate={onNavigate}
+          />
+        </SafeBoundary>
       )}
 
       {/* Top 10 Movies & TV Shows Today Rail */}
       {filteredTop10Daily.length > 0 && (
-        <Top10Row
-          topAll={filteredTop10Daily}
-          topMovies={filteredTop10MoviesDaily}
-          topTV={filteredTop10TVDaily}
-          onNavigate={onNavigate}
-        />
+        <SafeBoundary isolateOnly componentName="HomeTop10Row">
+          <Top10Row
+            topAll={filteredTop10Daily}
+            topMovies={filteredTop10MoviesDaily}
+            topTV={filteredTop10TVDaily}
+            onNavigate={onNavigate}
+          />
+        </SafeBoundary>
       )}
 
       {/* 4K Movies (Cinezo Verified & User-Reported) */}
       {filteredFourKMovies.length > 0 && (
-        <ContentRow
-          title="4K Movies"
-          subtitle="4K verified & user-reported cinema"
-          items={filteredFourKMovies}
-          variant="poster"
-          seeAllPath="/discover?mediaType=movie&quality=4k"
-          onNavigate={onNavigate}
-        />
-      )}
-
-      {/* Row 2: "Because You Watched [Title]" Primary Personalization Rail */}
-      {recommendationMode === 'PERSONALIZED' && anchorRecommendations && deduplicatedRails.anchorRecs.length > 0 && (
-        <ContentRow
-          title={`Because You Watched ${anchorRecommendations.anchorTitle}`}
-          subtitle="Hand-picked titles sharing similar tone, themes, and creative direction"
-          items={deduplicatedRails.anchorRecs}
-          variant="poster"
-          onNavigate={onNavigate}
-        />
-      )}
-
-      {/* Row 3: "Recommended For You" Tailored Engine */}
-      {recommendationMode === 'PERSONALIZED' && deduplicatedRails.recommended.length > 0 && (
-        <ContentRow
-          title="Recommended For You"
-          subtitle="Tailored selections based on your active viewing history"
-          items={deduplicatedRails.recommended}
-          variant="poster"
-          onNavigate={onNavigate}
-        />
-      )}
-
-      {/* Row 4: "Because You Watched [Secondary Title]" Personalization Rail */}
-      {recommendationMode === 'PERSONALIZED' && secondaryAnchorRecommendations && deduplicatedRails.secondaryAnchorRecs.length > 0 && (
-        <ContentRow
-          title={`Because You Watched ${secondaryAnchorRecommendations.anchorTitle}`}
-          subtitle="More titles matched to your recent watch history"
-          items={deduplicatedRails.secondaryAnchorRecs}
-          variant="poster"
-          onNavigate={onNavigate}
-        />
-      )}
-
-      {/* Row 5: User Genre Picks */}
-      {recommendationMode === 'PERSONALIZED' && userGenrePicks.map((gp, idx) => {
-        const filteredGenreItems = filterCatalogForPolicy(gp.items, activeAgePolicy, classificationLookup);
-        if (filteredGenreItems.length === 0) return null;
-        return (
+        <SafeBoundary isolateOnly componentName="Home4KMoviesRow">
           <ContentRow
-            key={`user_genre_${gp.genreName}_${idx}`}
-            title={`Your ${gp.genreName} Picks`}
-            subtitle={`Curated based on your frequent interest in ${gp.genreName}`}
-            items={filteredGenreItems}
+            title="4K Movies"
+            subtitle="4K verified & user-reported cinema"
+            items={filteredFourKMovies}
             variant="poster"
-            seeAllPath="/genres"
+            seeAllPath="/discover?mediaType=movie&quality=4k"
             onNavigate={onNavigate}
           />
+        </SafeBoundary>
+      )}
+
+      {/* Personalisation 2.0 Adaptive Netflix-Inspired Rails (Unified Movies, TV, Anime, Clusters & Gems) */}
+      {recommendationMode === 'PERSONALIZED' &&
+        adaptivePersonalizedRails.slice(0, streamTier >= 2 ? adaptivePersonalizedRails.length : 4).map((rail) => (
+          <SafeBoundary key={`sb_adaptive_${rail.id}`} isolateOnly componentName={`HomeAdaptiveRow:${rail.id}`}>
+            <ContentRow
+              title={rail.title}
+              subtitle={rail.subtitle}
+              items={rail.items}
+              variant={rail.variant}
+              seeAllPath={rail.seeAllPath}
+              onNavigate={onNavigate}
+            />
+          </SafeBoundary>
+        ))}
+
+      {/* Dynamic Curated and Randomized Discovery Rows */}
+      {discoveryRowOrder.map((key) => {
+        const rowNode = renderDiscoveryRow(key);
+        if (!rowNode) return null;
+        return (
+          <SafeBoundary key={`sb_discovery_${key}`} isolateOnly componentName={`HomeDiscoveryRow:${key}`}>
+            {rowNode}
+          </SafeBoundary>
         );
       })}
 
-      {/* Dynamic Curated and Randomized Discovery Rows */}
-      {discoveryRowOrder.map((key) => renderDiscoveryRow(key))}
+      {/* Rotating / Fero-Aligned Subset from the 50 Curated Discovery Collections */}
+      {streamTier >= 2 && homeCuratedRails.length > 0 && (
+        <>
+          <section data-tv-zone="home-collections-banner" className="px-4 sm:px-8 md:px-12 my-8">
+            <div className="rounded-2xl border border-[var(--ultra-border)] bg-[var(--ultra-bg-secondary)]/70 backdrop-blur-md p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[0.16em] text-[var(--ultra-text-secondary)]">
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Curated Discovery Library</span>
+                </div>
+                <h3 className="text-lg sm:text-xl font-black tracking-tight text-[var(--ultra-text-primary)]">
+                  Explore All {homeCuratedTotal} Curated Collections
+                </h3>
+                <p className="text-xs sm:text-sm text-[var(--ultra-text-secondary)]">
+                  {recommendationMode === 'PERSONALIZED'
+                    ? 'Fero selected these rotating thematic rails around your taste profile without repeating titles.'
+                    : 'Hand-picked cinema and television rails across hidden gems, decades, genres, and global filmmaking.'}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => onNavigate('/collections')}
+                className="shrink-0 inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] text-xs font-extrabold hover:opacity-90 transition-opacity cursor-pointer"
+              >
+                <span>Browse All {homeCuratedTotal} Collections</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </section>
+
+          {homeCuratedRails
+            .slice(0, streamTier >= 3 ? 8 : 4)
+            .map((rail) => {
+              const filteredCurated = filterCatalogForPolicy(
+                rail.items,
+                activeAgePolicy,
+                classificationLookup
+              );
+              if (filteredCurated.length === 0) return null;
+              const subtitlePrefix =
+                recommendationMode === 'PERSONALIZED' && rail.feroHighlighted && rail.tasteMatchScore
+                  ? `Fero ${rail.tasteMatchScore}% Taste Match — `
+                  : '';
+              return (
+                <SafeBoundary key={`sb_curated_${rail.config.id}`} isolateOnly componentName={`HomeCuratedRow:${rail.config.id}`}>
+                  <ContentRow
+                    title={rail.config.title}
+                    subtitle={`${subtitlePrefix}${rail.config.description}`}
+                    items={filteredCurated}
+                    variant={rail.config.variant}
+                    seeAllPath={`/collections/${rail.config.id}`}
+                    onNavigate={onNavigate}
+                  />
+                </SafeBoundary>
+              );
+            })}
+        </>
+      )}
 
       {/* Extra Dynamic Curated Rails Unlocked on Deep Scroll */}
       {extraCuratedRails.map((rail) => {
         const filteredExtra = filterCatalogForPolicy(rail.items, activeAgePolicy, classificationLookup);
         if (filteredExtra.length === 0) return null;
         return (
-          <ContentRow
-            key={rail.id}
-            title={rail.title}
-            subtitle={rail.subtitle}
-            items={filteredExtra}
-            variant={rail.variant}
-            onNavigate={onNavigate}
-          />
+          <SafeBoundary key={`sb_extra_${rail.id}`} isolateOnly componentName={`HomeExtraRow:${rail.id}`}>
+            <ContentRow
+              title={rail.title}
+              subtitle={rail.subtitle}
+              items={filteredExtra}
+              variant={rail.variant}
+              onNavigate={onNavigate}
+            />
+          </SafeBoundary>
         );
       })}
 
@@ -1037,15 +1208,15 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
         loadedCount={
           (filteredContinueItems.length > 0 ? 1 : 0) +
           (anchorRecommendations ? 1 : 0) +
-          (hasUserActivity ? 1 : 0) +
-          userGenrePicks.length +
+          (adaptivePersonalizedRails.length > 0 ? adaptivePersonalizedRails.length : (hasUserActivity ? 1 : 0) + userGenrePicks.length) +
           2 +
           (streamTier >= 2 ? 4 : 0) +
           (streamTier >= 3 ? 4 : 0) +
           (streamTier >= 4 ? 4 : 0) +
+          (streamTier >= 2 ? Math.min(streamTier >= 3 ? 8 : 4, homeCuratedRails.length) : 0) +
           extraCuratedRails.length
         }
-        totalApprox={20}
+        totalApprox={28}
         itemTypeLabel="curated discovery rails"
       />
 

@@ -8,24 +8,37 @@ export const ScrollToTop: React.FC = () => {
   const [scrollProgress, setScrollProgress] = useState(0);
 
   useEffect(() => {
-    const handleScroll = () => {
-      const scrollTop = window.scrollY || document.documentElement.scrollTop;
-      const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
-      
-      if (scrollTop > 300) {
-        setIsVisible(true);
-      } else {
-        setIsVisible(false);
-      }
+    let ticking = false;
+    let rafId: number | null = null;
 
-      if (docHeight > 0) {
-        const progress = Math.min(100, Math.max(0, (scrollTop / docHeight) * 100));
-        setScrollProgress(progress);
+    const handleScroll = () => {
+      if (!ticking) {
+        ticking = true;
+        rafId = window.requestAnimationFrame(() => {
+          ticking = false;
+          const scrollTop = window.scrollY || document.documentElement.scrollTop;
+          const nextVisible = scrollTop > 300;
+          setIsVisible((prev) => (prev === nextVisible ? prev : nextVisible));
+
+          if (scrollTop > 200) {
+            const docHeight = document.documentElement.scrollHeight - document.documentElement.clientHeight;
+            if (docHeight > 0) {
+              const rawProgress = Math.min(100, Math.max(0, (scrollTop / docHeight) * 100));
+              const progress = Math.round(rawProgress);
+              setScrollProgress((prev) => (Math.abs(prev - progress) >= 2 ? progress : prev));
+            }
+          } else {
+            setScrollProgress((prev) => (prev === 0 ? prev : 0));
+          }
+        });
       }
     };
 
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   const scrollToTop = () => {
@@ -43,7 +56,7 @@ export const ScrollToTop: React.FC = () => {
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.8, y: 16 }}
           transition={{ duration: MOTION_DURATIONS.NORMAL, ease: EASINGS.smoothOut }}
-          className="fixed bottom-20 sm:bottom-8 right-5 sm:right-8 z-40 gpu-render"
+          className="fixed bottom-20 sm:bottom-8 right-5 sm:right-8 z-40"
         >
           <button
             onClick={scrollToTop}

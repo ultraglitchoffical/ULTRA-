@@ -341,7 +341,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
               ULTRA+ is a next-generation, subscription-free discovery and co-viewing ecosystem. Powered by Gemini Cinema Intelligence and TMDB global metadata, we unify fragmented media ecosystems into a pristine widescreen viewport.
             </p>
 
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+            <div className="flex flex-wrap items-center gap-4 pt-1" data-tv-zone="about-hero-cta">
               <button
                 onClick={() => onNavigate('/')}
                 className="px-6 py-3 rounded-full bg-white hover:bg-slate-200 active:scale-95 text-black font-extrabold text-[11px] tracking-widest uppercase transition-all cursor-pointer shadow-xl"
@@ -410,7 +410,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
                 {SUPPORT_COPY.voluntaryDisclosure}
               </p>
 
-              <div className="pt-1">
+              <div className="pt-1" data-tv-zone="about-support">
                 <PatreonSupportButton variant="about" />
               </div>
             </section>
@@ -477,7 +477,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
               </div>
 
               {/* Service Grid Selection */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-tv-zone="about-calc-services">
                 {streamingServices.map((service) => {
                   const isSelected = selectedServices[service.id];
                   return (
@@ -509,7 +509,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
               </div>
 
               {/* Final Savings Metric banner */}
-              <div className="p-4 rounded-2xl bg-indigo-950/20 border border-indigo-500/20 flex flex-col sm:flex-row items-center justify-between gap-4">
+              <div className="p-4 rounded-2xl bg-indigo-950/20 border border-indigo-500/20 flex flex-col sm:flex-row items-center justify-between gap-4" data-tv-zone="about-calc-cta">
                 <div className="space-y-0.5">
                   <p className="text-[10px] font-black text-indigo-400 uppercase tracking-widest">Calculated Capital Retained</p>
                   <p className="text-2xl font-black text-white">${yearlySavings.toFixed(2)} / yr saved</p>
@@ -594,7 +594,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
 
             {/* CORE MOVIE-ANCHORED FEATURES LIST */}
             <div className="space-y-6">
-              <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <div className="flex items-center justify-between border-b border-white/10 pb-3" data-tv-zone="about-anchors-header">
                 <div className="space-y-1">
                   <span className="text-[10px] font-black text-indigo-400 uppercase tracking-widest block">Capabilities Showcase</span>
                   <h3 className="text-lg font-black text-white tracking-tight">
@@ -711,7 +711,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
 
               {/* FAQ Search Inputs */}
               <div className="space-y-3">
-                <div className="relative">
+                <div className="relative" data-tv-zone="about-faq-search">
                   <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3.5 top-3" />
                   <input
                     type="text"
@@ -723,7 +723,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
                 </div>
 
                 {/* FAQ Category Badges */}
-                <div className="flex gap-1.5 overflow-x-auto scrollbar-none pb-1">
+                <div className="flex gap-1.5 overflow-x-auto scrollbar-none pb-1" data-tv-zone="about-faq-cats">
                   {faqCategories.slice(0, 4).map((cat) => {
                     const active = activeFaqCategory === cat.id;
                     return (
@@ -744,7 +744,7 @@ export const AboutPage: React.FC<{ onNavigate: (path: string) => void }> = ({ on
               </div>
 
               {/* FAQ Accordions list */}
-              <div className="space-y-2.5">
+              <div className="space-y-2.5" data-tv-zone="about-faq-list">
                 {filteredFaqs.slice(0, 6).map((faq) => {
                   const isOpen = Boolean(expandedFaqs[faq.id]);
                   return (

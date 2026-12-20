@@ -354,10 +354,22 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         }
       },
       {
+        id: 'browse_providers',
+        title: 'Browse by Streaming Provider',
+        description: 'Explore complete Netflix, Disney+, Prime Video, Hulu & regional catalogues',
+        keywords: 'providers streaming netflix disney prime hulu max apple tv crunchyroll country',
+        icon: Compass,
+        category: 'Discovery & Tools',
+        action: () => {
+          onClose();
+          onNavigate('/browse-providers');
+        }
+      },
+      {
         id: 'genres',
-        title: 'Genre Hub',
-        description: 'Explore titles organized by genre',
-        keywords: 'genres categories action comedy drama horror scifi thriller',
+        title: 'Genre Explorer',
+        description: 'Explore randomized & combined movie and TV genre catalogues',
+        keywords: 'genres categories action comedy drama horror scifi thriller shuffle',
         icon: Grid,
         category: 'Discovery & Tools',
         action: () => {
@@ -549,7 +561,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   // Keyboard navigation
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen) return;
+      if (!isOpen || e.defaultPrevented) return;
 
       const totalItems = visibleActions.length + visibleResults.length;
       if (e.key === 'ArrowDown') {
@@ -573,6 +585,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           setSelectedIndex(totalItems - 1);
         }
       } else if (e.key === 'Enter') {
+        const activeEl = document.activeElement as HTMLElement | null;
+        if (activeEl && activeEl.tagName === 'BUTTON') {
+          return;
+        }
         e.preventDefault();
         if (selectedIndex < visibleActions.length) {
           const act = visibleActions[selectedIndex];
@@ -606,6 +622,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Universal Command Center"
+      data-tv-modal="true"
       onClick={onClose}
       className="fixed inset-0 z-[9999] bg-black/80 backdrop-blur-xl flex items-start justify-center pt-14 sm:pt-20 px-4 animate-fadeIn"
     >
@@ -632,6 +652,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           </kbd>
           <button
             onClick={onClose}
+            data-tv-modal-close="true"
             aria-label="Close command center"
             className="p-1.5 rounded-lg text-[var(--ultra-text-tertiary)] hover:text-[var(--ultra-text-primary)] cursor-pointer"
           >
@@ -659,7 +680,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       role="option"
                       aria-selected={isSelected}
                       data-cmd-index={idx}
+                      data-tv-focusable="true"
+                      tabIndex={0}
+                      onFocus={() => setSelectedIndex(idx)}
                       onClick={() => executeAction(action)}
+                      onKeyDown={(e) => {
+                        if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          executeAction(action);
+                        }
+                      }}
                       onMouseEnter={() => setSelectedIndex(idx)}
                       className={`p-2.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer transition-colors ${
                         isSelected
@@ -729,9 +760,20 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                         role="option"
                         aria-selected={isSelected}
                         data-cmd-index={globalIdx}
+                        data-tv-focusable="true"
+                        tabIndex={0}
+                        onFocus={() => setSelectedIndex(globalIdx)}
                         onClick={() => {
                           onClose();
                           onNavigate(getContentDetailPath(item));
+                        }}
+                        onKeyDown={(e) => {
+                          if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            onClose();
+                            onNavigate(getContentDetailPath(item));
+                          }
                         }}
                         onMouseEnter={() => setSelectedIndex(globalIdx)}
                         className={`p-2.5 rounded-xl flex items-center justify-between gap-3 cursor-pointer transition-colors ${

@@ -41,23 +41,13 @@ interface AccountState {
 class UserStore {
   private accounts = new Map<string, AccountState>(); // key: id
   private activeAccountId: string | null = null;
+  private standaloneProfiles = new Map<string, ProfileState>(); // key: profileId or 'guest'
 
   constructor() {
     // ZERO dummy accounts - start empty for maximum authenticity
   }
 
-  // AUTHENTICATION OPERATIONS
-  signup(name: string, email: string, passwordHash: string): { id: string; name: string; email: string } {
-    const emailLower = email.toLowerCase().trim();
-    for (const account of this.accounts.values()) {
-      if (account.email.toLowerCase() === emailLower) {
-        throw new Error('An account with this email already exists.');
-      }
-    }
-
-    const accountId = `user_${Date.now()}`;
-    const defaultProfileId = `profile_${Date.now()}`;
-    
+  private createEmptyProfileState(profileId: string, name = 'Viewer'): ProfileState {
     const defaultPrefs: UserPreferences = {
       theme: 'dark',
       autoplayNextEpisode: true,
@@ -71,8 +61,8 @@ class UserStore {
     };
 
     const initialProfile: UserProfile = {
-      id: defaultProfileId,
-      name: name,
+      id: profileId,
+      name,
       avatar: '',
       isKids: false,
       favoriteGenres: [],
@@ -90,7 +80,7 @@ class UserStore {
       timeDecayWeight: 0.7
     };
 
-    const initialProfileState: ProfileState = {
+    return {
       profile: initialProfile,
       watchProgress: new Map(),
       watchHistory: [],
@@ -103,6 +93,21 @@ class UserStore {
       preferences: defaultPrefs,
       personalizationSettings: initialPersonalizationSettings
     };
+  }
+
+  // AUTHENTICATION OPERATIONS
+  signup(name: string, email: string, passwordHash: string): { id: string; name: string; email: string } {
+    const emailLower = email.toLowerCase().trim();
+    for (const account of this.accounts.values()) {
+      if (account.email.toLowerCase() === emailLower) {
+        throw new Error('An account with this email already exists.');
+      }
+    }
+
+    const accountId = `user_${Date.now()}`;
+    const defaultProfileId = `profile_${Date.now()}`;
+
+    const initialProfileState = this.createEmptyProfileState(defaultProfileId, name);
 
     const profilesMap = new Map<string, ProfileState>();
     profilesMap.set(defaultProfileId, initialProfileState);
@@ -159,19 +164,32 @@ class UserStore {
 
   private getProfileState(profileId?: string): ProfileState | null {
     const account = this.getActiveAccount();
-    if (!account) return null;
-
-    const id = profileId || account.activeProfileId;
-    if (!id || !account.profiles.has(id)) {
-      // Return first profile if the selected one doesn't exist
-      const firstId = Array.from(account.profiles.keys())[0];
-      if (firstId) {
-        account.activeProfileId = firstId;
-        return account.profiles.get(firstId) || null;
+    if (account) {
+      const id = profileId || account.activeProfileId;
+      if (!id || !account.profiles.has(id)) {
+        if (profileId) {
+          // Ensure requested profile gets isolated standalone bucket instead of colliding with another profile
+          if (!this.standaloneProfiles.has(profileId)) {
+            this.standaloneProfiles.set(profileId, this.createEmptyProfileState(profileId));
+          }
+          return this.standaloneProfiles.get(profileId) || null;
+        }
+        const firstId = Array.from(account.profiles.keys())[0];
+        if (firstId) {
+          account.activeProfileId = firstId;
+          return account.profiles.get(firstId) || null;
+        }
+        return null;
       }
-      return null;
+      return account.profiles.get(id) || null;
     }
-    return account.profiles.get(id) || null;
+
+    // Supabase / token-auth mode: maintain isolated per-profile in-memory state on Express
+    const scopedId = (profileId || '').trim() || 'guest';
+    if (!this.standaloneProfiles.has(scopedId)) {
+      this.standaloneProfiles.set(scopedId, this.createEmptyProfileState(scopedId));
+    }
+    return this.standaloneProfiles.get(scopedId) || null;
   }
 
   // PROFILES

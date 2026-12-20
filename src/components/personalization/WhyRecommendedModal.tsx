@@ -16,6 +16,7 @@ import {
 import { ContentItem } from '../../types';
 import { useUserData } from '../../context/UserDataContext';
 import { useToast } from '../../context/ToastContext';
+import { classifyContentFormatBucket } from '../../services/personalizationEngine';
 
 interface WhyRecommendedModalProps {
   item: ContentItem | null;
@@ -24,7 +25,7 @@ interface WhyRecommendedModalProps {
 }
 
 export const WhyRecommendedModal: React.FC<WhyRecommendedModalProps> = ({ item, isOpen, onClose }) => {
-  const { explainRecommendation, reportRecommendationOutcome, personalizationMemory } = useUserData();
+  const { explainRecommendation, reportRecommendationOutcome, markNotInterested } = useUserData();
   const { showToast } = useToast();
   const [explanation, setExplanation] = useState<{
     matchPercentage: number;
@@ -59,7 +60,17 @@ export const WhyRecommendedModal: React.FC<WhyRecommendedModalProps> = ({ item, 
 
   if (!isOpen || !item) return null;
 
-  const handleFeedback = (type: 'up' | 'down') => {
+  const formatClassification = classifyContentFormatBucket(item);
+  const formatLabel =
+    formatClassification.bucket === 'anime_movie'
+      ? 'Anime Film'
+      : formatClassification.bucket === 'anime_series'
+      ? 'Anime Series'
+      : item.type === 'tv'
+      ? 'TV Series'
+      : 'Film';
+
+  const handleFeedback = async (type: 'up' | 'down') => {
     setFeedbackGiven(type);
     reportRecommendationOutcome({
       contentId: item.id,
@@ -67,14 +78,19 @@ export const WhyRecommendedModal: React.FC<WhyRecommendedModalProps> = ({ item, 
       action: type === 'up' ? 'thumbs_up' : 'thumbs_down',
       surface: 'why_recommended_explainer'
     });
-    showToast(
-      type === 'up' ? 'Thanks! We will show more titles like this.' : 'Understood. We will tune recommendations.',
-      'info'
-    );
+    if (type === 'down') {
+      await markNotInterested(item);
+    } else {
+      showToast('Thanks! We will surface more titles matching this taste cluster.', 'info');
+    }
   };
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Why was this recommended?"
+      data-tv-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
       onClick={onClose}
     >
@@ -95,13 +111,15 @@ export const WhyRecommendedModal: React.FC<WhyRecommendedModalProps> = ({ item, 
               <h3 className="text-base font-bold text-white flex items-center gap-2">
                 Why was this recommended?
               </h3>
-              <p className="text-xs text-white/50 truncate max-w-[280px]">
-                {item.title} ({item.year})
+              <p className="text-xs text-white/50 truncate max-w-[300px]">
+                {item.title} {item.year ? `(${item.year})` : ''} · {formatLabel}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
+            data-tv-modal-close="true"
+            aria-label="Close recommendation explanation"
             className="p-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />

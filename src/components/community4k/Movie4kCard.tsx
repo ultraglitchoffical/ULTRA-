@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { ExternalLink, Film, Play, ShieldCheck, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
 import { useTheme } from '../../context/ThemeContext';
+import { smartTvService } from '../../services/smartTvService';
 import {
   buildCinezoMovieEmbedUrl,
   Community4kConfidenceCategory,
@@ -72,6 +73,15 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
   const { themeMode } = useTheme();
   const isLight = themeMode === 'white' || themeMode === 'pearl';
   const [imgError, setImgError] = useState(false);
+  const [isTvMode, setIsTvMode] = useState(() => smartTvService.isTvModeActive());
+
+  useEffect(() => {
+    return smartTvService.subscribe((active) => {
+      setIsTvMode(active);
+    });
+  }, []);
+
+  const innerTabIndex = isTvMode ? -1 : 0;
 
   const statusMeta = getStatusPresentation(summary.category, isLight);
   const StatusIcon = statusMeta.dotLabel;
@@ -81,6 +91,20 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
 
   return (
     <article
+      data-tv-card="true"
+      data-tv-grid-item="true"
+      data-tv-content-id={String(tmdbId)}
+      data-tv-content-type="movie"
+      tabIndex={isTvMode ? 0 : undefined}
+      role={isTvMode ? 'button' : undefined}
+      aria-label={isTvMode ? `${title} — ${statusMeta.label}` : undefined}
+      onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpenTester(defaultProvider);
+        }
+      }}
       className={`group flex flex-col rounded-xl border transition-colors duration-200 overflow-hidden ${
         isLight
           ? 'bg-white border-black/10 hover:border-black/25'
@@ -90,6 +114,8 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
       {/* 2:3 Poster Area */}
       <button
         type="button"
+        tabIndex={innerTabIndex}
+        data-tv-skip={isTvMode ? 'true' : undefined}
         onClick={() => onOpenTester(defaultProvider)}
         className="relative aspect-[2/3] w-full overflow-hidden text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 cursor-pointer"
         aria-label={`Inspect and test 4K playback for ${title}`}
@@ -137,6 +163,8 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
             {onNavigate ? (
               <button
                 type="button"
+                tabIndex={innerTabIndex}
+                data-tv-skip={isTvMode ? 'true' : undefined}
                 onClick={() => onNavigate(`/movie/${tmdbId}`)}
                 className={`text-left text-sm font-bold leading-snug line-clamp-2 hover:underline cursor-pointer ${
                   isLight ? 'text-black' : 'text-white'
@@ -202,6 +230,8 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
           {onNavigate ? (
             <button
               type="button"
+              tabIndex={innerTabIndex}
+              data-tv-skip={isTvMode ? 'true' : undefined}
               onClick={() => onNavigate(`/4k-watch-test?tmdbId=${tmdbId}`)}
               className={`flex-1 min-h-[38px] px-2.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isLight
@@ -216,6 +246,8 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
           ) : (
             <button
               type="button"
+              tabIndex={innerTabIndex}
+              data-tv-skip={isTvMode ? 'true' : undefined}
               onClick={() => onOpenTester('cinezo')}
               className={`flex-1 min-h-[38px] px-2.5 py-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isLight
@@ -230,6 +262,8 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
 
           <button
             type="button"
+            tabIndex={innerTabIndex}
+            data-tv-skip={isTvMode ? 'true' : undefined}
             onClick={() => onOpenTester('cinezo')}
             className={`min-h-[38px] px-2.5 py-2 rounded-lg border text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               isLight
@@ -244,6 +278,8 @@ export const Movie4kCard: React.FC<Movie4kCardProps> = ({
 
           <a
             href={cinezoUrl}
+            tabIndex={innerTabIndex}
+            data-tv-skip={isTvMode ? 'true' : undefined}
             target="_blank"
             rel="noopener noreferrer"
             className={`w-[38px] h-[38px] rounded-lg border inline-flex items-center justify-center transition-colors shrink-0 ${

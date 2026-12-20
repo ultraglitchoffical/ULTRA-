@@ -355,7 +355,10 @@ export const BingePlannerPage: React.FC<{ onNavigate: (path: string) => void }> 
         </div>
 
         {/* Time Window Generator + Search Add */}
-        <div className="flex flex-wrap items-center gap-3 self-start lg:self-auto">
+        <div
+          data-tv-zone="binge-header-controls"
+          className="flex flex-wrap items-center gap-3 self-start lg:self-auto"
+        >
           <div className="relative w-full sm:w-56">
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-[var(--ultra-surface-primary)] border border-[var(--ultra-border-subtle)]">
               <Search className="w-4 h-4 text-[var(--ultra-text-tertiary)] shrink-0" />
@@ -418,7 +421,7 @@ export const BingePlannerPage: React.FC<{ onNavigate: (path: string) => void }> 
         </h2>
 
         {visiblePlans.length > 0 ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          <div data-tv-zone="binge-schedules" className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {visiblePlans.map((plan) => {
               const completedCount = plan.items.filter((i) => i.completed).length;
               const progressPct = Math.round((completedCount / (plan.items.length || 1)) * 100);

@@ -8,6 +8,8 @@ import type {
 } from './classification';
 
 export * from './classification';
+export * from './anime';
+export * from './jikan';
 
 export type MediaType = 'movie' | 'tv' | 'person' | 'collection';
 
@@ -15,6 +17,12 @@ export interface Genre {
   id: number;
   name: string;
   slug?: string;
+}
+
+export interface CategorizedGenres {
+  movie: Genre[];
+  tv: Genre[];
+  all: Genre[];
 }
 
 export interface ProductionCompany {
@@ -63,6 +71,7 @@ export interface VideoTrailer {
 export interface ContentItem {
   id: number;
   tmdbId?: number;
+  malId?: number;
   imdbId?: string;
   type: 'movie' | 'tv';
   title: string;
@@ -82,6 +91,9 @@ export interface ContentItem {
   status?: string;
   originalLanguage?: string;
   originCountry?: string[];
+  productionCountries?: { iso_3166_1: string; name: string }[];
+  productionCompanies?: ProductionCompany[];
+  keywords?: string[];
   popularity?: number;
   certification?: string; // PG-13, TV-MA, R, etc.
   contentRating?: string;
@@ -93,6 +105,16 @@ export interface ContentItem {
   matchReason?: string;
   highlightTag?: string;
   watchProviders?: WatchProvider[];
+  sourceProvider?: 'tmdb' | 'jikan';
+  animeFormat?: string;
+  malScore?: number;
+  malRank?: number;
+  malRating?: string;
+  malUrl?: string;
+  studios?: string[];
+  themes?: string[];
+  episodesCount?: number | null;
+  airedFrom?: string | null;
 }
 
 export interface WatchProvider {
@@ -100,6 +122,24 @@ export interface WatchProvider {
   name: string;
   logoPath: string | null;
   displayPriority?: number;
+  displayPriorities?: Record<string, number>;
+}
+
+export interface WatchProviderRegion {
+  iso_3166_1: string;
+  englishName: string;
+  nativeName: string;
+}
+
+export type WatchMonetizationType = 'flatrate' | 'free' | 'ads' | 'rent' | 'buy';
+
+export interface PaginatedDiscoverResult {
+  items: ContentItem[];
+  page: number;
+  totalPages: number;
+  totalResults: number;
+  tmdbPageCap?: number;
+  isCappedAtMaxPages?: boolean;
 }
 
 export interface EpisodeDetails {
@@ -543,8 +583,27 @@ export interface SavedThemePreset {
   createdAt: string;
 }
 
+export type BackgroundAppearancePreset =
+  | 'charcoal'
+  | 'black'
+  | 'deep_green'
+  | 'deep_blue'
+  | 'burgundy'
+  | 'purple'
+  | 'neutral_dark'
+  | 'custom_gradient';
+
+export interface CustomBackgroundGradient {
+  fromColor: string;
+  viaColor?: string;
+  toColor: string;
+  angle: number;
+}
+
 export interface UserPreferences {
   theme: 'black' | 'white' | 'system' | 'dark' | 'light' | 'obsidian' | 'midnight' | 'graphite' | 'cinema' | 'pearl' | 'carbon' | 'monochrome';
+  backgroundAppearance?: BackgroundAppearancePreset;
+  customBackgroundGradient?: CustomBackgroundGradient;
   autoplayNextEpisode: boolean;
   autoplayPreviews: boolean;
   autoFullscreenPlayback?: boolean;
@@ -621,8 +680,119 @@ export type PreferenceStability =
 export interface TasteExplanationItem {
   id: string;
   text: string;
-  category: 'genre' | 'completion' | 'rating' | 'people' | 'format' | 'era' | 'runtime' | 'subgenre';
+  category: 'genre' | 'completion' | 'rating' | 'people' | 'format' | 'era' | 'runtime' | 'subgenre' | 'anime' | 'language' | 'cluster';
   confidence: 'high' | 'medium' | 'low';
+}
+
+export interface InterestCluster {
+  id: string;
+  label: string;
+  genreIds: number[];
+  subgenres: string[];
+  languages: string[];
+  formatFocus: 'mixed' | 'movie' | 'tv' | 'anime' | 'anime_movie' | 'anime_series';
+  weight: number; // 0-100 normalized share
+  recentScore: number;
+  longTermScore: number;
+  anchorTitles: string[];
+  isShortTermMood?: boolean;
+}
+
+export interface UnifiedFormatBreakdown {
+  movieShare: number; // 0..1
+  tvShare: number; // 0..1
+  animeShare: number; // 0..1 (combined anime movies + anime series)
+  animeMovieShare: number; // 0..1
+  animeSeriesShare: number; // 0..1
+  westernAnimationShare: number; // 0..1
+  liveActionMovieShare: number; // 0..1
+  liveActionTvShare: number; // 0..1
+  animeAffinityScore: number; // 0..100
+  animeCount: number;
+  movieCount: number;
+  tvCount: number;
+}
+
+export interface WeightedLanguageAffinity {
+  language: string;
+  label: string;
+  weight: number; // 0..100
+  count: number;
+}
+
+export interface OnboardingPersonSeed {
+  id: number;
+  name: string;
+  profilePath?: string | null;
+  role: 'actor' | 'director';
+}
+
+export interface OnboardingFranchiseSeed {
+  id: number;
+  name: string;
+  posterPath?: string | null;
+}
+
+export interface OnboardingSeedPreferences {
+  genreIds: number[];
+  decades: string[];
+  includeAnime?: boolean;
+  formatPreference?: 'movies_mostly' | 'tv_mostly' | 'balanced';
+  preferredFormats?: ('movie' | 'tv' | 'anime')[];
+  preferredLanguages?: string[];
+  favoriteMovies?: ContentItem[];
+  favoriteSeries?: ContentItem[];
+  favoriteActors?: OnboardingPersonSeed[];
+  favoriteDirectors?: OnboardingPersonSeed[];
+  favoriteFranchises?: OnboardingFranchiseSeed[];
+  contentInterests?: string[];
+  skippedAt?: string;
+  completedAt?: string;
+}
+
+export interface ContentComment {
+  id: string;
+  userId?: string;
+  profileId: string;
+  authorName: string;
+  authorUsername?: string;
+  authorAvatar?: string | null;
+  contentId: number;
+  contentType: 'movie' | 'tv';
+  seasonNumber?: number | null;
+  episodeNumber?: number | null;
+  parentId?: string | null;
+  body: string;
+  score: number;
+  likesCount: number;
+  dislikesCount: number;
+  viewerVote: 1 | -1 | 0;
+  isEdited: boolean;
+  isOwner?: boolean;
+  moderationStatus?: 'approved' | 'flagged' | 'removed';
+  createdAt: string;
+  updatedAt: string;
+  replies?: ContentComment[];
+  replyCount?: number;
+}
+
+export interface HistoryEnrichmentRecord {
+  key: string;
+  id: number;
+  type: 'movie' | 'tv';
+  runtimeMinutes: number | null;
+  genres: Genre[];
+  cast: Array<{
+    id: number;
+    name: string;
+    profilePath: string | null;
+    character?: string;
+  }>;
+  director?: {
+    id: number;
+    name: string;
+    profilePath: string | null;
+  } | null;
 }
 
 export interface PersonalizationContext {
@@ -649,6 +819,9 @@ export interface PersonalizationContext {
   favoritePeople: { name: string; role: string; count: number; score: number; confidence: 'high' | 'medium' | 'low' }[];
   favoriteFranchises: { id: number; name: string; score: number }[];
   subgenreAffinities: SubgenreAffinity[];
+  formatBreakdown?: UnifiedFormatBreakdown;
+  interestClusters?: InterestCluster[];
+  languageAffinities?: WeightedLanguageAffinity[];
   ratingPatterns: { highRatedGenres: string[]; lowRatedGenres: string[]; totalRated: number };
   watchPatterns: { completionRate: number; rewatchRate: number; bingeBehavior: boolean };
   completionPatterns: { movieCompletionRate: number; tvCompletionRate: number };
@@ -669,8 +842,12 @@ export interface TasteProfile {
   preferredDecades: { decade: string; count: number }[];
   preferredYears: number[];
   preferredLanguages: string[];
+  weightedLanguages?: WeightedLanguageAffinity[];
   preferredRuntime: 'short' | 'medium' | 'long' | 'any';
   preferredMediaTypes: { movieRatio: number; tvRatio: number };
+  formatBreakdown?: UnifiedFormatBreakdown;
+  interestClusters?: InterestCluster[];
+  timescaleWeights?: { shortTerm: number; mediumTerm: number; longTerm: number };
   audienceRatingPreference: number; // e.g. prefers 7.5+
   criticRatingPreference: number;
   completionRate: number; // 0 to 100%
@@ -679,11 +856,15 @@ export interface TasteProfile {
   bingeBehavior: boolean;
   subgenreAffinities?: SubgenreAffinity[];
   abandonedTitles: number[]; // tmdb IDs
+  abandonedGenreIds?: number[];
   likedTitles: number[]; // tmdb IDs from 8+ ratings & favorites
   dislikedTitles: number[]; // tmdb IDs from <5 ratings
+  dislikedGenreIds?: number[];
   notInterestedTitles: number[]; // tmdb IDs
   savedTitles: number[]; // My List tmdb IDs
+  watchedTitleKeys?: string[]; // e.g. "movie:123", "tv:456"
   ratedTitles: UserRating[];
+  onboardingPreferences?: OnboardingSeedPreferences;
   currentTaste: {
     genres: string[];
     subgenres?: string[];
@@ -816,6 +997,12 @@ export interface FeroUserContext {
   watchHistoryTitles?: string[];
   continueWatchingTitles?: string[];
   ratingsSummary?: { title: string; rating: number; type?: 'movie' | 'tv' }[];
+  dislikedTitles?: string[];
+  abandonedTitles?: string[];
+  interestClusterLabels?: string[];
+  animeAffinityPercent?: number;
+  preferredLanguageNames?: string[];
+  onboardingGenres?: string[];
   contextContent?: {
     id: number;
     title: string;
@@ -855,6 +1042,7 @@ export interface PersonalizedRailSection {
   confidenceScore: number;
   reasonTag?: string;
   seeAllPath?: string;
+  railType?: 'top_picks' | 'because_you_watched' | 'anime' | 'cluster' | 'mood' | 'acclaimed' | 'gems' | 'language' | 'wildcard';
 }
 
 // Playback Provider Abstraction
@@ -893,14 +1081,30 @@ export interface PlaybackSession {
 export interface FilterOptions {
   mediaType: 'all' | 'movie' | 'tv';
   genreId?: number;
+  genreIds?: string;
+  withoutGenres?: string;
+  withKeywords?: string;
   year?: number;
   decade?: string;
+  releaseDateGte?: string;
+  releaseDateLte?: string;
   minRating?: number;
-  sortBy?: 'popularity.desc' | 'vote_average.desc' | 'primary_release_date.desc' | 'title.asc' | 'revenue.desc' | 'random' | string;
+  voteCountGte?: number;
+  voteCountLte?: number;
+  withRuntimeGte?: number;
+  withRuntimeLte?: number;
+  withOriginCountry?: string;
+  withCompanies?: string;
+  withType?: string;
+  withPeople?: string;
+  sortBy?: 'popularity.desc' | 'vote_average.desc' | 'primary_release_date.desc' | 'first_air_date.desc' | 'title.asc' | 'revenue.desc' | 'vote_count.desc' | 'random' | string;
   randomize?: boolean;
+  seed?: number;
   language?: string;
   country?: string;
   providerId?: number;
+  watchRegion?: string;
+  watchMonetizationTypes?: string;
 }
 
 // Admin and System Health
@@ -1148,7 +1352,8 @@ export interface SystemHealthReport {
   environment: string;
   services: {
     tmdb: ServiceHealth;
-    vidcore: ServiceHealth;
+    playback: ServiceHealth;
+    vidcore?: ServiceHealth;
     database: ServiceHealth;
     server: ServiceHealth;
   };

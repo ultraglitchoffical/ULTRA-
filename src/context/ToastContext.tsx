@@ -67,7 +67,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ duration: MOTION_DURATIONS.NORMAL, ease: EASINGS.smoothOut }}
-              className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 bg-[#0c0d12]/95 border border-white/15 rounded-2xl shadow-[0_15px_35px_rgba(0,0,0,0.8)] backdrop-blur-xl text-sm text-white font-medium gpu-render"
+              className="pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 bg-[#0c0d12]/95 border border-white/15 rounded-2xl shadow-[0_15px_35px_rgba(0,0,0,0.8)] backdrop-blur-xl text-sm text-white font-medium"
             >
               <div className="flex items-center gap-3">
                 {getIcon(toast.type)}

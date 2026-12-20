@@ -1,7 +1,7 @@
 // ULTRASTREAM Modals: QuickView, Share, Trailer, PIN Entry
 // Built with glossy glass surfaces, TitleArtwork logo rendering, specular rims, and luminous controls
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { api } from '../../services/api';
 import {
@@ -24,6 +24,15 @@ import { useModal } from '../../context/ModalContext';
 import { useUserData } from '../../context/UserDataContext';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { useAtmosphereActions } from '../../context/HeroAtmosphereContext';
+import {
+  getBackdropFallbackChain,
+  getOptimizedImageUrl,
+  getProgressivePreviewUrl,
+  isBackdropUrlDecoded,
+  recordBackdropLoadMetric,
+  useBackdropQuality
+} from '../../utils/performance';
 import { RatingBadge } from '../ui/RatingBadge';
 import { CertificationBadge } from '../ui/CertificationBadge';
 import { ReleaseStatusPill, isMovieUnreleased } from '../ui/ReleaseStatusPill';
@@ -50,24 +59,62 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
     markNotInterested,
     isNotInterested
   } = useUserData();
+  const { setInteractionAtmosphere, clearInteractionAtmosphere } = useAtmosphereActions();
+  const { resolvedQuality } = useBackdropQuality();
   const [justFavorited, setJustFavorited] = useState(false);
   const [showWhyModal, setShowWhyModal] = useState(false);
   const [fullDetails, setFullDetails] = useState<any>(null);
+  const [backdropChainIdx, setBackdropChainIdx] = useState(0);
+  const [backdropLoaded, setBackdropLoaded] = useState(false);
+  const backdropStartRef = useRef<number>(typeof performance !== 'undefined' ? performance.now() : Date.now());
 
   useEffect(() => {
     if (!quickViewItem) return;
+    const key = `quickview:${quickViewItem.type}:${quickViewItem.id}`;
+    const bUrl = quickViewItem.backdropPath
+      ? getOptimizedImageUrl(quickViewItem.backdropPath, 'ambient', resolvedQuality)
+      : quickViewItem.posterPath
+      ? getOptimizedImageUrl(quickViewItem.posterPath, 'ambient', resolvedQuality)
+      : '';
+    const pUrl = quickViewItem.posterPath ? getOptimizedImageUrl(quickViewItem.posterPath, 'poster', resolvedQuality) : '';
+    setInteractionAtmosphere(
+      {
+        id: `${quickViewItem.type}_${quickViewItem.id}`,
+        title: quickViewItem.title,
+        mediaType: quickViewItem.type,
+        backdropUrl: bUrl,
+        posterUrl: pUrl,
+        source: 'interaction'
+      },
+      key
+    );
+    return () => {
+      clearInteractionAtmosphere(key);
+    };
+  }, [quickViewItem, resolvedQuality, setInteractionAtmosphere, clearInteractionAtmosphere]);
+
+  useEffect(() => {
+    if (!quickViewItem) return;
+    let cancelled = false;
     setFullDetails(null);
     const loadDetails = async () => {
       try {
         const details = quickViewItem.type === 'tv'
           ? await api.getTVDetails(quickViewItem.id, activeAgePolicy.ratingRegion)
           : await api.getMovieDetails(quickViewItem.id, activeAgePolicy.ratingRegion);
-        setFullDetails(details);
+        if (!cancelled) {
+          setFullDetails(details);
+        }
       } catch (err) {
-        console.error('Failed to load full item details for QuickView', err);
+        if (!cancelled) {
+          console.error('Failed to load full item details for QuickView', err);
+        }
       }
     };
     loadDetails();
+    return () => {
+      cancelled = true;
+    };
   }, [quickViewItem, activeAgePolicy.ratingRegion]);
 
   const liveScore = useTmdbScore(
@@ -86,6 +133,28 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
     fullDetails?.certification || fullDetails?.contentRating || quickViewItem?.certification || quickViewItem?.contentRating
   );
 
+  const rawBackdropSource = quickViewItem?.backdropPath || quickViewItem?.posterPath || '';
+  const backdropChain = useMemo(() => {
+    if (!rawBackdropSource) return [];
+    const primary = getBackdropFallbackChain(rawBackdropSource, 'hero', resolvedQuality);
+    const secondary = quickViewItem?.posterPath && quickViewItem.posterPath !== rawBackdropSource
+      ? getBackdropFallbackChain(quickViewItem.posterPath, 'backdrop', resolvedQuality)
+      : [];
+    return [...primary, ...secondary.filter((u) => !primary.includes(u))];
+  }, [rawBackdropSource, quickViewItem?.posterPath, resolvedQuality]);
+
+  const previewBackdropUrl = useMemo(
+    () => getProgressivePreviewUrl(rawBackdropSource),
+    [rawBackdropSource]
+  );
+  const activeBackdropUrl = backdropChain[backdropChainIdx] || '';
+
+  useEffect(() => {
+    setBackdropChainIdx(0);
+    setBackdropLoaded(Boolean(backdropChain[0] && isBackdropUrlDecoded(backdropChain[0])));
+    backdropStartRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }, [backdropChain]);
+
   if (!quickViewItem) return null;
 
   const overrideToken = getParentalOverrideToken('playback_override', Number(numericId));
@@ -98,7 +167,6 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
   const userScore = getUserRating(quickViewItem.id);
   const notInt = isNotInterested(quickViewItem.id);
   const matchResult = scoreContentForUser(quickViewItem, tasteProfile);
-  const backdropUrl = quickViewItem.backdropPath || quickViewItem.posterPath;
 
   const handlePlay = () => {
     closeQuickView();
@@ -122,7 +190,11 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-xl overflow-y-auto"
+      role="dialog"
+      aria-modal="true"
+      aria-label={quickViewItem.title}
+      data-tv-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 bg-black/65 backdrop-blur-xl overflow-y-auto"
       onClick={closeQuickView}
     >
       <motion.div
@@ -131,7 +203,7 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
         exit={{ opacity: 0, scale: 0.98, y: 8 }}
         transition={{ duration: MOTION_DURATIONS.EMPHASIS, ease: EASINGS.smoothOut }}
         onClick={(e) => e.stopPropagation()}
-        className="glossy-panel relative w-full max-w-2xl rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.9)] my-auto border border-white/10 gpu-render"
+        className="glossy-panel relative w-full max-w-2xl rounded-3xl overflow-hidden shadow-[0_25px_60px_rgba(0,0,0,0.9)] my-auto border border-white/10"
       >
         {!accessDecision.allowed ? (
           <div className="p-8 sm:p-10 text-center space-y-5 bg-[#060709]/95">
@@ -169,6 +241,7 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
               <button
                 type="button"
                 onClick={closeQuickView}
+                data-tv-modal-close="true"
                 className="glossy-button-secondary px-5 py-2.5 rounded-xl text-slate-200 text-xs font-bold cursor-pointer"
               >
                 Close
@@ -179,12 +252,44 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
         <>
         {/* Header Backdrop */}
         <div className="relative aspect-video w-full max-h-[320px] overflow-hidden bg-black">
-          {backdropUrl && (
+          {previewBackdropUrl && !backdropLoaded && activeBackdropUrl && (
             <img
-              src={backdropUrl}
-              alt={quickViewItem.title}
+              src={previewBackdropUrl}
+              alt=""
+              aria-hidden="true"
               referrerPolicy="no-referrer"
-              className="w-full h-full object-cover filter brightness-90"
+              className="absolute inset-0 w-full h-full object-cover blur-sm scale-105 opacity-75"
+            />
+          )}
+          {activeBackdropUrl && (
+            <img
+              key={activeBackdropUrl}
+              src={activeBackdropUrl}
+              alt={quickViewItem.title}
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onLoad={() => {
+                const elapsed =
+                  (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+                  backdropStartRef.current;
+                recordBackdropLoadMetric({ url: activeBackdropUrl, durationMs: elapsed, success: true });
+                setBackdropLoaded(true);
+              }}
+              onError={() => {
+                const elapsed =
+                  (typeof performance !== 'undefined' ? performance.now() : Date.now()) -
+                  backdropStartRef.current;
+                recordBackdropLoadMetric({ url: activeBackdropUrl, durationMs: elapsed, success: false });
+                if (backdropChainIdx + 1 < backdropChain.length) {
+                  backdropStartRef.current = typeof performance !== 'undefined' ? performance.now() : Date.now();
+                  setBackdropChainIdx((i) => i + 1);
+                } else {
+                  setBackdropChainIdx(backdropChain.length);
+                }
+              }}
+              className={`relative w-full h-full object-cover filter brightness-90 transition-opacity duration-300 ${
+                backdropLoaded ? 'opacity-100' : 'opacity-0'
+              }`}
             />
           )}
           <div className="absolute inset-0 bg-gradient-to-t from-[#060709]/60 via-[#060709]/20 to-transparent" />
@@ -193,6 +298,7 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
           {/* Close button */}
           <button
             onClick={closeQuickView}
+            data-tv-modal-close="true"
             className="absolute top-4 right-4 p-2.5 rounded-full bg-black/60 hover:bg-black/90 active:scale-[0.95] text-slate-300 hover:text-white transition-all backdrop-blur-md border border-white/10 shadow-lg cursor-pointer"
             aria-label="Close dialog"
           >
@@ -214,8 +320,8 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
                   size="xs"
                 />
               )}
-              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-black/60 text-slate-300 border border-white/10 backdrop-blur-md">
-                HD
+              <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-black/60 text-slate-300 border border-white/10 backdrop-blur-md uppercase">
+                {resolvedQuality === '4k' ? '4K' : resolvedQuality === 'hd' ? 'HD' : 'Normal'}
               </span>
             </div>
 
@@ -469,6 +575,10 @@ export const ShareModal: React.FC = () => {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Share ${shareData.title}`}
+      data-tv-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/85 backdrop-blur-xl"
       onClick={closeShare}
     >
@@ -478,14 +588,14 @@ export const ShareModal: React.FC = () => {
         exit={{ opacity: 0, scale: 0.98, y: 8 }}
         transition={{ duration: MOTION_DURATIONS.EMPHASIS, ease: EASINGS.smoothOut }}
         onClick={(e) => e.stopPropagation()}
-        className="glossy-panel w-full max-w-md rounded-3xl p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/10 gpu-render"
+        className="glossy-panel w-full max-w-md rounded-3xl p-6 space-y-4 shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/10"
       >
         <div className="flex items-center justify-between">
           <h3 className="text-lg font-black text-white flex items-center gap-2">
             <Share2 className="w-5 h-5 text-white" />
             <span>Share "{shareData.title}"</span>
           </h3>
-          <button onClick={closeShare} className="text-slate-400 hover:text-white p-1 cursor-pointer active:scale-95">
+          <button onClick={closeShare} data-tv-modal-close="true" aria-label="Close share dialog" className="text-slate-400 hover:text-white p-1 cursor-pointer active:scale-95">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -526,28 +636,65 @@ export const ShareModal: React.FC = () => {
 
 export const TrailerModal: React.FC = () => {
   const { trailerData, closeTrailer } = useModal();
+  const { setTrailerAtmosphere, clearTrailerAtmosphere } = useAtmosphereActions();
 
   useEffect(() => {
-    if (!trailerData) return;
+    if (!trailerData) {
+      clearTrailerAtmosphere();
+      return;
+    }
+
+    const ytMaxRes = `https://img.youtube.com/vi/${trailerData.videoKey}/maxresdefault.jpg`;
+    const ytHqRes = `https://img.youtube.com/vi/${trailerData.videoKey}/hqdefault.jpg`;
+    const resolvedBackdrop = trailerData.backdropUrl
+      ? getOptimizedImageUrl(trailerData.backdropUrl, 'hero')
+      : ytMaxRes;
+    const resolvedPoster = trailerData.posterUrl
+      ? getOptimizedImageUrl(trailerData.posterUrl, 'poster')
+      : ytHqRes;
+
+    setTrailerAtmosphere({
+      id: trailerData.contentId || trailerData.videoKey,
+      title: trailerData.title,
+      mediaType: trailerData.mediaType,
+      backdropUrl: resolvedBackdrop,
+      posterUrl: resolvedPoster,
+      videoKey: trailerData.videoKey,
+      source: 'trailer'
+    });
+
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         closeTrailer();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [trailerData, closeTrailer]);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [trailerData, closeTrailer, setTrailerAtmosphere, clearTrailerAtmosphere]);
+
+  useEffect(() => {
+    return () => {
+      clearTrailerAtmosphere();
+    };
+  }, [clearTrailerAtmosphere]);
 
   if (!trailerData) return null;
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8 bg-black/90 backdrop-blur-2xl"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${trailerData.title} Trailer`}
+      data-tv-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-8 bg-black/55 backdrop-blur-2xl"
       onClick={closeTrailer}
     >
       <button
         type="button"
         onClick={closeTrailer}
+        data-tv-modal-close="true"
         aria-label="Close trailer"
         className="fixed top-4 right-4 sm:top-6 sm:right-6 z-50 w-10 h-10 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-300 hover:text-white flex items-center justify-center transition-all active:scale-95 cursor-pointer backdrop-blur-md"
       >
@@ -560,7 +707,7 @@ export const TrailerModal: React.FC = () => {
         exit={{ opacity: 0, scale: 0.98, y: 8 }}
         transition={{ duration: MOTION_DURATIONS.EMPHASIS, ease: EASINGS.smoothOut }}
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-5xl bg-black border border-white/15 rounded-2xl overflow-hidden shadow-[0_25px_70px_rgba(0,0,0,0.95)] gpu-render"
+        className="relative w-full max-w-5xl bg-black border border-white/15 rounded-2xl overflow-hidden shadow-[0_25px_70px_rgba(0,0,0,0.95)]"
       >
         <div className="relative aspect-video w-full bg-black">
           <iframe
@@ -616,6 +763,10 @@ export const PinModal: React.FC = () => {
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={pinData.title || 'Enter Parental PIN'}
+      data-tv-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-xl"
       onClick={() => !isVerifying && closePinModal()}
     >
@@ -625,7 +776,7 @@ export const PinModal: React.FC = () => {
         exit={{ opacity: 0, scale: 0.98, y: 8 }}
         transition={{ duration: MOTION_DURATIONS.EMPHASIS, ease: EASINGS.smoothOut }}
         onClick={(e) => e.stopPropagation()}
-        className="glossy-panel w-full max-w-sm rounded-3xl p-6 space-y-4 text-center shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/10 gpu-render"
+        className="glossy-panel w-full max-w-sm rounded-3xl p-6 space-y-4 text-center shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/10"
       >
         <div className="w-13 h-13 rounded-2xl bg-white/15 border border-white/30 text-white flex items-center justify-center mx-auto shadow-[0_0_20px_rgba(255,255,255,0.15)]">
           <Lock className="w-6 h-6" />
@@ -664,6 +815,7 @@ export const PinModal: React.FC = () => {
               type="button"
               disabled={isVerifying}
               onClick={closePinModal}
+              data-tv-modal-close="true"
               className="glossy-button-secondary flex-1 py-3 rounded-xl text-slate-300 text-xs font-bold active:scale-[0.97] cursor-pointer disabled:opacity-50"
             >
               Cancel

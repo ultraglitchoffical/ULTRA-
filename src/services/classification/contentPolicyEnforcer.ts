@@ -64,6 +64,22 @@ export function getCachedClassification(
   return null;
 }
 
+const pendingSessionWrites = new Map<string, ClientCacheRecord>();
+let sessionFlushTimer: any = null;
+
+function flushPendingSessionWrites(): void {
+  sessionFlushTimer = null;
+  if (typeof sessionStorage === 'undefined' || pendingSessionWrites.size === 0) return;
+  try {
+    for (const [key, record] of pendingSessionWrites.entries()) {
+      sessionStorage.setItem(`ultra_cls_${key}`, JSON.stringify(record));
+    }
+  } catch {
+    // Ignore quota errors
+  }
+  pendingSessionWrites.clear();
+}
+
 export function setCachedClassification(result: ClassificationResult): void {
   if (!result?.tmdbId || result.state === 'failed' || result.state === 'pending') return;
   const key = makeKey(result.mediaType, result.tmdbId, result.requestedRegion);
@@ -73,10 +89,9 @@ export function setCachedClassification(result: ClassificationResult): void {
   };
   clientClassCache.set(key, record);
   if (typeof sessionStorage !== 'undefined') {
-    try {
-      sessionStorage.setItem(`ultra_cls_${key}`, JSON.stringify(record));
-    } catch {
-      // Ignore quota errors
+    pendingSessionWrites.set(key, record);
+    if (!sessionFlushTimer) {
+      sessionFlushTimer = setTimeout(flushPendingSessionWrites, 120);
     }
   }
 }

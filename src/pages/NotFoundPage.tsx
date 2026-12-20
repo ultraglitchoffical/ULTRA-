@@ -34,7 +34,7 @@ export const NotFoundPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           </p>
         </motion.div>
 
-        <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+        <div className="flex flex-wrap items-center justify-center gap-3 pt-2" data-tv-zone="notfound-actions">
           <button
             onClick={() => onNavigate('/')}
             className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] font-bold text-sm shadow-lg hover:opacity-90 transition-all cursor-pointer"

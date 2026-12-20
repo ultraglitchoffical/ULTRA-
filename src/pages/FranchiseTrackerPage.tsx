@@ -179,6 +179,7 @@ export const FranchiseTrackerPage: React.FC<{ onNavigate: (path: string) => void
         <div
           ref={universeTabNav.containerRef}
           {...universeTabNav.containerProps}
+          data-tv-zone="franchise-universes"
           role="tablist"
           aria-label="Franchise universe selector"
           className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-[var(--ultra-surface-primary)] border border-[var(--ultra-border-subtle)] self-start sm:self-auto"
@@ -214,7 +215,7 @@ export const FranchiseTrackerPage: React.FC<{ onNavigate: (path: string) => void
             </p>
           </div>
 
-          <div className="flex items-center gap-4">
+          <div data-tv-zone="franchise-queue-next" className="flex items-center gap-4">
             <div className="text-right tabular-nums">
               <div className="text-lg font-black text-[var(--ultra-text-primary)]">
                 {watchedCount} / {policyAllowedTitles.length}
@@ -249,6 +250,7 @@ export const FranchiseTrackerPage: React.FC<{ onNavigate: (path: string) => void
           <div
             ref={orderTabNav.containerRef}
             {...orderTabNav.containerProps}
+            data-tv-zone="franchise-order-tabs"
             role="tablist"
             aria-label="Viewing path order"
             className="flex items-center gap-1 p-1 rounded-xl bg-[var(--ultra-bg-primary)] border border-[var(--ultra-border-subtle)]"
@@ -305,6 +307,7 @@ export const FranchiseTrackerPage: React.FC<{ onNavigate: (path: string) => void
         <div
           ref={roadmapNav.containerRef}
           {...roadmapNav.containerProps}
+          data-tv-zone="franchise-roadmap"
           role="list"
           aria-label="Universe roadmap"
           className="space-y-3"

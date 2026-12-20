@@ -28,7 +28,10 @@ export function resolveTmdbImageUrl(
   return `https://image.tmdb.org/t/p/${size}${normalizedPath}`;
 }
 
-export function getContentDetailPath(item: { id: number; tmdbId?: number; type?: 'movie' | 'tv' | string }): string {
+export function getContentDetailPath(item: { id: number; tmdbId?: number; malId?: number; type?: 'movie' | 'tv' | string }): string {
+  if (item.malId) {
+    return `/anime/${item.malId}`;
+  }
   const targetId = item.tmdbId || item.id;
   const mediaType = item.type === 'tv' ? 'tv' : 'movie';
   return `/${mediaType}/${targetId}`;

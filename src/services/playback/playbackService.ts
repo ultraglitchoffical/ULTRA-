@@ -2,7 +2,7 @@
 // Clean architecture pipeline: UI -> Playback Service -> Provider Registry -> Player
 
 import { cinezoProvider, CinezoParams } from './CinezoProvider';
-import { PlaybackRequest, PlaybackResult, PlaybackValidationResult } from './VidCoreProvider';
+import { PlaybackRequest, PlaybackResult, PlaybackValidationResult } from './playbackTypes';
 import {
   getProviderById,
   getDefaultProvider,
@@ -16,7 +16,7 @@ import { api } from '../api';
 /**
  * Authoritative Per-Provider Iframe Sandbox Policies
  * - VidFast, CinemaOS, VidRock, and ULTRAPLAYER run without iframe sandbox.
- * - Cinezo, Cinesrc, VidZen, APIPlayer, Yapgrid, MoviesAPI.to, NXSHA, and VidCore are sandboxed.
+ * - Cinezo, Cinesrc, VidZen, APIPlayer, Yapgrid, and NXSHA are sandboxed.
  */
 export interface ProviderPolicy {
   sandboxEnabled: boolean;
@@ -48,6 +48,24 @@ export interface PlaybackUrlOptions {
   autoNext?: boolean;
   resumeSeconds?: number;
   disableContinuePrompt?: boolean;
+  prioritizeServer?: string;
+  isAnime?: boolean;
+  anilistId?: number;
+  vidyColor?: string;
+}
+
+export const AVENGERS_DOOMSDAY_TMDB_IDS = new Set<number>([1003596]);
+export const AVENGERS_DOOMSDAY_IMDB_IDS = new Set<string>(['tt21357150']);
+export const AVENGERS_DOOMSDAY_LOCK_MESSAGE =
+  'Avengers: Doomsday is locked and gatekept until cinema viewing. Playback is disabled.';
+
+export function isAvengersDoomsday(
+  tmdbId?: number | string | null,
+  title?: string | null,
+  imdbId?: string | number | null,
+  contentType?: 'movie' | 'tv'
+): boolean {
+  return false;
 }
 
 /**
@@ -67,30 +85,53 @@ export function buildPlaybackUrl(options: PlaybackUrlOptions): string {
     autoPlay,
     autoNext,
     resumeSeconds,
-    disableContinuePrompt
+    disableContinuePrompt,
+    prioritizeServer,
+    isAnime,
+    anilistId,
+    vidyColor
   } = options;
-  const numTmdbId = Number(tmdbId);
 
-  // If provider requires IMDb and has no TMDB, allow if valid IMDb is provided
+  if (isAvengersDoomsday(tmdbId, undefined, imdbId, contentType)) {
+    throw new Error(`AVENGERS_DOOMSDAY_LOCKED: ${AVENGERS_DOOMSDAY_LOCK_MESSAGE}`);
+  }
+
+  const numTmdbId = Number(tmdbId);
+  const rawTmdbStr = tmdbId !== undefined && tmdbId !== null ? String(tmdbId).trim() : '';
+  const hasValidTmdb = Number.isInteger(numTmdbId) && numTmdbId > 0 && !isNaN(numTmdbId);
+  const hasValidImdb =
+    /^tt\d+$/i.test(rawTmdbStr) || (imdbId !== undefined && imdbId !== null && /^tt\d+$/i.test(String(imdbId).trim()));
+
+  // Resolve provider and validate required identifier type
   const resolvedProvider = provider || getDefaultProviderForContent(contentType).id;
   const providerDef = getProviderById(resolvedProvider);
   if (providerDef.idType === 'imdb') {
     if (!imdbId) {
       throw new Error(`${providerDef.name} requires a verified IMDb ID.`);
     }
+  } else if (providerDef.idType === 'tmdb-or-imdb') {
+    if (!hasValidTmdb && !hasValidImdb) {
+      throw new Error(`Valid TMDB ID or IMDb ID (tt...) is required for ${providerDef.name}.`);
+    }
   } else {
-    if (!Number.isInteger(numTmdbId) || numTmdbId <= 0 || isNaN(numTmdbId)) {
+    if (!hasValidTmdb) {
       throw new Error(`Invalid TMDB ID: "${tmdbId}". Expected a positive integer.`);
     }
   }
 
+  const primaryId: number | string = hasValidTmdb ? numTmdbId : rawTmdbStr || String(imdbId ?? '');
+
   if (contentType === 'movie') {
-    return buildMovieUrl(resolvedProvider, numTmdbId, imdbId, {
+    return buildMovieUrl(resolvedProvider, primaryId, imdbId, {
       customParams,
       preferImdb,
       autoPlay,
       resumeSeconds,
-      disableContinuePrompt
+      disableContinuePrompt,
+      prioritizeServer,
+      isAnime,
+      anilistId,
+      vidyColor
     });
   } else if (contentType === 'tv') {
     const numSeason = Number(season ?? 1);
@@ -101,14 +142,18 @@ export function buildPlaybackUrl(options: PlaybackUrlOptions): string {
     if (!Number.isInteger(numEpisode) || numEpisode <= 0 || isNaN(numEpisode)) {
       throw new Error(`Invalid episode number: "${episode}". Expected a positive integer.`);
     }
-    return buildEpisodeUrl(resolvedProvider, numTmdbId, numSeason, numEpisode, imdbId, {
+    return buildEpisodeUrl(resolvedProvider, primaryId, numSeason, numEpisode, imdbId, {
       customParams,
       preferImdb,
       useHyphenRoute,
       autoPlay,
       autoNext,
       resumeSeconds,
-      disableContinuePrompt
+      disableContinuePrompt,
+      prioritizeServer,
+      isAnime,
+      anilistId,
+      vidyColor
     });
   } else {
     throw new Error(`Invalid content type: "${contentType}". Expected "movie" or "tv".`);
@@ -128,8 +173,15 @@ export function buildMovieUrl(
     autoPlay?: boolean;
     resumeSeconds?: number;
     disableContinuePrompt?: boolean;
+    prioritizeServer?: string;
+    isAnime?: boolean;
+    anilistId?: number;
+    vidyColor?: string;
   }
 ): string {
+  if (isAvengersDoomsday(tmdbId, undefined, imdbId, 'movie')) {
+    throw new Error(`AVENGERS_DOOMSDAY_LOCKED: ${AVENGERS_DOOMSDAY_LOCK_MESSAGE}`);
+  }
   const providerDef = getProviderById(provider);
   const url = providerDef.getMovieUrl(tmdbId, {
     imdbId,
@@ -137,7 +189,11 @@ export function buildMovieUrl(
     customParams: options?.customParams,
     autoPlay: options?.autoPlay ?? true,
     resumeSeconds: options?.resumeSeconds,
-    disableContinuePrompt: options?.disableContinuePrompt ?? true
+    disableContinuePrompt: options?.disableContinuePrompt ?? true,
+    prioritizeServer: options?.prioritizeServer,
+    isAnime: options?.isAnime,
+    anilistId: options?.anilistId,
+    vidyColor: options?.vidyColor
   });
 
   if (!isApprovedProviderOrigin(url)) {
@@ -165,6 +221,10 @@ export function buildEpisodeUrl(
     autoNext?: boolean;
     resumeSeconds?: number;
     disableContinuePrompt?: boolean;
+    prioritizeServer?: string;
+    isAnime?: boolean;
+    anilistId?: number;
+    vidyColor?: string;
   }
 ): string {
   const providerDef = getProviderById(provider);
@@ -176,7 +236,11 @@ export function buildEpisodeUrl(
     autoPlay: options?.autoPlay ?? true,
     autoNext: options?.autoNext ?? true,
     resumeSeconds: options?.resumeSeconds,
-    disableContinuePrompt: options?.disableContinuePrompt ?? true
+    disableContinuePrompt: options?.disableContinuePrompt ?? true,
+    prioritizeServer: options?.prioritizeServer,
+    isAnime: options?.isAnime,
+    anilistId: options?.anilistId,
+    vidyColor: options?.vidyColor
   });
 
   if (!isApprovedProviderOrigin(url)) {
@@ -213,15 +277,18 @@ export class ClientPlaybackService {
 
   getPlaybackUrl(request: PlaybackRequest): string {
     const provider = request.provider || getDefaultProviderForContent(request.type).id;
+    const rawId = request.tmdbId !== undefined && request.tmdbId !== null ? String(request.tmdbId).trim() : '';
+    const parsedId = Number(rawId);
+    const resolvedId: number | string = Number.isInteger(parsedId) && parsedId > 0 ? parsedId : rawId;
     if (request.type === 'movie') {
-      return this.getMovieUrl(request.tmdbId, request.imdbId as any, provider);
+      return buildMovieUrl(provider, resolvedId, request.imdbId);
     } else {
-      return this.getEpisodeUrl(
-        request.tmdbId,
+      return buildEpisodeUrl(
+        provider,
+        resolvedId,
         request.seasonNumber || 1,
         request.episodeNumber || 1,
-        request.imdbId as any,
-        provider
+        request.imdbId
       );
     }
   }
@@ -246,6 +313,10 @@ export class ClientPlaybackService {
    * Initializes a playback session
    */
   async createSession(request: PlaybackRequest): Promise<PlaybackResult> {
+    if (isAvengersDoomsday(request.tmdbId, request.title, request.imdbId, request.type)) {
+      throw new Error(`AVENGERS_DOOMSDAY_LOCKED: ${AVENGERS_DOOMSDAY_LOCK_MESSAGE}`);
+    }
+
     const validation = this.validateRequest(request);
     if (!validation.valid) {
       throw new Error(validation.error || 'Invalid playback request');
@@ -256,21 +327,30 @@ export class ClientPlaybackService {
     const embedUrl = this.getPlaybackUrl(request);
     const sessionId = `pb_${providerDef.id}_${request.type}_${request.tmdbId}_${request.seasonNumber || 1}_${request.episodeNumber || 1}_${Date.now()}`;
 
-    // Enforce server-side parental/age gate and register session with backend
+    const numericTmdb = Number(request.tmdbId);
+    const hasNumericTmdb = Number.isInteger(numericTmdb) && numericTmdb > 0;
+    const imdbStr =
+      request.imdbId != null
+        ? String(request.imdbId).trim()
+        : /^tt\d+$/i.test(String(request.tmdbId || '').trim())
+        ? String(request.tmdbId).trim().toLowerCase()
+        : undefined;
+
+    // Enforce server-side parental/age/title lock gate and register session with backend
     try {
       await api.createPlaybackSession({
         type: request.type,
-        tmdbId: request.tmdbId,
+        tmdbId: hasNumericTmdb ? numericTmdb : undefined,
         provider: providerDef.id,
-        title: request.title || `${providerDef.name} Stream Session`,
-        imdbId: request.imdbId,
+        title: request.title != null ? String(request.title) : `${providerDef.name} Stream Session`,
+        imdbId: imdbStr,
         seasonNumber: request.seasonNumber,
         episodeNumber: request.episodeNumber,
         agePolicy: request.agePolicy,
         overrideToken: request.overrideToken
       });
     } catch (err: any) {
-      if (err?.status === 403 || err?.code === 'AGE_RESTRICTED') {
+      if (err?.status === 403 || err?.code === 'AGE_RESTRICTED' || err?.code === 'TITLE_LOCKED') {
         throw err;
       }
       // Other network/telemetry issues remain non-blocking
@@ -286,7 +366,7 @@ export class ClientPlaybackService {
       type: request.type,
       seasonNumber: request.seasonNumber,
       episodeNumber: request.episodeNumber,
-      title: request.title || `${providerDef.name} Session`
+      title: request.title != null ? String(request.title) : `${providerDef.name} Session`
     };
   }
 }

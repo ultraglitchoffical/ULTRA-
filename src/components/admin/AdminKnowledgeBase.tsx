@@ -300,7 +300,13 @@ export const AdminKnowledgeBase: React.FC = () => {
 
       {/* Article Create / Edit Modal */}
       {isEditorOpen && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingArticleId ? 'Edit Knowledge Base Article' : 'Create Knowledge Base Procedure'}
+          data-tv-modal="true"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-2xl bg-zinc-900 border border-zinc-800 rounded-2xl p-6 shadow-2xl space-y-4 relative">
             <div className="flex items-center justify-between border-b border-zinc-800 pb-3">
               <h3 className="text-base font-bold text-white flex items-center gap-2">
@@ -308,7 +314,10 @@ export const AdminKnowledgeBase: React.FC = () => {
                 {editingArticleId ? 'Edit Knowledge Base Article' : 'Create Knowledge Base Procedure'}
               </h3>
               <button
+                type="button"
                 onClick={() => setIsEditorOpen(false)}
+                data-tv-modal-close="true"
+                aria-label="Close article editor"
                 className="p-1 rounded-lg bg-zinc-800 text-zinc-400 hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />

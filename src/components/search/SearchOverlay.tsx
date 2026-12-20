@@ -18,11 +18,15 @@ import {
 import { ContentItem, Genre } from '../../types/index';
 import { api } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import { useUserData } from '../../context/UserDataContext';
+import { useAtmosphereActions } from '../../context/HeroAtmosphereContext';
 import { ContentCard } from '../cards/ContentCard';
 import { CardSkeleton } from '../ui/RatingBadge';
 import { EASINGS, MOTION_DURATIONS } from '../../utils/motion';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
 import { usePolicyFilteredItems } from '../../hooks/usePolicyFilteredCatalog';
+import { animeDetectionService } from '../../services/anime/animeDetectionService';
+import { scoreContentItemForUser } from '../../services/personalizationEngine';
 
 interface SearchOverlayProps {
   isOpen: boolean;
@@ -32,15 +36,16 @@ interface SearchOverlayProps {
 
 export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, onNavigate }) => {
   const { activeProfile } = useAuth();
+  const { tasteProfile, searchQueries, addSearchQuery, clearSearchHistory } = useUserData();
+  const { clearInteractionAtmosphere } = useAtmosphereActions();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<ContentItem[]>([]);
   const [trendingPool, setTrendingPool] = useState<ContentItem[]>([]);
   const [isLoading, setIsLoading] = useState(false);
-  const [recentSearches, setRecentSearches] = useState<string[]>(['Dune', 'Arcane', 'Interstellar', 'Severance']);
   const [genres, setGenres] = useState<Genre[]>([]);
-  const [activeTypeTab, setActiveTypeTab] = useState<'all' | 'movie' | 'tv'>('all');
+  const [activeTypeTab, setActiveTypeTab] = useState<'all' | 'movie' | 'tv' | 'anime'>('all');
   const [selectedGenre, setSelectedGenre] = useState<number | null>(null);
   const [showFilters, setShowFilters] = useState(false);
   const [searchPrompt, setSearchPrompt] = useState('What do you feel like watching tonight?');
@@ -206,10 +211,10 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
     if (isOpen) {
       setTimeout(() => inputRef.current?.focus(), 150);
       api.getGenres().then(setGenres).catch(() => {});
-      api.getSearchHistory().then(setRecentSearches).catch(() => {});
       loadRandomizedTrending();
     } else {
       stopVoiceSearch();
+      clearInteractionAtmosphere();
       setQuery('');
       setResults([]);
       setSpeechError(null);
@@ -217,7 +222,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
     return () => {
       stopVoiceSearch();
     };
-  }, [isOpen]);
+  }, [isOpen, activeProfile?.id, clearInteractionAtmosphere]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -240,12 +245,15 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
       return;
     }
 
+    const requestProfileId = activeProfile?.id || null;
     setIsLoading(true);
     const controller = new AbortController();
     const timeoutId = setTimeout(async () => {
       try {
         const data = await api.searchMulti(query, 1, controller.signal);
-        setResults(Array.isArray(data) ? data : []);
+        if ((activeProfile?.id || null) === requestProfileId) {
+          setResults(Array.isArray(data) ? data : []);
+        }
       } catch (err: any) {
         if (err?.name !== 'AbortError') {
           setResults([]);
@@ -259,21 +267,20 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
       clearTimeout(timeoutId);
       controller.abort();
     };
-  }, [query]);
+  }, [query, activeProfile?.id]);
 
   const handleSelectQuery = (q: string) => {
     setQuery(q);
-    api.addSearchQuery(q).catch(() => {});
+    addSearchQuery(q);
   };
 
   const handleClearHistory = () => {
-    setRecentSearches([]);
-    api.clearSearchHistory().catch(() => {});
+    clearSearchHistory();
   };
 
   const handleResultClick = (path: string) => {
-    if (query.trim()) {
-      api.addSearchQuery(query.trim()).catch(() => {});
+    if (query.trim().length >= 2) {
+      addSearchQuery(query.trim());
     }
     onClose();
     onNavigate(path);
@@ -281,13 +288,49 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
 
   const trendingPolicy = usePolicyFilteredItems(trendingPool, isOpen && !query.trim());
   const resultsPolicy = usePolicyFilteredItems(results, isOpen && Boolean(query.trim()) && !isLoading);
-  const trendingTitles = trendingPolicy.filteredItems.slice(0, 15);
 
-  const filteredResults = resultsPolicy.filteredItems.filter((item) => {
-    if (activeTypeTab !== 'all' && item.type !== activeTypeTab) return false;
-    if (selectedGenre && (!item.genres || !item.genres.some((g) => g && g.id === selectedGenre))) return false;
-    return true;
-  });
+  const trendingTitles = React.useMemo(() => {
+    const base = trendingPolicy.filteredItems.filter(
+      (it) => !tasteProfile.notInterestedTitles?.includes(it.id)
+    );
+    if (tasteProfile.personalizationSettings?.enabled === false || tasteProfile.totalSignalsCount === 0) {
+      return base.slice(0, 15);
+    }
+    return [...base]
+      .sort(
+        (a, b) =>
+          scoreContentItemForUser(b, tasteProfile, 'search_trending') -
+          scoreContentItemForUser(a, tasteProfile, 'search_trending')
+      )
+      .slice(0, 15);
+  }, [trendingPolicy.filteredItems, tasteProfile]);
+
+  const filteredResults = React.useMemo(() => {
+    const qLower = query.trim().toLowerCase();
+    const matched = resultsPolicy.filteredItems.filter((item) => {
+      if (tasteProfile.notInterestedTitles?.includes(item.id)) return false;
+      if (activeTypeTab === 'anime') {
+        if (animeDetectionService.detectFromItem(item).classification !== 'anime') return false;
+      } else if (activeTypeTab !== 'all' && item.type !== activeTypeTab) {
+        return false;
+      }
+      if (selectedGenre && (!item.genres || !item.genres.some((g) => g && g.id === selectedGenre))) return false;
+      return true;
+    });
+
+    if (tasteProfile.personalizationSettings?.enabled === false || tasteProfile.totalSignalsCount === 0 || !qLower) {
+      return matched;
+    }
+
+    // Preserve exact/prefix title relevance while letting Personalisation 2.0 tie-break ambiguous hits
+    return [...matched].sort((a, b) => {
+      const aExact = a.title?.toLowerCase() === qLower ? 100 : a.title?.toLowerCase().startsWith(qLower) ? 45 : 0;
+      const bExact = b.title?.toLowerCase() === qLower ? 100 : b.title?.toLowerCase().startsWith(qLower) ? 45 : 0;
+      const aScore = aExact + scoreContentItemForUser(a, tasteProfile, 'search_results') * 0.25;
+      const bScore = bExact + scoreContentItemForUser(b, tasteProfile, 'search_results') * 0.25;
+      return bScore - aScore;
+    });
+  }, [resultsPolicy.filteredItems, activeTypeTab, selectedGenre, tasteProfile, query]);
 
   const trendingNav = useArrowNavigation<HTMLDivElement>({
     orientation: 'grid',
@@ -303,11 +346,15 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
 
   return (
     <motion.div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Search ULTRA+"
+      data-tv-modal="true"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: MOTION_DURATIONS.NORMAL, ease: EASINGS.smoothOut }}
-      className="fixed inset-0 z-30 flex flex-col bg-[#060709]/95 backdrop-blur-3xl overflow-y-auto"
+      className="fixed inset-0 z-30 flex flex-col bg-[#060709]/62 backdrop-blur-2xl overflow-y-auto"
     >
       {/* Top spacing to account for Sticky Header Topbar */}
       <div className="h-16 sm:h-20 md:h-28 shrink-0" />
@@ -341,7 +388,9 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === 'ArrowDown') {
+                  if (e.key === 'Enter' && query.trim().length >= 2) {
+                    addSearchQuery(query.trim());
+                  } else if (e.key === 'ArrowDown') {
                     if (query.trim() && filteredResults.length > 0) {
                       e.preventDefault();
                       resultsNav.focusIndex(0);
@@ -409,6 +458,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
             {/* Close Button */}
             <button
               onClick={onClose}
+              data-tv-modal-close="true"
               className="p-3.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/15 text-slate-400 hover:text-white active:scale-[0.97] cursor-pointer shrink-0"
               aria-label="Close search"
             >
@@ -515,6 +565,14 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                   >
                     TV Series
                   </button>
+                  <button
+                    onClick={() => setActiveTypeTab('anime')}
+                    className={`px-4 py-1.5 text-xs font-bold rounded-full transition-all cursor-pointer ${
+                      activeTypeTab === 'anime' ? 'bg-sky-400 text-black shadow-md' : 'text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    Anime
+                  </button>
                 </div>
 
                 {/* Genre Selector Pills */}
@@ -553,7 +611,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
       <div className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-8 pb-16 flex flex-col">
         {!query && (
           <div className="w-full space-y-10">
-            {recentSearches.length > 0 && (
+            {searchQueries.length > 0 && (
               <div className="w-full max-w-lg mx-auto space-y-3">
                 <div className="flex items-center justify-between px-2">
                   <h3 className="text-xs font-bold text-slate-400 uppercase tracking-wider flex items-center gap-2">
@@ -568,9 +626,9 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                   </button>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2">
-                  {recentSearches.map((term, i) => (
+                  {searchQueries.map((term, i) => (
                     <button
-                      key={`recent_${i}`}
+                      key={`recent_${i}_${term}`}
                       onClick={() => handleSelectQuery(term)}
                       className="px-3.5 py-1.5 rounded-full bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-slate-300 hover:text-white text-xs font-bold transition-all cursor-pointer"
                     >
@@ -601,6 +659,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                 <div
                   ref={trendingNav.containerRef}
                   {...trendingNav.containerProps}
+                  data-tv-group="grid"
                   role="list"
                   aria-label="Trending searches"
                   className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4"
@@ -644,6 +703,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
               <div
                 ref={resultsNav.containerRef}
                 {...resultsNav.containerProps}
+                data-tv-group="grid"
                 role="list"
                 aria-label="Search results"
                 className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-3 sm:gap-4"

@@ -324,7 +324,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
               </p>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
+            <div className="flex flex-wrap items-center gap-2 self-start sm:self-end" data-tv-zone="legal-header-actions">
               <button
                 type="button"
                 onClick={() => {
@@ -372,7 +372,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
         </header>
 
         {/* Mobile Navigation Strip */}
-        <nav aria-label="Legal Documents Navigation" className="lg:hidden flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none">
+        <nav aria-label="Legal Documents Navigation" className="lg:hidden flex items-center gap-2 overflow-x-auto pb-2 scrollbar-none" data-tv-zone="legal-mobile-nav">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;
@@ -399,7 +399,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
           {/* Left Sticky Rail: Policy Selector & Interactive Table of Contents */}
           <aside className="hidden lg:block lg:col-span-4 sticky top-24 space-y-6 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2">
             {/* Document Directory */}
-            <div className="space-y-1 border-b border-[var(--ultra-border-subtle)] pb-5">
+            <div className="space-y-1 border-b border-[var(--ultra-border-subtle)] pb-5" data-tv-zone="legal-sidebar-nav">
               <h2 className="px-2 pb-2 text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--ultra-text-tertiary)]">
                 Documents &amp; Disclosures
               </h2>
@@ -437,7 +437,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
 
             {/* Table of Contents for December 2026 100 Provisions */}
             {activeTab === 'terms' && !viewingArchive && currentDoc?.parts && (
-              <div className="space-y-3 border-b border-[var(--ultra-border-subtle)] pb-5">
+              <div className="space-y-3 border-b border-[var(--ultra-border-subtle)] pb-5" data-tv-zone="legal-sidebar-toc">
                 <div className="flex items-center justify-between px-2">
                   <h2 className="text-[10px] font-mono uppercase tracking-[0.14em] text-[var(--ultra-text-tertiary)] flex items-center gap-1.5">
                     <BookOpen className="w-3 h-3" />
@@ -600,7 +600,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
                   )}
 
                   {/* Search & Group Filters */}
-                  <div className="space-y-3 pt-1">
+                  <div className="space-y-3 pt-1" data-tv-zone="legal-filters">
                     <div className="relative">
                       <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[var(--ultra-text-tertiary)]" />
                       <input
@@ -860,7 +860,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
 
                 {/* Review Register Interactive Compliance Table */}
                 {activeTab === 'review-register' && (
-                  <div className="divide-y divide-[var(--ultra-border-subtle)] border-t border-[var(--ultra-border-subtle)]">
+                  <div className="divide-y divide-[var(--ultra-border-subtle)] border-t border-[var(--ultra-border-subtle)]" data-tv-zone="legal-review-register">
                     {LEGAL_REVIEW_REGISTER.map((item) => (
                       <article key={item.id} className="py-6 space-y-2.5">
                         <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -913,15 +913,17 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
 
       {/* Back to Top Control */}
       {showBackToTop && (
-        <button
-          type="button"
-          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
-          aria-label="Back to top"
-          className="fixed bottom-20 right-5 sm:bottom-8 sm:right-8 z-40 px-3.5 py-2.5 rounded-full bg-[var(--ultra-bg-secondary)] border border-[var(--ultra-border-subtle)] text-xs font-semibold text-[var(--ultra-text-primary)] shadow-lg hover:border-[var(--ultra-accent)] transition-colors flex items-center gap-1.5 cursor-pointer"
-        >
-          <ArrowUp className="w-3.5 h-3.5 text-[var(--ultra-accent)]" />
-          <span>Top</span>
-        </button>
+        <div data-tv-zone="legal-back-to-top">
+          <button
+            type="button"
+            onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+            aria-label="Back to top"
+            className="fixed bottom-20 right-5 sm:bottom-8 sm:right-8 z-40 px-3.5 py-2.5 rounded-full bg-[var(--ultra-bg-secondary)] border border-[var(--ultra-border-subtle)] text-xs font-semibold text-[var(--ultra-text-primary)] shadow-lg hover:border-[var(--ultra-accent)] transition-colors flex items-center gap-1.5 cursor-pointer"
+          >
+            <ArrowUp className="w-3.5 h-3.5 text-[var(--ultra-accent)]" />
+            <span>Top</span>
+          </button>
+        </div>
       )}
     </div>
   );

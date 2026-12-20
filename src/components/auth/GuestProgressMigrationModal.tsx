@@ -89,7 +89,13 @@ export const GuestProgressMigrationModal: React.FC = () => {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Sync Guest Watch Progress"
+        data-tv-modal="true"
+        className="fixed inset-0 z-[10050] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
+      >
         <motion.div
           initial={{ opacity: 0, scale: 0.96, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -99,6 +105,7 @@ export const GuestProgressMigrationModal: React.FC = () => {
           <button
             type="button"
             onClick={handleKeepSeparate}
+            data-tv-modal-close="true"
             aria-label="Close migration prompt"
             className="absolute top-4 right-4 p-2 rounded-full bg-white/5 hover:bg-white/15 text-slate-300 hover:text-white transition-colors cursor-pointer"
           >

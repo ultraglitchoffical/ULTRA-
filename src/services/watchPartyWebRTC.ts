@@ -19,6 +19,7 @@ export interface ParticipantMediaState {
   avatar?: string;
   isMuted: boolean;
   isCameraOn: boolean;
+  isScreenSharing?: boolean;
   isSpeaking: boolean;
   stream?: MediaStream;
   micAllowedByHost?: boolean;
@@ -63,6 +64,7 @@ export class WatchPartyWebRTCService {
   private cameraAllowedByHost = true;
   private isMicOn = false;
   private isCameraOn = false;
+  private isScreenSharing = false;
   private activeAudioDeviceId = '';
   private activeVideoDeviceId = '';
   private listenersAttached = false;
@@ -138,6 +140,7 @@ export class WatchPartyWebRTCService {
     participantId: string;
     isMuted: boolean;
     isCameraOn: boolean;
+    isScreenSharing?: boolean;
     isSpeaking: boolean;
     micAllowedByHost: boolean;
     cameraAllowedByHost: boolean;
@@ -154,6 +157,7 @@ export class WatchPartyWebRTCService {
       avatar: existing?.avatar,
       isMuted: payload.isMuted,
       isCameraOn: payload.isCameraOn,
+      isScreenSharing: Boolean(payload.isScreenSharing),
       isSpeaking: payload.isSpeaking,
       micAllowedByHost: payload.micAllowedByHost,
       cameraAllowedByHost: payload.cameraAllowedByHost,
@@ -219,6 +223,8 @@ export class WatchPartyWebRTCService {
         avatar: p.avatar,
         isMuted: p.id === this.participantId ? !this.isMicOn : existing?.isMuted ?? p.isMuted ?? true,
         isCameraOn: p.id === this.participantId ? this.isCameraOn : existing?.isCameraOn ?? p.isCameraOn ?? false,
+        isScreenSharing:
+          p.id === this.participantId ? this.isScreenSharing : existing?.isScreenSharing ?? p.isScreenSharing ?? false,
         isSpeaking: p.id === this.participantId ? existing?.isSpeaking ?? false : existing?.isSpeaking ?? p.isSpeaking ?? false,
         micAllowedByHost: p.micAllowedByHost ?? true,
         cameraAllowedByHost: p.cameraAllowedByHost ?? true,
@@ -230,8 +236,40 @@ export class WatchPartyWebRTCService {
       });
     });
 
-    // Limit automatic mesh connections to prevent browser overload above ceiling
-    const meshCandidates = connectedRemote.slice(0, Math.max(1, this.maxRecommendedMeshPeers - 1));
+    // Clean stale mediaStates entries for participants no longer in the room
+    for (const keyId of Array.from(this.mediaStates.keys())) {
+      if (keyId !== this.participantId && !activeIds.has(keyId)) {
+        this.mediaStates.delete(keyId);
+      }
+    }
+
+    // Prioritize active presenters, camera-on peers, speakers, and host/cohosts for simultaneous mesh connections
+    const scorePeer = (p: WatchPartyParticipant) => {
+      const st = this.mediaStates.get(p.id);
+      let score = 0;
+      if (st?.isScreenSharing || p.isScreenSharing) score += 100;
+      if (st?.isCameraOn || p.isCameraOn) score += 40;
+      if (st?.isSpeaking || p.isSpeaking) score += 30;
+      if (st ? !st.isMuted : !p.isMuted) score += 20;
+      if (p.isHost) score += 15;
+      if (p.isCoHost) score += 10;
+      return score;
+    };
+
+    const prioritizedRemote = [...connectedRemote].sort((a, b) => scorePeer(b) - scorePeer(a));
+    const meshCandidates = prioritizedRemote.slice(0, Math.max(1, this.maxRecommendedMeshPeers - 1));
+    const candidateIds = new Set(meshCandidates.map((p) => p.id));
+
+    for (const peerId of Array.from(this.peers.keys())) {
+      if (!candidateIds.has(peerId)) {
+        const ctx = this.peers.get(peerId);
+        if (ctx) {
+          ctx.pc.close();
+          this.peers.delete(peerId);
+        }
+      }
+    }
+
     meshCandidates.forEach((remotePeer) => {
       if (!this.peers.has(remotePeer.id)) {
         const shouldInitiate = this.participantId!.localeCompare(remotePeer.id) > 0;
@@ -469,6 +507,7 @@ export class WatchPartyWebRTCService {
       });
 
       this.mergeLocalTracks(stream);
+      this.isScreenSharing = false;
       this.isCameraOn = true;
       this.updateLocalMediaState(false);
       this.broadcastMediaState(false);
@@ -483,8 +522,57 @@ export class WatchPartyWebRTCService {
 
   disableCamera() {
     this.isCameraOn = false;
+    if (!this.isScreenSharing && this.localStream) {
+      this.localStream.getVideoTracks().forEach((track) => {
+        track.stop();
+        this.localStream?.removeTrack(track);
+      });
+    }
+    this.updateLocalMediaState(false);
+    this.broadcastMediaState(false);
+    this.notifyStateChange();
+  }
+
+  async startScreenShare(): Promise<boolean> {
+    if (!this.cameraAllowedByHost) {
+      throw new Error('Video & screen sharing are currently disabled by the party host.');
+    }
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getDisplayMedia) {
+      throw new Error('Screen sharing is not supported in this browser.');
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { frameRate: { ideal: 30 } },
+        audio: false
+      });
+
+      const videoTrack = stream.getVideoTracks()[0];
+      if (videoTrack) {
+        videoTrack.onended = () => {
+          this.stopScreenShare();
+        };
+      }
+
+      this.mergeLocalTracks(stream);
+      this.isCameraOn = false;
+      this.isScreenSharing = true;
+      this.updateLocalMediaState(false);
+      this.broadcastMediaState(false);
+      this.notifyStateChange();
+      return true;
+    } catch (err: any) {
+      this.isScreenSharing = false;
+      this.notifyStateChange();
+      throw new Error(err?.message || 'Screen share cancelled or blocked by browser.');
+    }
+  }
+
+  stopScreenShare() {
+    this.isScreenSharing = false;
     if (this.localStream) {
       this.localStream.getVideoTracks().forEach((track) => {
+        track.onended = null;
         track.stop();
         this.localStream?.removeTrack(track);
       });
@@ -582,6 +670,7 @@ export class WatchPartyWebRTCService {
       avatar: existing?.avatar,
       isMuted: !this.isMicOn,
       isCameraOn: this.isCameraOn,
+      isScreenSharing: this.isScreenSharing,
       isSpeaking,
       micAllowedByHost: this.micAllowedByHost,
       cameraAllowedByHost: this.cameraAllowedByHost,
@@ -598,6 +687,7 @@ export class WatchPartyWebRTCService {
       roomId: this.roomId,
       isMuted: !this.isMicOn,
       isCameraOn: this.isCameraOn,
+      isScreenSharing: this.isScreenSharing,
       isSpeaking
     });
   }
@@ -629,6 +719,7 @@ export class WatchPartyWebRTCService {
     return {
       isMicOn: this.isMicOn,
       isCameraOn: this.isCameraOn,
+      isScreenSharing: this.isScreenSharing,
       micAllowed: this.micAllowedByHost,
       cameraAllowed: this.cameraAllowedByHost
     };
@@ -647,7 +738,10 @@ export class WatchPartyWebRTCService {
     }
 
     if (this.localStream) {
-      this.localStream.getTracks().forEach((track) => track.stop());
+      this.localStream.getTracks().forEach((track) => {
+        track.onended = null;
+        track.stop();
+      });
       this.localStream = null;
     }
 
@@ -661,6 +755,7 @@ export class WatchPartyWebRTCService {
     this.participantId = null;
     this.isMicOn = false;
     this.isCameraOn = false;
+    this.isScreenSharing = false;
     this.notifyStateChange();
   }
 }

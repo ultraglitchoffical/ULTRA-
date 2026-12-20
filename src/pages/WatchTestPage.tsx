@@ -28,6 +28,7 @@ import {
   getLocalWatchTestSeenIds
 } from '../services/community4kService';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
+import { isAvengersDoomsday } from '../services/playback/playbackService';
 import { useClassification } from '../hooks/useCertification';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
 import {
@@ -636,7 +637,9 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
   };
 
   const embedUrl =
-    currentMovie && currentAccessDecision.allowed
+    currentMovie &&
+    currentAccessDecision.allowed &&
+    !isAvengersDoomsday(currentMovie.tmdbId, currentMovie.title, (currentMovie as any).imdbId, 'movie')
       ? provider === 'cinezo'
         ? buildCinezoMovieEmbedUrl(currentMovie.tmdbId)
         : buildCinesrcMovieEmbedUrl(currentMovie.tmdbId)
@@ -646,7 +649,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
     <div className="min-h-screen pt-24 sm:pt-28 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto space-y-6">
       {/* Top Bar */}
       <header className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div data-tv-zone="wt-topbar" className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -719,6 +722,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
 
         {/* Queue Filters & Real Pool Counters */}
         <div
+          data-tv-zone="wt-queue-filters"
           className={`rounded-xl border p-3.5 flex flex-wrap items-center justify-between gap-3 ${
             isLight ? 'bg-neutral-50 border-black/10' : 'bg-[#0C0F16] border-white/10'
           }`}
@@ -810,7 +814,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
               isLight ? 'bg-neutral-50 border-black/15' : 'bg-[#0C0F16] border-white/15'
             }`}
           >
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            <div data-tv-zone="wt-restorations-search" className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-bold flex items-center gap-1.5">
                   <Sparkles className="w-4 h-4" />
@@ -849,11 +853,12 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
                 </p>
 
                 {visibleRestorationItems.length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                  <div data-tv-group="grid" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
                     {visibleRestorationItems.map((item) => (
                       <button
                         key={item.tmdbId}
                         type="button"
+                        data-tv-grid-item="true"
                         onClick={() => {
                           setShowRestorationSearch(false);
                           void loadSpecificMovie(item.tmdbId);
@@ -879,7 +884,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
                 )}
 
                 {restorationResult.sources.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                  <div data-tv-zone="wt-restorations-sources" className="flex flex-wrap items-center gap-2 text-[11px]">
                     <span className="opacity-70">Search Grounding Sources:</span>
                     {restorationResult.sources.slice(0, 4).map((src) => (
                       <a
@@ -909,7 +914,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
             isLight ? 'bg-white border-black/15' : 'bg-[#0C0F16] border-white/15'
           }`}
         >
-          <div className="flex flex-wrap items-center justify-between gap-3">
+          <div data-tv-zone="wt-pool-header" className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="text-base font-bold">Choose Any Movie (Up to 10,000 TMDB Pool)</h2>
               <p className={`text-xs ${isLight ? 'text-neutral-600' : 'text-slate-400'}`}>
@@ -929,7 +934,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+          <div data-tv-zone="wt-pool-filters" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
             <div className="relative lg:col-span-2">
               <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 opacity-60" />
               <input
@@ -1002,7 +1007,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
             </select>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div data-tv-zone="wt-pool-pagination" className="flex flex-wrap items-center justify-between gap-3 text-xs">
             <div className="flex flex-wrap items-center gap-4">
               <label className="inline-flex items-center gap-1.5 cursor-pointer">
                 <input
@@ -1088,11 +1093,12 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
               All movies on this page were hidden by your filters, age rating settings, or already reported/seen. Try jumping to another page (1–{poolTotalPages}).
             </p>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3 max-h-[420px] overflow-y-auto pr-1">
+            <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 gap-3 max-h-[420px] overflow-y-auto pr-1">
               {visiblePoolItems.map((item) => (
                 <button
                   key={item.tmdbId}
                   type="button"
+                  data-tv-grid-item="true"
                   onClick={() => {
                     setShowPoolBrowser(false);
                     void loadSpecificMovie(item.tmdbId);
@@ -1146,6 +1152,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
         </div>
       ) : !currentMovie ? (
         <div
+          data-tv-zone="wt-empty-filters"
           className={`rounded-2xl border p-10 text-center space-y-3 ${
             isLight ? 'bg-neutral-50 border-black/10' : 'bg-[#0C0F16] border-white/10'
           }`}
@@ -1181,6 +1188,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
             >
               {/* Player Top Toolbar */}
               <div
+                data-tv-zone="wt-player-toolbar"
                 className={`px-4 py-3 border-b flex flex-wrap items-center justify-between gap-3 ${
                   isLight ? 'border-black/10 bg-neutral-50' : 'border-white/10 bg-[#080B11]'
                 }`}
@@ -1226,7 +1234,8 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {currentAccessDecision.allowed && (
+                  {currentAccessDecision.allowed &&
+                    !isAvengersDoomsday(currentMovie.tmdbId, currentMovie.title, (currentMovie as any).imdbId, 'movie') && (
                     <a
                       href={buildCinezoMovieEmbedUrl(currentMovie.tmdbId)}
                       target="_blank"
@@ -1286,7 +1295,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
                         {currentAccessDecision.reason}
                       </p>
                     </div>
-                    <div className="flex flex-wrap items-center justify-center gap-2.5">
+                    <div data-tv-zone="wt-age-blocked-actions" className="flex flex-wrap items-center justify-center gap-2.5">
                       <button
                         type="button"
                         onClick={() => void loadNextRandomMovie(currentMovie.tmdbId)}
@@ -1325,7 +1334,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
 
               {/* Current Movie Details + Selection Info */}
               <div className="p-4 sm:p-5 space-y-3">
-                <div className="flex flex-wrap items-start justify-between gap-3">
+                <div data-tv-zone="wt-movie-details-header" className="flex flex-wrap items-start justify-between gap-3">
                   <div className="space-y-1.5 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <h2 className="text-xl sm:text-2xl font-extrabold">{currentMovie.title}</h2>
@@ -1390,7 +1399,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
                 </div>
 
                 {currentMovie.is4kRestoration && currentMovie.restorationSources && currentMovie.restorationSources.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-2 text-[11px] pt-1">
+                  <div data-tv-zone="wt-movie-sources" className="flex flex-wrap items-center gap-2 text-[11px] pt-1">
                     <span className="opacity-75 font-semibold">Verified 4K Restoration Sources:</span>
                     {currentMovie.restorationSources.slice(0, 3).map((src) => (
                       <a
@@ -1422,11 +1431,12 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
                   </h3>
                   <span className="text-[11px] opacity-65">Click any title to load immediately</span>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
+                <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-2.5">
                   {visibleUpcomingQueue.map((q) => (
                     <button
                       key={q.tmdbId}
                       type="button"
+                      data-tv-grid-item="true"
                       onClick={() => void loadSpecificMovie(q.tmdbId)}
                       className={`text-left rounded-lg border overflow-hidden transition-colors cursor-pointer ${
                         isLight
@@ -1463,6 +1473,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
           {/* Right: Record Test Result & Auto-Advance */}
           <aside className="lg:col-span-4">
             <div
+              data-tv-zone="wt-report-aside"
               className={`rounded-2xl border p-5 space-y-4 sticky top-24 ${
                 isLight ? 'bg-white border-black/15' : 'bg-[#0C0F16] border-white/15'
               }`}
@@ -1656,6 +1667,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
           className="fixed inset-0 z-50 flex justify-end bg-black/75 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
+          data-tv-modal="true"
           aria-label="Tested and Seen Movie History"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShowSeenDrawer(false);
@@ -1675,6 +1687,7 @@ export const WatchTestPage: React.FC<WatchTestPageProps> = ({
               </div>
               <button
                 type="button"
+                data-tv-modal-close="true"
                 onClick={() => setShowSeenDrawer(false)}
                 className={`p-2 rounded-lg border cursor-pointer ${isLight ? 'border-black/15' : 'border-white/15'}`}
                 aria-label="Close seen history"

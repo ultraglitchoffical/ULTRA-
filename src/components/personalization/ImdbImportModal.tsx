@@ -143,7 +143,13 @@ export const ImdbImportModal: React.FC<ImdbImportModalProps> = ({ isOpen, onClos
     : [];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Sync IMDb Account and Ratings"
+      data-tv-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+    >
       <div className="bg-[#12141a] border border-white/[0.08] rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="p-6 border-b border-white/[0.08] flex items-center justify-between">
@@ -165,6 +171,8 @@ export const ImdbImportModal: React.FC<ImdbImportModalProps> = ({ isOpen, onClos
           </div>
           <button
             onClick={onClose}
+            data-tv-modal-close="true"
+            aria-label="Close IMDb import"
             className="p-2 rounded-lg bg-white/5 hover:bg-white/10 text-white/70 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -177,11 +185,19 @@ export const ImdbImportModal: React.FC<ImdbImportModalProps> = ({ isOpen, onClos
             <>
               {/* Drag and Drop Zone */}
               <div
+                role="button"
+                tabIndex={0}
                 onDragEnter={handleDrag}
                 onDragLeave={handleDrag}
                 onDragOver={handleDrag}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
                 className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition-all ${
                   dragActive
                     ? 'border-[var(--accent)] bg-[var(--accent)]/10 scale-[1.01]'

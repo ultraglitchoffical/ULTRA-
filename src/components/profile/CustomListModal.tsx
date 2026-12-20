@@ -76,7 +76,13 @@ export const CustomListModal: React.FC<CustomListModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={existingList ? 'Edit Custom List' : 'Create Custom List'}
+      data-tv-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+    >
       <div className="w-full max-w-2xl bg-[#0D1117] border border-white/10 rounded-3xl p-6 space-y-6 shadow-2xl relative max-h-[90vh] overflow-y-auto custom-scrollbar">
         <div className="flex items-center justify-between pb-2 border-b border-white/10">
           <h3 className="text-xl font-black text-white flex items-center gap-2">
@@ -84,8 +90,11 @@ export const CustomListModal: React.FC<CustomListModalProps> = ({
             <span>{existingList ? 'Edit Custom List' : 'Create Custom List'}</span>
           </h3>
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+            data-tv-modal-close="true"
+            aria-label="Close custom list modal"
+            className="p-1.5 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>

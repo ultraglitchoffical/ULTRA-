@@ -125,7 +125,7 @@ export function getEnvironment(forceRefresh = false): ServerEnvironment {
     turnSharedSecret: (process.env.TURN_SHARED_SECRET || '').trim(),
     turnTtlSeconds: parseIntEnv(process.env.TURN_TTL_SECONDS, 43200, 60, 604800),
     webrtcMaxMeshPeers: parseIntEnv(process.env.WEBRTC_MAX_MESH_PEERS, 6, 2, 12),
-    maxRoomCapacity: parseIntEnv(process.env.MAX_ROOM_CAPACITY, 12, 2, 50),
+    maxRoomCapacity: parseIntEnv(process.env.MAX_ROOM_CAPACITY, 1000, 2, 1000),
     roomTtlMs: parseIntEnv(process.env.ROOM_TTL_MS, 6 * 60 * 60 * 1000, 60_000, 7 * 24 * 60 * 60 * 1000),
     emptyRoomGraceMs: parseIntEnv(process.env.EMPTY_ROOM_GRACE_MS, 5 * 60 * 1000, 5_000, 3600_000),
     hostReconnectGraceMs: parseIntEnv(process.env.HOST_RECONNECT_GRACE_MS, 30_000, 2_000, 300_000),

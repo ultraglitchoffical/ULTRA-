@@ -14,7 +14,9 @@ import {
   Sparkles,
   Compass,
   Play,
-  ArrowRight
+  ArrowRight,
+  Globe,
+  Layers
 } from 'lucide-react';
 import { useUserData } from '../context/UserDataContext';
 import { useAuth } from '../context/AuthContext';
@@ -167,7 +169,8 @@ export const TasteAnalyticsPage: React.FC<{ onNavigate: (path: string) => void }
     continueWatching.length > 0 ||
     ratings.length > 0 ||
     myList.length > 0 ||
-    favorites.length > 0;
+    favorites.length > 0 ||
+    Boolean(tasteProfile.onboardingPreferences?.genreIds?.length);
 
   return (
     <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8 animate-fadeIn">
@@ -186,7 +189,10 @@ export const TasteAnalyticsPage: React.FC<{ onNavigate: (path: string) => void }
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto">
+        <div
+          data-tv-zone="analytics-header-actions"
+          className="flex flex-wrap items-center gap-2.5 self-start sm:self-auto"
+        >
           <button
             onClick={() => onNavigate('/fero')}
             className="px-4 py-2.5 rounded-xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] text-[var(--ultra-text-primary)] text-xs font-semibold hover:bg-[var(--ultra-surface-secondary)] transition-colors flex items-center gap-2 cursor-pointer"
@@ -213,7 +219,7 @@ export const TasteAnalyticsPage: React.FC<{ onNavigate: (path: string) => void }
           <p className="text-xs sm:text-sm text-[var(--ultra-text-secondary)] leading-relaxed">
             Once {activeProfile?.displayName || 'this profile'} watches movies or series, rates titles, or builds a watchlist, real genre affinities and watch hours will appear here.
           </p>
-          <div className="pt-2 flex flex-wrap justify-center gap-3">
+          <div data-tv-zone="analytics-empty-actions" className="pt-2 flex flex-wrap justify-center gap-3">
             <button
               onClick={() => onNavigate('/discover')}
               className="px-5 py-2.5 rounded-xl bg-[var(--ultra-accent)] text-[var(--ultra-accent-contrast)] text-xs font-bold hover:brightness-110 cursor-pointer flex items-center gap-2"
@@ -365,10 +371,110 @@ export const TasteAnalyticsPage: React.FC<{ onNavigate: (path: string) => void }
             </div>
           </div>
 
+          {/* Unified Taste Intelligence: Formats, Clusters & Languages */}
+          {(tasteProfile.formatBreakdown || (tasteProfile.interestClusters && tasteProfile.interestClusters.length > 0)) && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              <div className="p-6 rounded-2xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-[var(--ultra-text-primary)] flex items-center gap-2">
+                    <Layers className="w-4 h-4 text-[var(--ultra-accent)]" />
+                    <span>Active Taste Clusters</span>
+                  </h2>
+                  <span className="text-xs text-[var(--ultra-text-tertiary)]">
+                    Multi-interest personas
+                  </span>
+                </div>
+                {tasteProfile.interestClusters && tasteProfile.interestClusters.length > 0 ? (
+                  <div className="space-y-2.5">
+                    {tasteProfile.interestClusters.slice(0, 4).map((cluster) => (
+                      <div
+                        key={cluster.id}
+                        className="p-3 rounded-xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-bg-primary)] space-y-1"
+                      >
+                        <div className="flex items-center justify-between text-xs font-bold text-[var(--ultra-text-primary)]">
+                          <span>{cluster.label}</span>
+                          <span className="text-[var(--ultra-accent)] tabular-nums">
+                            {Math.round(cluster.weight > 1 ? cluster.weight : cluster.weight * 100)}%
+                          </span>
+                        </div>
+                        {cluster.anchorTitles.length > 0 && (
+                          <p className="text-[11px] text-[var(--ultra-text-secondary)] truncate">
+                            Based on {cluster.anchorTitles.slice(0, 2).join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="py-8 text-center text-xs text-[var(--ultra-text-tertiary)]">
+                    Interact with more titles to organize your distinct taste clusters.
+                  </div>
+                )}
+              </div>
+
+              <div className="p-6 rounded-2xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-bold text-[var(--ultra-text-primary)] flex items-center gap-2">
+                    <Globe className="w-4 h-4 text-[var(--ultra-accent)]" />
+                    <span>Unified Format &amp; Language Mix</span>
+                  </h2>
+                  <span className="text-xs text-[var(--ultra-text-tertiary)]">
+                    Cinema · Series · Anime
+                  </span>
+                </div>
+                {tasteProfile.formatBreakdown && (
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    <div className="p-3 rounded-xl bg-[var(--ultra-bg-primary)] border border-[var(--ultra-border-subtle)] text-center">
+                      <p className="text-lg font-extrabold text-[var(--ultra-text-primary)] tabular-nums">
+                        {Math.round(tasteProfile.formatBreakdown.movieShare * 100)}%
+                      </p>
+                      <p className="text-[11px] text-[var(--ultra-text-secondary)]">Films</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--ultra-bg-primary)] border border-[var(--ultra-border-subtle)] text-center">
+                      <p className="text-lg font-extrabold text-[var(--ultra-text-primary)] tabular-nums">
+                        {Math.round(tasteProfile.formatBreakdown.tvShare * 100)}%
+                      </p>
+                      <p className="text-[11px] text-[var(--ultra-text-secondary)]">Series</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--ultra-bg-primary)] border border-[var(--ultra-border-subtle)] text-center">
+                      <p className="text-lg font-extrabold text-[var(--ultra-accent)] tabular-nums">
+                        {tasteProfile.formatBreakdown.animeAffinityScore}%
+                      </p>
+                      <p className="text-[11px] text-[var(--ultra-text-secondary)]">Anime</p>
+                    </div>
+                    <div className="p-3 rounded-xl bg-[var(--ultra-bg-primary)] border border-[var(--ultra-border-subtle)] text-center">
+                      <p className="text-lg font-extrabold text-[var(--ultra-text-primary)] tabular-nums">
+                        {Math.round(tasteProfile.formatBreakdown.westernAnimationShare * 100)}%
+                      </p>
+                      <p className="text-[11px] text-[var(--ultra-text-secondary)]">Animation</p>
+                    </div>
+                  </div>
+                )}
+                {tasteProfile.weightedLanguages && tasteProfile.weightedLanguages.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    <p className="text-xs font-semibold text-[var(--ultra-text-secondary)]">
+                      Top Preferred Languages
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {tasteProfile.weightedLanguages.slice(0, 6).map((lang) => (
+                        <span
+                          key={lang.language}
+                          className="px-3 py-1 rounded-xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-bg-primary)] text-xs font-semibold text-[var(--ultra-text-primary)] tabular-nums"
+                        >
+                          {lang.label} · {lang.weight}%
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Top Rated Titles List */}
           {topRatedTitles.length > 0 && (
             <div className="p-6 rounded-2xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] space-y-4">
-              <div className="flex items-center justify-between">
+              <div data-tv-zone="analytics-top-rated-header" className="flex items-center justify-between">
                 <h2 className="text-base font-bold text-[var(--ultra-text-primary)]">
                   Your Highest Rated Titles
                 </h2>
@@ -381,14 +487,23 @@ export const TasteAnalyticsPage: React.FC<{ onNavigate: (path: string) => void }
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <div data-tv-zone="analytics-top-rated-list" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                 {topRatedTitles.map((r) => {
                   const poster = resolveTmdbImageUrl(r.posterPath, 'w185');
                   const itemRef = { id: r.contentId, type: r.type };
                   return (
                     <div
                       key={`rated_${r.type}_${r.contentId}`}
+                      role="button"
+                      tabIndex={0}
                       onClick={() => onNavigate(getContentDetailPath(itemRef))}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onNavigate(getContentDetailPath(itemRef));
+                        }
+                      }}
                       className="p-3 rounded-xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-bg-primary)] hover:border-[var(--ultra-border-default)] transition-colors flex items-center justify-between gap-3 cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">

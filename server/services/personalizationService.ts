@@ -18,21 +18,46 @@ import { tmdbService } from './tmdbService';
 
 let geminiClient: GoogleGenAI | null = null;
 let openaiClient: OpenAI | null = null;
+let openAiDisabled = false;
+
+function isOpenAiPermanentOrQuotaError(err: any): boolean {
+  const msg = String(err?.message || '').toLowerCase();
+  const status = err?.status ?? err?.code;
+  return (
+    status === 429 ||
+    status === 401 ||
+    status === 403 ||
+    msg.includes('429') ||
+    msg.includes('credits remaining') ||
+    msg.includes('insufficient_quota') ||
+    msg.includes('billing') ||
+    msg.includes('invalid_api_key')
+  );
+}
 
 function getAIClient(): { gemini: GoogleGenAI | null; openai: OpenAI | null } {
   if (process.env.GEMINI_API_KEY && !geminiClient) {
-    geminiClient = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+    geminiClient = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build'
+        }
+      }
+    });
   }
-  if (process.env.OPENAI_API_KEY && !openaiClient) {
-    openaiClient = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+  if (!openAiDisabled && process.env.OPENAI_API_KEY && !openaiClient) {
+    openaiClient = new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      maxRetries: 0
+    });
   }
-  return { gemini: geminiClient, openai: openaiClient };
+  return { gemini: geminiClient, openai: openAiDisabled ? null : openaiClient };
 }
 
 const PERSONALIZATION_GEMINI_MODELS = [
-  'gemini-flash-latest',
-  'gemini-3.8-flash',
-  'gemini-3.1-flash-lite'
+  'gemini-4-hydrogen',
+  'gemini-3.5-flash-lite'
 ];
 
 async function executePersonalizationAIWithFallback<T = any>(
@@ -57,8 +82,8 @@ async function executePersonalizationAIWithFallback<T = any>(
           model,
           contents: prompt,
           config: {
-            responseMimeType: 'application/json',
-            temperature
+            systemInstruction: systemRole,
+            responseMimeType: 'application/json'
           }
         });
         if (res && res.text) {
@@ -86,7 +111,7 @@ async function executePersonalizationAIWithFallback<T = any>(
     }
   }
 
-  if (openai) {
+  if (openai && !openAiDisabled) {
     try {
       const completion = await openai.chat.completions.create({
         model: process.env.OPENAI_PERSONALIZATION_MODEL || process.env.FERO_MODEL || 'gpt-4o-mini',
@@ -100,8 +125,10 @@ async function executePersonalizationAIWithFallback<T = any>(
       const content = completion.choices[0]?.message?.content || '{}';
       const cleaned = content.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim();
       return JSON.parse(cleaned) as T;
-    } catch {
-      console.info(`${logPrefix} Secondary AI provider unavailable.`);
+    } catch (err: any) {
+      if (isOpenAiPermanentOrQuotaError(err)) {
+        openAiDisabled = true;
+      }
     }
   }
 
@@ -682,8 +709,12 @@ Respond in JSON:
    * "Why am I seeing this?" transparent explainer builder
    */
   explainRecommendation(item: ContentItem, memory: PersonalizationMemory): { matchPercentage: number; headline: string; matchedSignals: string[]; sourceRationale: string } {
-    let matchScore = 65;
+    let matchScore = 66;
     const matched: string[] = [];
+
+    const isAnimeCandidate =
+      (item.genreIds?.includes(16) || item.genres?.some((g) => g.id === 16 || g.name.toLowerCase() === 'animation')) &&
+      (item.originalLanguage === 'ja' || item.originCountry?.includes('JP'));
 
     // 1. Check explicit matches
     for (const exp of memory.explicitPreferences) {
@@ -691,10 +722,11 @@ Respond in JSON:
         for (const sig of exp.derivedSignals) {
           if (sig.direction === 'positive') {
             const hasGenre = item.genres?.some((g) => g.name.toLowerCase().includes(sig.value));
-            const hasTitle = item.title.toLowerCase().includes(sig.value) || item.overview.toLowerCase().includes(sig.value);
-            if (hasGenre || hasTitle) {
+            const hasTitle = item.title.toLowerCase().includes(sig.value) || (item.overview || '').toLowerCase().includes(sig.value);
+            const hasAnimeMatch = isAnimeCandidate && sig.value.includes('anime');
+            if (hasGenre || hasTitle || hasAnimeMatch) {
               matchScore += 20;
-              matched.push(`Explicit: "${exp.statement}"`);
+              matched.push(`Explicit preference: "${exp.statement}"`);
               break;
             }
           }
@@ -702,30 +734,48 @@ Respond in JSON:
       }
     }
 
-    // 2. Check positive signals
+    // 2. Check positive signals (genre, subgenre, era, anime)
+    const releaseYear = item.releaseDate ? parseInt(item.releaseDate.substring(0, 4), 10) : item.year;
+    const itemDecade = releaseYear && !isNaN(releaseYear) ? `${Math.floor(releaseYear / 10) * 10}s` : '';
+
     for (const pos of memory.positiveSignals) {
       if (matched.length >= 4) break;
       const matchesGenre = item.genres?.some((g) => g.name.toLowerCase() === pos.value);
-      const matchesOverview = item.overview.toLowerCase().includes(pos.value);
-      if (matchesGenre || matchesOverview) {
-        matchScore += Math.round(pos.confidence * 12);
-        matched.push(`${pos.value} (${pos.source.replace('_', ' ')})`);
+      const matchesOverview = (item.overview || '').toLowerCase().includes(pos.value);
+      const matchesEra = pos.type === 'era' && itemDecade && pos.value === itemDecade.toLowerCase();
+      const matchesAnime = isAnimeCandidate && (pos.value.includes('anime') || pos.value === 'animation');
+
+      if (matchesGenre || matchesOverview || matchesEra || matchesAnime) {
+        matchScore += Math.round(pos.confidence * 11);
+        const label = matchesAnime ? 'Anime storytelling' : pos.value;
+        matched.push(`${label} (${pos.source.replace(/_/g, ' ')})`);
       }
     }
 
+    // 3. Dampen if overlapping negative signals
+    for (const neg of memory.negativeSignals) {
+      const hitsNegativeGenre = item.genres?.some((g) => g.name.toLowerCase() === neg.value);
+      if (hitsNegativeGenre) {
+        matchScore -= Math.round(neg.confidence * 14);
+      }
+    }
+
+    const uniqueMatched = Array.from(new Set(matched));
     const normalized = Math.min(99, Math.max(50, matchScore));
-    const headline = matched.length > 0
-      ? `Strong alignment with your interest in ${matched[0]}`
+    const headline = uniqueMatched.length > 0
+      ? `Strong alignment with your interest in ${uniqueMatched[0]}`
+      : isAnimeCandidate
+      ? `Recommended anime pick (${item.rating?.toFixed(1) || '7.8'}/10 TMDB)`
       : `High global consensus with a ${item.rating?.toFixed(1) || '7.5'}/10 rating`;
 
     const sourceRationale = memory.behaviorPatterns.completionRate >= 80
-      ? `Tailored to your high completion rate and preference for rich narrative depth.`
+      ? `Tailored to your completion patterns and multi-signal taste across films, series, and anime.`
       : `Recommended based on multi-signal entertainment patterns across ULTRA+.`;
 
     return {
       matchPercentage: normalized,
       headline,
-      matchedSignals: matched.slice(0, 3),
+      matchedSignals: uniqueMatched.slice(0, 4),
       sourceRationale
     };
   }

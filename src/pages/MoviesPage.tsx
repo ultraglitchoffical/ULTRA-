@@ -13,8 +13,10 @@ import { ScrollToTop } from '../components/ui/ScrollToTop';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import { useAuth } from '../context/AuthContext';
+import { useUserData } from '../context/UserDataContext';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
 import { filterCatalogForPolicy, isPolicyRestricted } from '../services/classification/contentPolicyEnforcer';
+import { rerankWithDiversity, scoreContentItemForUser } from '../services/personalizationEngine';
 
 export const MoviesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   usePageSEO({
@@ -28,7 +30,8 @@ export const MoviesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
     ]
   });
 
-  const { activeAgePolicy } = useAuth();
+  const { activeAgePolicy, activeProfile } = useAuth();
+  const { tasteProfile } = useUserData();
   const [fourKMovies, setFourKMovies] = useState<ContentItem[]>([]);
   const [popular, setPopular] = useState<ContentItem[]>([]);
   const [topRated, setTopRated] = useState<ContentItem[]>([]);
@@ -239,6 +242,34 @@ export const MoviesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
     [extraMovieRails, activeAgePolicy, extraPolicy.classificationLookup, extraPolicy.isCheckingPolicy]
   );
 
+  const personalizedMoviePicks = useMemo(() => {
+    if (tasteProfile.personalizationSettings?.enabled === false || tasteProfile.totalSignalsCount === 0) {
+      return [];
+    }
+    const watchedKeys = new Set<string>(tasteProfile.watchedTitleKeys || []);
+    const seen = new Set<number>();
+    const candidates = filterCatalogForPolicy(
+      [...popular, ...topRated, ...thrillers, ...animation, ...drama],
+      activeAgePolicy,
+      basePolicy.classificationLookup
+    ).filter((it) => {
+      if (!it || !it.id || seen.has(it.id)) return false;
+      seen.add(it.id);
+      if (tasteProfile.notInterestedTitles?.includes(it.id)) return false;
+      if (watchedKeys.has(`movie:${it.tmdbId || it.id}`)) return false;
+      return true;
+    });
+
+    const scored = candidates
+      .map((item) => ({
+        item,
+        score: scoreContentItemForUser(item, tasteProfile, 'movies_hub')
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    return rerankWithDiversity(scored, { limit: 15, lambda: 0.72 });
+  }, [popular, topRated, thrillers, animation, drama, activeAgePolicy, basePolicy.classificationLookup, tasteProfile]);
+
   if (isLoading || (isPolicyRestricted(activeAgePolicy) && basePolicy.isCheckingPolicy)) {
     return (
       <div className="min-h-screen pb-20 space-y-6">
@@ -253,7 +284,7 @@ export const MoviesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
     <div className="min-h-screen pb-24 space-y-4 bg-transparent overflow-x-hidden relative">
       {/* Featured Movie Spotlight */}
       {filteredPopular.length > 0 && (
-        <div className="relative z-10 -mt-2 sm:-mt-4">
+        <div className="relative z-10 -mt-2 sm:-mt-4 -mb-4 sm:-mb-8">
           <HeroBanner
             items={filteredPopular}
             onNavigate={onNavigate}
@@ -269,6 +300,18 @@ export const MoviesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
           items={filteredFourK}
           variant="poster"
           seeAllPath="/discover?mediaType=movie&quality=4k"
+          onNavigate={onNavigate}
+        />
+      )}
+
+      {/* Personalised Film Taste Row */}
+      {personalizedMoviePicks.length >= 4 && (
+        <ContentRow
+          title={activeProfile ? `Picked For ${activeProfile.displayName || activeProfile.name}'s Film Taste` : 'Picked For Your Film Taste'}
+          subtitle="Feature cinema & anime films matched to your unified taste profile"
+          items={personalizedMoviePicks}
+          variant="poster"
+          seeAllPath="/discover?mediaType=movie"
           onNavigate={onNavigate}
         />
       )}

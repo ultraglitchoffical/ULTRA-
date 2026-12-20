@@ -302,7 +302,13 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xl animate-in fade-in duration-200">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="ULTRA+ Profile Customization Studio"
+      data-tv-modal="true"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-xl animate-in fade-in duration-200"
+    >
       <div className="w-full max-w-5xl bg-[#0B0F17] border border-white/10 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Header Bar */}
         <div className="p-5 border-b border-white/10 flex items-center justify-between bg-slate-950/60">
@@ -324,8 +330,11 @@ export const EditProfileModal: React.FC<EditProfileModalProps> = ({
               Save Changes
             </button>
             <button
+              type="button"
               onClick={onClose}
-              className="p-2 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors"
+              data-tv-modal-close="true"
+              aria-label="Close profile customization"
+              className="p-2 rounded-full hover:bg-white/10 text-slate-400 hover:text-white transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>

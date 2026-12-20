@@ -1,7 +1,7 @@
 // ULTRA+ Discover Hub & FERO Personal Assistant
 // Dual-mode discovery engine: FERO Conversational AI with Taste Profile grounding + Deep Catalog Filtering with GPU-accelerated Infinite Scrolling
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
   SlidersHorizontal,
   Sparkles,
@@ -21,7 +21,7 @@ import {
   Dices,
   Shuffle
 } from 'lucide-react';
-import { ContentItem, Genre, FilterOptions } from '../types/index';
+import { ContentItem, Genre, FilterOptions, WatchProvider } from '../types/index';
 import { api } from '../services/api';
 import { ContentCard } from '../components/cards/ContentCard';
 import { CardSkeleton, EmptyState } from '../components/ui/RatingBadge';
@@ -38,6 +38,8 @@ import { TasteProfileModal } from '../components/personalization/TasteProfileMod
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
+import { rerankWithDiversity, scoreContentItemForUser } from '../services/personalizationEngine';
+import { usePageDefaultAtmosphere } from '../context/HeroAtmosphereContext';
 
 export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   usePageSEO({
@@ -52,7 +54,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   });
 
   const { showToast } = useToast();
-  const { tasteProfile } = useUserData();
+  const { tasteProfile, personalizationSettings } = useUserData();
   const { activeAgePolicy } = useAuth();
 
   // Tab State: 'catalog' (Parametric Filter Browser)
@@ -69,17 +71,14 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   const [isLoadingMore, setIsLoadingMore] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [hasMore, setHasMore] = useState(true);
+  const [providers, setProviders] = useState<WatchProvider[]>([]);
 
   const { filteredItems, isCheckingPolicy } = usePolicyFilteredItems(items, !isLoading);
 
-  const gridNav = useArrowNavigation<HTMLDivElement>({
-    orientation: 'grid',
-    itemCount: filteredItems.length
-  });
-
-  // Randomize & Refresh State
-  const [isRandomized, setIsRandomized] = useState(true);
+  // Randomize & Refresh State (default off so unsorted Discover applies Personalisation 2.0 when signals exist)
+  const [isRandomized, setIsRandomized] = useState(false);
   const [refreshSeed, setRefreshSeed] = useState(1);
 
   // Filters State
@@ -88,23 +87,56 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   const [selectedGenre, setSelectedGenre] = useState<number | null>(null);
   const [selectedYear, setSelectedYear] = useState<number | null>(null);
   const [minRating, setMinRating] = useState<number>(0);
-  const [sortBy, setSortBy] = useState<string>('popularity.desc');
+  const [sortBy, setSortBy] = useState<string>('recommended');
   const [selectedProvider, setSelectedProvider] = useState<number | null>(null);
   const [qualityTick, setQualityTick] = useState(0);
+
+  const isPersonalizedActive =
+    sortBy === 'recommended' &&
+    !isRandomized &&
+    personalizationSettings.enabled !== false &&
+    tasteProfile.totalSignalsCount >= 2;
+
+  const rankedItems = useMemo(() => {
+    const excludedIds =
+      personalizationSettings.excludeNotInterested !== false
+        ? new Set(tasteProfile.notInterestedTitles || [])
+        : new Set<number>();
+
+    const eligible =
+      excludedIds.size > 0
+        ? filteredItems.filter((item) => !excludedIds.has(item.id) && !excludedIds.has(item.tmdbId || item.id))
+        : filteredItems;
+
+    if (!isPersonalizedActive || eligible.length <= 1) {
+      return eligible;
+    }
+
+    const scored = eligible
+      .map((item) => ({
+        item,
+        score: scoreContentItemForUser(item, tasteProfile, 'discover')
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    return rerankWithDiversity(scored, {
+      limit: scored.length,
+      lambda: 0.74
+    });
+  }, [filteredItems, isPersonalizedActive, personalizationSettings.excludeNotInterested, tasteProfile]);
+
+  const gridNav = useArrowNavigation<HTMLDivElement>({
+    orientation: 'grid',
+    itemCount: rankedItems.length
+  });
+
+  usePageDefaultAtmosphere(rankedItems[0], 'collection');
 
   useEffect(() => {
     return qualityClassificationService.subscribe(() => setQualityTick((t) => t + 1));
   }, []);
 
-  const STREAMING_PROVIDERS = [
-    { id: 8, name: 'Netflix' },
-    { id: 119, name: 'Prime Video' },
-    { id: 337, name: 'Disney+' },
-    { id: 1899, name: 'Max' },
-    { id: 15, name: 'Hulu' },
-    { id: 350, name: 'Apple TV+' },
-    { id: 531, name: 'Paramount+' }
-  ];
+  const defaultWatchRegion = activeAgePolicy?.ratingRegion || 'US';
 
   // Parse URL parameters (both hash query & search query) for initial filter state
   useEffect(() => {
@@ -137,10 +169,20 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     return () => window.removeEventListener('hashchange', syncParams);
   }, [onNavigate]);
 
-  // Load initial genres
+  // Load initial genres & regional providers dynamically from TMDB
   useEffect(() => {
     api.getGenres().then(setGenres).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const targetType = mediaType === 'tv' ? 'tv' : 'movie';
+    api
+      .getWatchProviders(targetType, defaultWatchRegion)
+      .then((list) => {
+        if (Array.isArray(list)) setProviders(list);
+      })
+      .catch(() => {});
+  }, [mediaType, defaultWatchRegion]);
 
   // Fetch filtered items on filter change or refresh (Page 1)
   useEffect(() => {
@@ -206,17 +248,23 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           return;
         }
 
+        const effectiveApiSort = sortBy === 'recommended' ? 'popularity.desc' : sortBy;
         const filters: Partial<FilterOptions> = {
-          sortBy: sortBy as any,
-          randomize: isRandomized
+          sortBy: effectiveApiSort as any,
+          randomize: isRandomized,
+          seed: refreshSeed
         };
         if (mediaType !== 'all') filters.mediaType = mediaType;
         if (selectedGenre) filters.genreId = selectedGenre;
         if (selectedYear) filters.year = selectedYear;
         if (minRating > 0) filters.minRating = minRating;
-        if (selectedProvider) filters.providerId = selectedProvider;
+        if (selectedProvider) {
+          filters.providerId = selectedProvider;
+          filters.watchRegion = defaultWatchRegion;
+        }
 
-        const data = await api.discover(filters, 1);
+        const res = await api.discoverPaginated(filters, 1);
+        const data = res.items || [];
         let filteredData = data;
         if (isPolicyRestricted(activeAgePolicy) && data.length > 0) {
           const lookup = await batchResolveClassifications(data, activeAgePolicy.ratingRegion);
@@ -224,7 +272,8 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
         }
         if (isMounted) {
           setItems(filteredData);
-          setHasMore(data.length >= 10);
+          setTotalPages(res.totalPages || 1);
+          setHasMore((res.page || 1) < (res.totalPages || 1));
         }
       } catch {
         // Fallback
@@ -245,6 +294,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   // Trigger manual refresh & re-randomization
   const handleRefreshCatalog = () => {
     setIsRefreshing(true);
+    setIsRandomized(true);
     setRefreshSeed((prev) => prev + 1);
     showToast('Refreshed catalog with randomized selections', 'info');
   };
@@ -256,17 +306,23 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     const nextPage = page + 1;
 
     try {
+      const effectiveApiSort = sortBy === 'recommended' ? 'popularity.desc' : sortBy;
       const filters: Partial<FilterOptions> = {
-        sortBy: sortBy as any,
-        randomize: isRandomized
+        sortBy: effectiveApiSort as any,
+        randomize: isRandomized,
+        seed: refreshSeed
       };
       if (mediaType !== 'all') filters.mediaType = mediaType;
       if (selectedGenre) filters.genreId = selectedGenre;
       if (selectedYear) filters.year = selectedYear;
       if (minRating > 0) filters.minRating = minRating;
-      if (selectedProvider) filters.providerId = selectedProvider;
+      if (selectedProvider) {
+        filters.providerId = selectedProvider;
+        filters.watchRegion = defaultWatchRegion;
+      }
 
-      const newItems = await api.discover(filters, nextPage);
+      const res = await api.discoverPaginated(filters, nextPage);
+      const newItems = res.items || [];
       let filteredNewItems = newItems;
       if (isPolicyRestricted(activeAgePolicy) && newItems.length > 0) {
         const lookup = await batchResolveClassifications(newItems, activeAgePolicy.ratingRegion);
@@ -279,7 +335,8 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
           return [...prev, ...uniqueNew];
         });
         setPage(nextPage);
-        setHasMore(newItems.length >= 10 && nextPage < 20);
+        setTotalPages(res.totalPages || totalPages);
+        setHasMore(nextPage < (res.totalPages || totalPages));
       } else {
         setHasMore(false);
       }
@@ -288,7 +345,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     } finally {
       setIsLoadingMore(false);
     }
-  }, [isLoading, isLoadingMore, hasMore, page, mediaType, selectedGenre, selectedYear, minRating, sortBy, isRandomized, selectedProvider, activeAgePolicy]);
+  }, [isLoading, isLoadingMore, hasMore, page, totalPages, mediaType, selectedGenre, selectedYear, minRating, sortBy, isRandomized, refreshSeed, selectedProvider, defaultWatchRegion, activeAgePolicy]);
 
   const handleResetFilters = () => {
     setMediaType('all');
@@ -296,8 +353,8 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
     setSelectedGenre(null);
     setSelectedYear(null);
     setMinRating(0);
-    setSortBy('popularity.desc');
-    setIsRandomized(true);
+    setSortBy('recommended');
+    setIsRandomized(false);
     setSelectedProvider(null);
     setRefreshSeed((prev) => prev + 1);
   };
@@ -323,7 +380,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
         </div>
 
         {/* Action Buttons: IMDb Sync + Taste Profile */}
-        <div className="flex items-center gap-2">
+        <div data-tv-zone="discover-header-actions" className="flex items-center gap-2">
           <button
             onClick={() => setIsTasteModalOpen(true)}
             className="px-3.5 py-2 rounded-xl bg-white/[0.05] hover:bg-white/[0.08] text-white text-xs font-semibold border border-white/10 flex items-center gap-1.5 transition-colors cursor-pointer"
@@ -342,7 +399,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
       </div>
 
       {/* Main Tabs: FERO Assistant vs Catalog Browser */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+      <div data-tv-zone="discover-mode-tabs" className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center p-1 bg-black/40 border border-white/10 rounded-2xl w-fit">
           <button
             onClick={() => onNavigate('/fero')}
@@ -355,7 +412,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
             className="px-5 py-2.5 rounded-xl text-xs font-bold flex items-center gap-2 transition-all cursor-pointer bg-[var(--accent)] text-[var(--accent-contrast)] shadow-lg"
           >
             <SlidersHorizontal className="w-4 h-4" />
-            <span>Catalog Explorer ({filteredItems.length})</span>
+            <span>Catalog Explorer ({rankedItems.length})</span>
           </button>
         </div>
 
@@ -376,17 +433,20 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
       {/* Catalog Explorer Grid */}
       <div className="space-y-6">
           {/* Parametric Filter Bar */}
-          <div className="p-5 rounded-2xl bg-[#11131a] border border-white/[0.08] space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="p-5 rounded-2xl bg-[#11131a]/72 backdrop-blur-xl border border-white/[0.08] space-y-4">
+            <div data-tv-zone="discover-filter-header" className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
                 <div className="flex items-center gap-2 text-xs font-bold text-white uppercase tracking-wider">
                   <SlidersHorizontal className="w-4 h-4 text-[var(--accent)]" />
                   <span>Catalog Explorer & Filters</span>
                 </div>
-                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/5 border border-white/10 text-[10px] font-semibold text-white/70">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>TMDB & IMDb Universe</span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(selectedProvider ? `/browse-providers?providerId=${selectedProvider}&region=${defaultWatchRegion}` : '/browse-providers')}
+                  className="px-2.5 py-1 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-semibold text-white/80 hover:text-white transition-colors cursor-pointer"
+                >
+                  Open Full Provider Explorer &rarr;
+                </button>
               </div>
 
               <div className="flex items-center gap-2 flex-wrap">
@@ -436,11 +496,11 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <div data-tv-zone="discover-filter-controls" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
               {/* Streaming Platform Filter */}
               <div>
                 <label className="text-[11px] font-bold text-white/50 uppercase tracking-wider block mb-1.5">
-                  Platform
+                  Platform ({defaultWatchRegion})
                 </label>
                 <select
                   value={selectedProvider || ''}
@@ -448,7 +508,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs font-medium focus:border-[var(--accent)] outline-none"
                 >
                   <option value="">All Platforms</option>
-                  {STREAMING_PROVIDERS.map((prov) => (
+                  {providers.map((prov) => (
                     <option key={prov.id} value={prov.id} className="bg-[#11131a] text-white">
                       {prov.name}
                     </option>
@@ -564,13 +624,20 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </label>
                 <select
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value)}
+                  onChange={(e) => {
+                    const nextSort = e.target.value;
+                    setSortBy(nextSort);
+                    if (nextSort !== 'recommended' && isRandomized) {
+                      setIsRandomized(false);
+                    }
+                  }}
                   className="w-full px-3 py-2 rounded-xl bg-white/5 border border-white/10 text-white text-xs font-medium focus:border-[var(--accent)] outline-none"
                 >
-                  <option value="popularity.desc">Most Popular</option>
-                  <option value="vote_average.desc">Highest Rated (IMDb / TMDB)</option>
-                  <option value="primary_release_date.desc">Newest Releases</option>
-                  <option value="revenue.desc">Top Box Office</option>
+                  <option value="recommended" className="bg-[#11131a] text-white">For You (Personalised)</option>
+                  <option value="popularity.desc" className="bg-[#11131a] text-white">Most Popular</option>
+                  <option value="vote_average.desc" className="bg-[#11131a] text-white">Highest Rated (IMDb / TMDB)</option>
+                  <option value="primary_release_date.desc" className="bg-[#11131a] text-white">Newest Releases</option>
+                  <option value="revenue.desc" className="bg-[#11131a] text-white">Top Box Office</option>
                 </select>
               </div>
             </div>
@@ -578,16 +645,20 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
 
           {/* Results Grid with GPU Rendering */}
           <div>
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+            <div data-tv-zone="discover-results-bar" className="flex flex-wrap items-center justify-between gap-3 mb-4">
               <div className="flex items-center gap-2">
                 <span className="text-xs font-bold text-white/80 uppercase tracking-wider">
-                  Matching Catalog ({filteredItems.length} titles)
+                  Matching Catalog ({rankedItems.length} titles)
                 </span>
-                {isRandomized && (
+                {isRandomized ? (
                   <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[var(--accent)]/20 text-[var(--accent)]">
                     Randomized & Shuffled
                   </span>
-                )}
+                ) : isPersonalizedActive ? (
+                  <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                    Personalised for You
+                  </span>
+                ) : null}
               </div>
 
               <div className="flex items-center gap-3">
@@ -615,23 +686,24 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   <CardSkeleton key={i} />
                 ))}
               </div>
-            ) : filteredItems.length === 0 ? (
+            ) : rankedItems.length === 0 ? (
               <EmptyState
                 icon={<Filter className="w-8 h-8 text-white/30" />}
                 title="No titles match your filters"
                 description="Try lowering the minimum rating or choosing a different genre."
-                actionText="Clear All Filters & Randomize"
+                actionText="Reset Filters"
                 onAction={handleResetFilters}
               />
             ) : (
               <div
                 ref={gridNav.containerRef}
                 {...gridNav.containerProps}
+                data-tv-group="grid"
                 role="list"
                 aria-label="Discovery catalog results"
-                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4 gpu-render"
+                className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-4"
               >
-                {filteredItems.map((item, index) => (
+                {rankedItems.map((item, index) => (
                   <ContentCard
                     key={`${item.type}_${item.id}_${index}`}
                     item={item}

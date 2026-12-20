@@ -9,6 +9,8 @@ import { ContentCard } from '../cards/ContentCard';
 import { EASINGS, MOTION_DURATIONS } from '../../utils/motion';
 import { useTheme } from '../../context/ThemeContext';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
+import { useAtmosphereActions } from '../../context/HeroAtmosphereContext';
+import { getOptimizedImageUrl } from '../../utils/performance';
 
 interface Top10RowProps {
   topAll: ContentItem[];
@@ -47,7 +49,8 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
     getItemTabIndex
   } = useArrowNavigation<HTMLDivElement>({
     orientation: 'horizontal',
-    itemCount: activeItems.length
+    itemCount: activeItems.length,
+    rovingTabIndex: false
   });
 
   const filterNav = useArrowNavigation<HTMLDivElement>({
@@ -66,15 +69,25 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
     });
   };
 
+  const { preloadHeroImage } = useAtmosphereActions();
+  const hasPreloadedTopRef = React.useRef(false);
+
+  const preloadLeadBackdrops = React.useCallback(() => {
+    if (hasPreloadedTopRef.current) return;
+    hasPreloadedTopRef.current = true;
+    activeItems.slice(0, 4).forEach((item) => {
+      const url = getOptimizedImageUrl(item.backdropPath || item.posterPath || '', 'ambient');
+      if (url) preloadHeroImage(url, 'ambient');
+    });
+  }, [activeItems, preloadHeroImage]);
+
   if (!activeItems || activeItems.length === 0) return null;
 
   return (
-    <motion.section
-      initial={{ opacity: 0, y: 18 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: MOTION_DURATIONS.EMPHASIS, ease: EASINGS.smoothOut }}
-      className="relative my-8 sm:my-12 px-4 sm:px-8 md:px-12 group/top10 gpu-render"
+    <section
+      onPointerEnter={preloadLeadBackdrops}
+      onFocusCapture={preloadLeadBackdrops}
+      className="relative my-8 sm:my-12 px-4 sm:px-8 md:px-12 group/top10 cv-auto"
     >
       {/* Row Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-4">
@@ -111,7 +124,10 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
         </div>
 
         {/* Category Filter Switcher & See All Button */}
-        <div className="flex items-center gap-2 self-start md:self-end flex-wrap">
+        <div
+          data-tv-zone="top10-controls"
+          className="flex items-center gap-2 self-start md:self-end flex-wrap"
+        >
           <div
             ref={filterNav.containerRef}
             {...filterNav.containerProps}
@@ -193,6 +209,7 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
 
       {/* Navigation Scroll Buttons */}
       <button
+        data-tv-skip="true"
         onClick={() => handleScroll('left')}
         className={`absolute left-2 sm:left-4 top-[60%] -translate-y-1/2 z-30 w-10 h-10 rounded-full flex items-center justify-center opacity-0 group-hover/top10:opacity-100 transition-all duration-300 shadow-2xl backdrop-blur-xl hidden sm:flex cursor-pointer active:scale-95 ${
           isLight
@@ -205,6 +222,7 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
       </button>
 
       <button
+        data-tv-skip="true"
         onClick={() => handleScroll('right')}
         className={`absolute right-2 sm:right-4 top-[60%] -translate-y-1/2 z-30 w-10 h-10 rounded-full flex items-center justify-center opacity-0 group-hover/top10:opacity-100 transition-all duration-300 shadow-2xl backdrop-blur-xl hidden sm:flex cursor-pointer active:scale-95 ${
           isLight
@@ -220,6 +238,8 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
       <div
         ref={rowRef}
         {...trackArrowProps}
+        data-tv-group="rail"
+        data-tv-rail-id="top-10"
         className="flex gap-4 sm:gap-6 overflow-x-auto no-scrollbar scroll-smooth py-4 -my-2 px-1 -mx-1"
         role="region"
         aria-label="Top 10 Today"
@@ -249,13 +269,14 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
                   variant="poster"
                   onNavigate={onNavigate}
                   tabIndex={getItemTabIndex(index)}
+                  tvFocusKey={`top10__${item.type}_${item.id}`}
                 />
               </div>
             </div>
           );
         })}
       </div>
-    </motion.section>
+    </section>
   );
 };
 

@@ -10,7 +10,14 @@ interface ShareModalData {
   posterPath?: string | null;
 }
 
-interface TrailerModalData {
+interface TrailerModalMeta {
+  contentId?: string | number;
+  mediaType?: 'movie' | 'tv';
+  backdropUrl?: string;
+  posterUrl?: string;
+}
+
+interface TrailerModalData extends TrailerModalMeta {
   videoKey: string;
   title: string;
 }
@@ -25,14 +32,17 @@ interface PinModalData {
 
 interface ModalContextType {
   quickViewItem: ContentItem | null;
+  jikanPreviewItem: ContentItem | null;
   shareData: ShareModalData | null;
   trailerData: TrailerModalData | null;
   pinData: PinModalData | null;
   openQuickView: (item: ContentItem) => void;
   closeQuickView: () => void;
+  openJikanPreview: (item: ContentItem) => void;
+  closeJikanPreview: () => void;
   openShare: (data: ShareModalData) => void;
   closeShare: () => void;
-  openTrailer: (videoKey: string, title: string) => void;
+  openTrailer: (videoKey: string, title: string, meta?: TrailerModalMeta) => void;
   closeTrailer: () => void;
   openPinModal: (data: PinModalData) => void;
   closePinModal: () => void;
@@ -42,6 +52,7 @@ const ModalContext = createContext<ModalContextType | undefined>(undefined);
 
 export const ModalProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [quickViewItem, setQuickViewItem] = useState<ContentItem | null>(null);
+  const [jikanPreviewItem, setJikanPreviewItem] = useState<ContentItem | null>(null);
   const [shareData, setShareData] = useState<ShareModalData | null>(null);
   const [trailerData, setTrailerData] = useState<TrailerModalData | null>(null);
   const [pinData, setPinData] = useState<PinModalData | null>(null);
@@ -49,10 +60,17 @@ export const ModalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const openQuickView = useCallback((item: ContentItem) => setQuickViewItem(item), []);
   const closeQuickView = useCallback(() => setQuickViewItem(null), []);
 
+  const openJikanPreview = useCallback((item: ContentItem) => setJikanPreviewItem(item), []);
+  const closeJikanPreview = useCallback(() => setJikanPreviewItem(null), []);
+
   const openShare = useCallback((data: ShareModalData) => setShareData(data), []);
   const closeShare = useCallback(() => setShareData(null), []);
 
-  const openTrailer = useCallback((videoKey: string, title: string) => setTrailerData({ videoKey, title }), []);
+  const openTrailer = useCallback(
+    (videoKey: string, title: string, meta?: TrailerModalMeta) =>
+      setTrailerData({ videoKey, title, ...(meta || {}) }),
+    []
+  );
   const closeTrailer = useCallback(() => setTrailerData(null), []);
 
   const openPinModal = useCallback((data: PinModalData) => setPinData(data), []);
@@ -61,11 +79,14 @@ export const ModalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   const contextValue = useMemo(
     () => ({
       quickViewItem,
+      jikanPreviewItem,
       shareData,
       trailerData,
       pinData,
       openQuickView,
       closeQuickView,
+      openJikanPreview,
+      closeJikanPreview,
       openShare,
       closeShare,
       openTrailer,
@@ -75,11 +96,14 @@ export const ModalProvider: React.FC<{ children: React.ReactNode }> = ({ childre
     }),
     [
       quickViewItem,
+      jikanPreviewItem,
       shareData,
       trailerData,
       pinData,
       openQuickView,
       closeQuickView,
+      openJikanPreview,
+      closeJikanPreview,
       openShare,
       closeShare,
       openTrailer,

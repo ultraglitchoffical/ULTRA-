@@ -12,8 +12,11 @@ import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel'
 import { ScrollToTop } from '../components/ui/ScrollToTop';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useAuth } from '../context/AuthContext';
+import { useUserData } from '../context/UserDataContext';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
 import { filterCatalogForPolicy, isPolicyRestricted } from '../services/classification/contentPolicyEnforcer';
+import { animeDetectionService } from '../services/anime/animeDetectionService';
+import { rerankWithDiversity, scoreContentItemForUser } from '../services/personalizationEngine';
 
 export const TVShowsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
   usePageSEO({
@@ -27,7 +30,8 @@ export const TVShowsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     ]
   });
 
-  const { activeAgePolicy } = useAuth();
+  const { activeAgePolicy, activeProfile } = useAuth();
+  const { tasteProfile } = useUserData();
   const [popularTV, setPopularTV] = useState<ContentItem[]>([]);
   const [topRatedTV, setTopRatedTV] = useState<ContentItem[]>([]);
   const [airingToday, setAiringToday] = useState<ContentItem[]>([]);
@@ -88,19 +92,30 @@ export const TVShowsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     if (hasMore && extraTVRails.length === 0) {
       setIsLoadingMore(true);
       try {
-        const [animation, comedy, dramaDoc, reality] = await Promise.all([
+        const [animeJa, animation, comedy, dramaDoc, reality] = await Promise.all([
+          api.discover({ mediaType: 'tv', genreId: 16, language: 'ja', sortBy: 'popularity.desc' }),
           api.discover({ mediaType: 'tv', genreId: 16, sortBy: 'popularity.desc' }), // Animated series / Anime
           api.discover({ mediaType: 'tv', genreId: 35, sortBy: 'popularity.desc' }), // TV Comedies
           api.discover({ mediaType: 'tv', genreId: 18, sortBy: 'vote_average.desc' }), // Prestige Drama
           api.discover({ mediaType: 'tv', genreId: 10764, sortBy: 'popularity.desc' }) // Reality & Lifestyle
         ]);
 
+        const seenAnime = new Set<number>();
+        const confirmedAnimeSeries = [...animeJa, ...animation].filter((entry) => {
+          if (seenAnime.has(entry.id)) return false;
+          if (animeDetectionService.detectFromItem(entry).classification === 'anime') {
+            seenAnime.add(entry.id);
+            return true;
+          }
+          return false;
+        });
+
         setExtraTVRails([
           {
             id: 'anime_shows',
-            title: 'Anime & Animated Series Sagas',
-            subtitle: 'Iconic shonen, seinen masterpieces, and visual storytelling',
-            items: animation,
+            title: 'Anime Series Sagas',
+            subtitle: 'Detected Japanese anime series — Wave server ready',
+            items: confirmedAnimeSeries.length > 0 ? confirmedAnimeSeries : animation,
             variant: 'poster'
           },
           {
@@ -179,6 +194,34 @@ export const TVShowsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     [extraTVRails, activeAgePolicy, extraPolicy.classificationLookup, extraPolicy.isCheckingPolicy]
   );
 
+  const personalizedSeriesPicks = useMemo(() => {
+    if (tasteProfile.personalizationSettings?.enabled === false || tasteProfile.totalSignalsCount === 0) {
+      return [];
+    }
+    const watchedKeys = new Set<string>(tasteProfile.watchedTitleKeys || []);
+    const seen = new Set<number>();
+    const candidates = filterCatalogForPolicy(
+      [...popularTV, ...topRatedTV, ...airingToday, ...sciFiTV, ...crimeTV],
+      activeAgePolicy,
+      basePolicy.classificationLookup
+    ).filter((it) => {
+      if (!it || !it.id || seen.has(it.id)) return false;
+      seen.add(it.id);
+      if (tasteProfile.notInterestedTitles?.includes(it.id)) return false;
+      if (watchedKeys.has(`tv:${it.tmdbId || it.id}`)) return false;
+      return true;
+    });
+
+    const scored = candidates
+      .map((item) => ({
+        item,
+        score: scoreContentItemForUser(item, tasteProfile, 'tv_hub')
+      }))
+      .sort((a, b) => b.score - a.score);
+
+    return rerankWithDiversity(scored, { limit: 15, lambda: 0.72 });
+  }, [popularTV, topRatedTV, airingToday, sciFiTV, crimeTV, activeAgePolicy, basePolicy.classificationLookup, tasteProfile]);
+
   if (isLoading || (isPolicyRestricted(activeAgePolicy) && basePolicy.isCheckingPolicy)) {
     return (
       <div className="min-h-screen pb-20 space-y-6">
@@ -193,12 +236,24 @@ export const TVShowsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     <div className="min-h-screen pb-24 space-y-4 bg-transparent overflow-x-hidden relative">
       {/* Featured TV Spotlight */}
       {filteredPopularTV.length > 0 && (
-        <div className="relative z-10 -mt-2 sm:-mt-4">
+        <div className="relative z-10 -mt-2 sm:-mt-4 -mb-4 sm:-mb-8">
           <HeroBanner
             items={filteredPopularTV}
             onNavigate={onNavigate}
           />
         </div>
+      )}
+
+      {/* Personalised Series & Anime Row */}
+      {personalizedSeriesPicks.length >= 4 && (
+        <ContentRow
+          title={activeProfile ? `Series & Anime Picked For ${activeProfile.displayName || activeProfile.name}` : 'Series & Anime Picked For You'}
+          subtitle="Episodic shows and anime series tailored to your unified taste profile"
+          items={personalizedSeriesPicks}
+          variant="poster"
+          seeAllPath="/discover?mediaType=tv"
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* Popular TV Shows */}

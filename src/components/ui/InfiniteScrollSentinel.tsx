@@ -48,9 +48,7 @@ export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
     }
 
     return () => {
-      if (currentTarget) {
-        observer.unobserve(currentTarget);
-      }
+      observer.disconnect();
     };
   }, [autoScroll, hasMore, isLoadingMore, onLoadMore]);
 
@@ -64,7 +62,7 @@ export const InfiniteScrollSentinel: React.FC<InfiniteScrollSentinelProps> = ({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, scale: 0.96 }}
             transition={{ duration: MOTION_DURATIONS.NORMAL, ease: EASINGS.smoothOut }}
-            className="flex flex-col items-center gap-3.5 gpu-render"
+            className="flex flex-col items-center gap-3.5"
           >
             {/* Luminous Animated Pill Dock */}
             <div className="flex items-center gap-3 px-5 py-2.5 rounded-2xl bg-white/[0.08] border border-white/20 backdrop-blur-xl shadow-[0_0_25px_rgba(255,255,255,0.12)]">

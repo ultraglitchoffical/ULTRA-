@@ -381,7 +381,7 @@ export function formatRemainingTime(currentTime: number, duration: number): stri
   const hours = Math.floor(totalMins / 60);
   const mins = totalMins % 60;
   if (hours > 0) {
-    return mins > 0 ? `${hours}h ${mins}m left` : `${hours}h left`;
+    return mins > 0 ? `${hours}hr ${mins}m left` : `${hours}hr left`;
   }
   return `${totalMins}m left`;
 }

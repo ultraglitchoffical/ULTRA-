@@ -1,174 +1,283 @@
-// ULTRA+ Cinematic Hero Atmosphere Background Engine
-// Dedicated, reusable background atmosphere component synchronized directly with the active Hero Banner.
-// Renders extracted color mesh layers, soft diffused artwork wash, and smooth vertical atmospheric falloff.
+// ULTRA+ Global Full-Page Dynamic Cinematic Background Renderer
+// Renders the user's configured default Background Appearance (Dark Grey / Charcoal default)
+// whenever no artwork is active or artwork fails to load, while smoothly layering dynamic
+// artwork curtains and extracted color washes on top during title browsing / hover / trailers.
 
-import React, { useMemo, useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
-import { useHeroAtmosphere } from '../../context/HeroAtmosphereContext';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { toAmbientImageSrc, useHeroAtmosphere } from '../../context/HeroAtmosphereContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useUserData } from '../../context/UserDataContext';
+import { usePerformanceProfile } from '../../utils/performance';
+import { resolveBackgroundStyle } from '../../lib/backgroundPresets';
+
+const MAX_DECODED_IMAGE_CACHE = 48;
+const decodedAmbientCache = new Set<string>();
+
+function rememberDecodedUrl(url: string) {
+  if (!url) return;
+  if (decodedAmbientCache.has(url)) return;
+  if (decodedAmbientCache.size >= MAX_DECODED_IMAGE_CACHE) {
+    const oldest = decodedAmbientCache.values().next().value;
+    if (oldest) decodedAmbientCache.delete(oldest);
+  }
+  decodedAmbientCache.add(url);
+}
+
+interface DualImageState {
+  slotA: string;
+  slotB: string;
+  activeSlot: 'A' | 'B';
+  hasLoadedPhoto: boolean;
+}
 
 export const HeroAtmosphereBackground: React.FC = () => {
-  const { currentAtmosphere, isAtmosphereActive, scrollOpacity } = useHeroAtmosphere();
+  const { currentAtmosphere, activeLayer } = useHeroAtmosphere();
   const { themeMode } = useTheme();
+  const { preferences } = useUserData();
+  const { effectiveProfile, snapshot } = usePerformanceProfile();
   const isLight = themeMode === 'white' || themeMode === 'pearl';
 
-  // Detect prefers-reduced-motion preference for accessibility
-  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const requestTokenRef = useRef(0);
 
-  useEffect(() => {
-    const mediaQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
-    setPrefersReducedMotion(mediaQuery.matches);
+  const primaryAmbientUrl = useMemo(
+    () => toAmbientImageSrc(currentAtmosphere?.backdropUrl),
+    [currentAtmosphere?.backdropUrl]
+  );
+  const fallbackPosterUrl = useMemo(
+    () => toAmbientImageSrc(currentAtmosphere?.posterUrl),
+    [currentAtmosphere?.posterUrl]
+  );
 
-    const handler = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
-    if (mediaQuery.addEventListener) {
-      mediaQuery.addEventListener('change', handler);
-      return () => mediaQuery.removeEventListener('change', handler);
-    } else {
-      mediaQuery.addListener(handler);
-      return () => mediaQuery.removeListener(handler);
+  const [slots, setSlots] = useState<DualImageState>(() => {
+    const initialUrl = primaryAmbientUrl || fallbackPosterUrl || '';
+    if (initialUrl && decodedAmbientCache.has(initialUrl)) {
+      return { slotA: initialUrl, slotB: '', activeSlot: 'A', hasLoadedPhoto: true };
     }
-  }, []);
+    return { slotA: initialUrl, slotB: '', activeSlot: 'A', hasLoadedPhoto: false };
+  });
+
+  const canRenderPhotos = effectiveProfile !== 'low-resource' && !snapshot.saveData;
+
+  // Dual-buffer preloading & race-safe crossfade controller
+  useEffect(() => {
+    const targetUrl = primaryAmbientUrl || fallbackPosterUrl;
+    if (!canRenderPhotos || !targetUrl) {
+      setSlots((prev) => (prev.hasLoadedPhoto ? { ...prev, hasLoadedPhoto: false } : prev));
+      return;
+    }
+
+    const token = ++requestTokenRef.current;
+
+    const commitUrl = (resolvedUrl: string) => {
+      if (requestTokenRef.current !== token) return;
+      rememberDecodedUrl(resolvedUrl);
+      setSlots((prev) => {
+        const currentVisibleUrl = prev.activeSlot === 'A' ? prev.slotA : prev.slotB;
+        if (currentVisibleUrl === resolvedUrl && prev.hasLoadedPhoto) {
+          return prev;
+        }
+        if (prev.activeSlot === 'A') {
+          return {
+            slotA: prev.slotA,
+            slotB: resolvedUrl,
+            activeSlot: 'B',
+            hasLoadedPhoto: true
+          };
+        }
+        return {
+          slotA: resolvedUrl,
+          slotB: prev.slotB,
+          activeSlot: 'A',
+          hasLoadedPhoto: true
+        };
+      });
+    };
+
+    if (decodedAmbientCache.has(targetUrl)) {
+      commitUrl(targetUrl);
+      return;
+    }
+
+    let cancelled = false;
+    const loadCandidate = (url: string, allowPosterFallback: boolean) => {
+      const img = new Image();
+      img.decoding = 'async';
+      img.referrerPolicy = 'no-referrer';
+
+      const cleanup = () => {
+        img.onload = null;
+        img.onerror = null;
+      };
+
+      img.onload = () => {
+        cleanup();
+        if (cancelled || requestTokenRef.current !== token) return;
+        commitUrl(url);
+      };
+
+      img.onerror = () => {
+        cleanup();
+        if (cancelled || requestTokenRef.current !== token) return;
+        if (allowPosterFallback && fallbackPosterUrl && fallbackPosterUrl !== url) {
+          loadCandidate(fallbackPosterUrl, false);
+          return;
+        }
+        setSlots((prev) => (prev.hasLoadedPhoto ? { ...prev, hasLoadedPhoto: false } : prev));
+      };
+
+      img.src = url;
+    };
+
+    loadCandidate(targetUrl, Boolean(fallbackPosterUrl && fallbackPosterUrl !== targetUrl));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [primaryAmbientUrl, fallbackPosterUrl, canRenderPhotos]);
+
+  const baseAppearanceStyle = useMemo(
+    () =>
+      resolveBackgroundStyle(
+        preferences?.backgroundAppearance || 'charcoal',
+        preferences?.customBackgroundGradient,
+        isLight
+      ),
+    [preferences?.backgroundAppearance, preferences?.customBackgroundGradient, isLight]
+  );
+
+  const hasDynamicTitlePhoto = Boolean(
+    canRenderPhotos &&
+    slots.hasLoadedPhoto &&
+    currentAtmosphere &&
+    (currentAtmosphere.backdropUrl || currentAtmosphere.posterUrl)
+  );
 
   const palette = currentAtmosphere?.palette;
 
-  // Calculate atmospheric gradients derived from active hero palette
   const meshGradients = useMemo(() => {
-    if (!palette) return null;
-
-    const secondary = palette.secondary;
-    const accent = palette.accent;
+    if (!hasDynamicTitlePhoto || !palette) return null;
+    const secondaryRgb = palette.secondary.replace('rgb(', '').replace(')', '');
+    const accentRgb = palette.accent.replace('rgb(', '').replace(')', '');
 
     return {
-      // Primary upper atmosphere radial bloom
-      spot1: `radial-gradient(ellipse 90% 70% at 50% 0%, ${palette.glowRgba} 0%, ${palette.ambientRgba} 55%, transparent 90%)`,
-      // Secondary right ambient accent bloom
-      spot2: `radial-gradient(ellipse 65% 55% at 85% 15%, rgba(${secondary.replace('rgb(', '').replace(')', '')}, ${isLight ? '0.24' : '0.60'}) 0%, transparent 80%)`,
-      // Tertiary left ambient fill bloom
-      spot3: `radial-gradient(ellipse 60% 50% at 15% 25%, rgba(${accent.replace('rgb(', '').replace(')', '')}, ${isLight ? '0.18' : '0.45'}) 0%, transparent 75%)`,
-      // Vertical falloff wash extending down the page
-      subtleBase: isLight
-        ? `linear-gradient(180deg, rgba(255, 255, 255, 0.4) 0%, rgba(255, 255, 255, 0.85) 55%, var(--ultra-bg-primary) 100%)`
-        : `linear-gradient(180deg, ${palette.deepRgba} 0%, rgba(6, 7, 9, 0.2) 50%, rgba(6, 7, 9, 0) 100%)`
+      spot1: `radial-gradient(ellipse 95% 75% at 62% 16%, ${palette.glowRgba} 0%, ${palette.ambientRgba} 52%, transparent 88%)`,
+      spot2: `radial-gradient(ellipse 75% 65% at 14% 58%, rgba(${accentRgb}, ${isLight ? '0.24' : '0.42'}) 0%, transparent 78%)`,
+      spot3: `radial-gradient(ellipse 85% 70% at 78% 86%, rgba(${secondaryRgb}, ${isLight ? '0.22' : '0.52'}) 0%, transparent 82%)`
     };
-  }, [palette, isLight]);
+  }, [hasDynamicTitlePhoto, palette, isLight]);
 
-  if (!isAtmosphereActive || !currentAtmosphere) {
-    return null;
-  }
+  const isTrailerOrInteraction = activeLayer === 'trailer' || activeLayer === 'interaction';
+  const isDetail = currentAtmosphere?.source === 'detail';
 
-  const transitionDuration = prefersReducedMotion ? 0.2 : 1.0;
+  const photoOpacity = !hasDynamicTitlePhoto
+    ? 0
+    : isLight
+    ? (isTrailerOrInteraction ? 0.42 : 0.36)
+    : isTrailerOrInteraction
+    ? 0.94
+    : isDetail
+    ? 0.9
+    : 0.86;
+
+  const photoFilter = isLight
+    ? 'blur(18px) saturate(1.26) brightness(1.06)'
+    : isTrailerOrInteraction || isDetail
+    ? 'blur(16px) saturate(1.40) brightness(0.76) contrast(1.06)'
+    : 'blur(18px) saturate(1.34) brightness(0.68) contrast(1.04)';
+
+  const transitionCss = snapshot.reducedMotion
+    ? 'none'
+    : 'opacity 420ms cubic-bezier(0.22, 1, 0.36, 1)';
 
   return (
     <div
-      className="fixed inset-0 pointer-events-none -z-10 overflow-hidden select-none"
+      ref={containerRef}
+      data-atmosphere-layer={activeLayer}
+      data-atmosphere-id={currentAtmosphere?.id !== undefined ? String(currentAtmosphere.id) : 'none'}
+      data-atmosphere-title={currentAtmosphere?.title || ''}
+      data-background-appearance={preferences?.backgroundAppearance || 'charcoal'}
+      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
       style={{
-        opacity: scrollOpacity,
-        transition: prefersReducedMotion ? 'none' : 'opacity 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
+        contain: 'strict',
+        backgroundColor: baseAppearanceStyle.backgroundColor,
+        backgroundImage: baseAppearanceStyle.backgroundImage
       }}
       aria-hidden="true"
     >
-      {/* 1. Base Foundation */}
-      <div
-        className="absolute inset-0 -z-20"
-        style={{ backgroundColor: isLight ? 'var(--ultra-bg-primary)' : '#060709' }}
-      />
+      {/* 1. Dynamic Title Palette Wash (Only visible when title artwork is active & loaded; otherwise shows configured Background Appearance) */}
+      {meshGradients && (
+        <div
+          className={`absolute inset-0 ${isLight ? 'opacity-48' : 'opacity-88'}`}
+          style={{
+            backgroundImage: `${meshGradients.spot1}, ${meshGradients.spot2}, ${meshGradients.spot3}`,
+            transition: snapshot.reducedMotion ? 'none' : 'opacity 420ms ease-out'
+          }}
+        />
+      )}
 
-      {/* 2. Hero Color Mesh & Diffused Artwork Layers (Masked for seamless falloff) */}
-      <div
-        className={`absolute inset-0 w-full h-full transform-gpu ${isLight ? 'opacity-25' : 'opacity-100'}`}
-        style={{
-          maskImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 1) 40%, rgba(0, 0, 0, 0.6) 75%, rgba(0, 0, 0, 0) 100%)',
-          WebkitMaskImage: 'linear-gradient(to bottom, rgba(0, 0, 0, 1) 0%, rgba(0, 0, 0, 1) 40%, rgba(0, 0, 0, 0.6) 75%, rgba(0, 0, 0, 0) 100%)'
-        }}
-      >
-        <AnimatePresence mode="sync">
-          {meshGradients && (
-            <motion.div
-              key={`mesh-${currentAtmosphere.id}`}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: transitionDuration, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-0 w-full h-full transform-gpu"
-            >
-              {/* Top Center Dominant Hero Color Glow */}
-              <div
-                className="absolute inset-0 w-full h-full"
-                style={{ background: meshGradients.spot1 }}
-              />
-
-              {/* Top Right Atmospheric Accent */}
-              <div
-                className="absolute inset-0 w-full h-full"
-                style={{ background: meshGradients.spot2 }}
-              />
-
-              {/* Top Left Atmospheric Fill */}
-              <div
-                className="absolute inset-0 w-full h-full"
-                style={{ background: meshGradients.spot3 }}
-              />
-
-              {/* Vertical Base Tint extending into lower page content */}
-              <div
-                className="absolute inset-0 w-full h-full"
-                style={{ background: meshGradients.subtleBase }}
-              />
-            </motion.div>
+      {/* 2. Dual-Buffer Quarter-Resolution Blurred Photographic Curtain */}
+      {canRenderPhotos && (
+        <div
+          className="absolute left-1/2 top-1/2 w-[25%] h-[25%] transform-gpu"
+          style={{
+            transform: 'translate3d(-50%, -50%, 0) scale(4.72)'
+          }}
+        >
+          {slots.slotA && (
+            <img
+              src={slots.slotA}
+              alt=""
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-[56%_24%] transform-gpu"
+              style={{
+                filter: photoFilter,
+                opacity: hasDynamicTitlePhoto && slots.activeSlot === 'A' ? photoOpacity : 0,
+                transition: transitionCss,
+                willChange: 'opacity'
+              }}
+            />
           )}
-        </AnimatePresence>
+          {slots.slotB && (
+            <img
+              src={slots.slotB}
+              alt=""
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover object-[56%_24%] transform-gpu"
+              style={{
+                filter: photoFilter,
+                opacity: hasDynamicTitlePhoto && slots.activeSlot === 'B' ? photoOpacity : 0,
+                transition: transitionCss,
+                willChange: 'opacity'
+              }}
+            />
+          )}
+        </div>
+      )}
 
-        {/* Diffused Hero Artwork Wash */}
-        {!isLight && (
-          <div className="absolute inset-0 w-full h-full overflow-hidden">
-            <AnimatePresence mode="sync">
-              {currentAtmosphere.backdropUrl && (
-                <motion.div
-                  key={`diffused-${currentAtmosphere.id}`}
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 0.42 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: transitionDuration, ease: [0.22, 1, 0.36, 1] }}
-                  className="absolute -inset-12 bg-cover bg-center blur-[40px] opacity-30 brightness-105 saturate-120 transform-gpu"
-                  style={{
-                    backgroundImage: `url(${currentAtmosphere.backdropUrl})`,
-                    backgroundPosition: 'center 20%'
-                  }}
-                />
-              )}
-            </AnimatePresence>
-          </div>
-        )}
-      </div>
-
-      {/* 3. Gradual Atmospheric Fall-off Linear Gradient Overlay */}
-      <div
-        className="absolute inset-0 pointer-events-none"
-        style={{
-          background: isLight
-            ? 'linear-gradient(to bottom, transparent 0%, rgba(255, 255, 255, 0.55) 45%, var(--ultra-bg-primary) 90%)'
-            : 'linear-gradient(to bottom, transparent 0%, transparent 25%, rgba(6, 7, 9, 0.3) 50%, rgba(6, 7, 9, 0.85) 80%, rgba(6, 7, 9, 1) 100%)'
-        }}
-      />
-
-      {/* 5. Edge Softening Vignettes */}
-      <div
-        className="absolute inset-y-0 left-0 w-20 sm:w-40 pointer-events-none"
-        style={{
-          background: isLight
-            ? 'linear-gradient(to right, var(--ultra-bg-primary), transparent)'
-            : 'linear-gradient(to right, rgba(6, 7, 9, 0.5), transparent)'
-        }}
-      />
-      <div
-        className="absolute inset-y-0 right-0 w-20 sm:w-40 pointer-events-none"
-        style={{
-          background: isLight
-            ? 'linear-gradient(to left, var(--ultra-bg-primary), transparent)'
-            : 'linear-gradient(to left, rgba(6, 7, 9, 0.5), transparent)'
-        }}
-      />
+      {/* 3. Subtle Contrast Scrim Only When Dynamic Title Artwork Is Active */}
+      {hasDynamicTitlePhoto && (
+        <>
+          <div
+            className="absolute inset-0"
+            style={{
+              background: isLight
+                ? 'radial-gradient(ellipse 118% 95% at 52% 38%, rgba(255,255,255,0.42) 0%, rgba(255,255,255,0.68) 72%, rgba(247,248,250,0.82) 100%)'
+                : 'radial-gradient(ellipse 118% 95% at 54% 38%, rgba(6,7,9,0.12) 0%, rgba(6,7,9,0.32) 66%, rgba(6,7,9,0.52) 100%)'
+            }}
+          />
+          <div
+            className="absolute inset-0"
+            style={{
+              background: isLight
+                ? 'linear-gradient(180deg, rgba(255,255,255,0.34) 0%, rgba(255,255,255,0.52) 52%, rgba(248,250,252,0.68) 100%)'
+                : 'linear-gradient(180deg, rgba(6,7,9,0.14) 0%, rgba(6,7,9,0.28) 48%, rgba(6,7,9,0.40) 100%)'
+            }}
+          />
+        </>
+      )}
     </div>
   );
 };
-

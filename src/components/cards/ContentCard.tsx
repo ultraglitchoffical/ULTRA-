@@ -1,17 +1,19 @@
-import React, { useState } from 'react';
-import { motion } from 'motion/react';
+import React, { useState, useEffect } from 'react';
 import { Play, Plus, Check, Heart, Film, Tv, X, ListOrdered, Sparkles, Star } from 'lucide-react';
 import { ContentItem, WatchProgress } from '../../types/index';
 import { useUserData } from '../../context/UserDataContext';
-import { useModal } from '../../context/ModalContext';
 import { CertificationBadge } from '../ui/CertificationBadge';
-import { useDeviceCapability, getOptimizedImageUrl } from '../../utils/performance';
-import { EASINGS, MOTION_DURATIONS } from '../../utils/motion';
+import { usePerformanceProfile, useBackdropQuality, getOptimizedImageUrl, recordBackdropLoadMetric } from '../../utils/performance';
 import { useTmdbScore } from '../../hooks/useTmdbScore';
 import { useClassification } from '../../hooks/useCertification';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useAtmosphereActions } from '../../context/HeroAtmosphereContext';
+import { useModal } from '../../context/ModalContext';
+import { useToast } from '../../context/ToastContext';
+import { smartTvService } from '../../services/smartTvService';
 import { formatPlaybackTime } from '../../services/playback/PlaybackProgressResolver';
+import { resolveJikanItemToTmdb } from '../../services/anime/jikanTmdbMappingService';
 
 interface ContentCardProps {
   item: ContentItem;
@@ -19,6 +21,7 @@ interface ContentCardProps {
   progress?: WatchProgress;
   onNavigate?: (path: string) => void;
   tabIndex?: number;
+  tvFocusKey?: string;
 }
 
 const ContentCardComponent: React.FC<ContentCardProps> = ({
@@ -26,7 +29,8 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
   variant = 'poster',
   progress,
   onNavigate,
-  tabIndex
+  tabIndex,
+  tvFocusKey
 }) => {
   const {
     isInMyList,
@@ -40,36 +44,104 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
     removeFromWatchQueue
   } = useUserData();
   const { activeAgePolicy } = useAuth();
-  const { openQuickView, openShare } = useModal();
-  const { isDesktop, reducedMotion } = useDeviceCapability();
+  const { effectiveProfile, snapshot } = usePerformanceProfile();
+  const { resolvedQuality } = useBackdropQuality();
+  const isDesktop = snapshot.isDesktop;
+  const reducedMotion = snapshot.reducedMotion;
   const { themeMode } = useTheme();
+  const { openJikanPreview } = useModal();
+  const { showToast } = useToast();
   const isLight = themeMode === 'white' || themeMode === 'pearl';
   const [imageError, setImageError] = useState(false);
 
-  const inList = isInMyList(item.id);
-  const inQueue = isInWatchQueue(item.id, item.type);
-  const fav = isFavorite(item.id);
+  const resolvedPositiveId = item.tmdbId && item.tmdbId > 0 ? item.tmdbId : item.id > 0 ? item.id : undefined;
+  const inList = resolvedPositiveId ? isInMyList(resolvedPositiveId) : false;
+  const inQueue = resolvedPositiveId ? isInWatchQueue(resolvedPositiveId, item.type) : false;
+  const fav = resolvedPositiveId ? isFavorite(resolvedPositiveId) : false;
 
   const isEpisodeCard = variant === 'continueWatching' && item.type === 'tv';
-  const liveScore = useTmdbScore(item.tmdbId || item.id, item.type, item.rating, item.voteCount);
+  const liveScore = useTmdbScore(resolvedPositiveId, item.type, item.rating, item.voteCount);
   const { classification: cardClassification, certification: cert } = useClassification(
     item.type,
-    item.tmdbId || item.id,
+    resolvedPositiveId,
     activeAgePolicy.ratingRegion,
     item.classification,
     item.certification || item.contentRating,
-    { isEpisodeView: isEpisodeCard }
+    { isEpisodeView: isEpisodeCard, skipFetch: !resolvedPositiveId }
   );
 
   const isLandscape = variant === 'landscape' || variant === 'continueWatching';
   const rawImageUrl = isLandscape
     ? (item.backdropPath || item.posterPath)
     : (item.posterPath || item.backdropPath);
-  const imageUrl = getOptimizedImageUrl(rawImageUrl, isLandscape ? 'backdrop' : 'poster');
+  const imageUrl = getOptimizedImageUrl(rawImageUrl, isLandscape ? 'backdrop' : 'poster', resolvedQuality);
 
-  const innerButtonTabIndex = tabIndex === -1 ? -1 : 0;
+  useEffect(() => {
+    setImageError(false);
+  }, [imageUrl]);
 
-  const navigateToCardTarget = () => {
+  const { setInteractionAtmosphere, clearInteractionAtmosphere } = useAtmosphereActions();
+  const [isTvMode, setIsTvMode] = useState(() => smartTvService.isTvModeActive());
+
+  useEffect(() => {
+    return smartTvService.subscribe((active) => {
+      setIsTvMode(active);
+    });
+  }, []);
+
+  const interactionKey = tvFocusKey || `card-${item.type}-${item.tmdbId || item.id}`;
+
+  const activateCardAtmosphere = React.useCallback(() => {
+    const backdropSource = item.backdropPath || item.posterPath || '';
+    const posterSource = item.posterPath || '';
+    const atmosphereBackdropUrl = backdropSource ? getOptimizedImageUrl(backdropSource, 'ambient', resolvedQuality) : '';
+    const atmospherePosterUrl = posterSource ? getOptimizedImageUrl(posterSource, 'poster', resolvedQuality) : '';
+    if (!atmosphereBackdropUrl && !atmospherePosterUrl) return;
+    setInteractionAtmosphere(
+      {
+        id: item.tmdbId || item.id,
+        title: item.title,
+        mediaType: item.type,
+        backdropUrl: atmosphereBackdropUrl,
+        posterUrl: atmospherePosterUrl,
+        source: 'interaction'
+      },
+      interactionKey
+    );
+  }, [
+    item.backdropPath,
+    item.posterPath,
+    item.tmdbId,
+    item.id,
+    item.title,
+    item.type,
+    resolvedQuality,
+    interactionKey,
+    setInteractionAtmosphere
+  ]);
+
+  useEffect(() => {
+    return () => {
+      clearInteractionAtmosphere(interactionKey);
+    };
+  }, [interactionKey, clearInteractionAtmosphere]);
+
+  const innerButtonTabIndex = isTvMode || tabIndex === -1 ? -1 : 0;
+
+  const resolveBridgeItem = async (): Promise<ContentItem | null> => {
+    if (resolvedPositiveId) {
+      return { ...item, id: resolvedPositiveId, tmdbId: item.tmdbId || resolvedPositiveId };
+    }
+    if (item.malId) {
+      const match = await resolveJikanItemToTmdb(item);
+      if (match) {
+        return { ...item, id: match.tmdbId, tmdbId: match.tmdbId, type: match.type };
+      }
+    }
+    return null;
+  };
+
+  const navigateToCardTarget = async () => {
     if (!onNavigate) return;
     if (variant === 'continueWatching' && progress) {
       const providerQuery = `?provider=${encodeURIComponent(progress.providerId || 'cinesrc')}`;
@@ -78,25 +150,38 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       } else {
         onNavigate(`/watch/movie/${progress.tmdbId}${providerQuery}`);
       }
-    } else {
-      onNavigate(`/${item.type}/${item.id}`);
+      return;
+    }
+
+    if (resolvedPositiveId) {
+      onNavigate(`/${item.type}/${resolvedPositiveId}`);
+      return;
+    }
+
+    if (item.malId) {
+      const match = await resolveJikanItemToTmdb(item);
+      if (match) {
+        onNavigate(`/${match.type}/${match.tmdbId}`);
+      } else {
+        openJikanPreview(item);
+      }
     }
   };
 
   const handleCardClick = (e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest('button')) return;
-    navigateToCardTarget();
+    void navigateToCardTarget();
   };
 
   const handleCardKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.target !== e.currentTarget) return;
     if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
-      navigateToCardTarget();
+      void navigateToCardTarget();
     }
   };
 
-  const handlePlayClick = (e: React.MouseEvent) => {
+  const handlePlayClick = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (!onNavigate) return;
     if (variant === 'continueWatching' && progress) {
@@ -106,33 +191,64 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       } else {
         onNavigate(`/watch/movie/${progress.tmdbId}${providerQuery}`);
       }
-    } else if (item.type === 'tv') {
-      onNavigate(`/watch/tv/${item.id}/1/1`);
-    } else {
-      onNavigate(`/watch/movie/${item.id}`);
+      return;
+    }
+
+    if (resolvedPositiveId) {
+      if (item.type === 'tv') {
+        onNavigate(`/watch/tv/${resolvedPositiveId}/1/1`);
+      } else {
+        onNavigate(`/watch/movie/${resolvedPositiveId}`);
+      }
+      return;
+    }
+
+    if (item.malId) {
+      const match = await resolveJikanItemToTmdb(item);
+      if (match) {
+        onNavigate(match.type === 'tv' ? `/watch/tv/${match.tmdbId}/1/1` : `/watch/movie/${match.tmdbId}`);
+      } else {
+        openJikanPreview(item);
+        showToast('No verified TMDB stream source matched yet — showing MyAnimeList details.', 'info');
+      }
     }
   };
 
-  const handleListToggle = (e: React.MouseEvent) => {
+  const handleListToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (inList) {
-      removeFromMyList(item.id);
+    const bridged = await resolveBridgeItem();
+    if (!bridged) {
+      showToast('This MAL title is not matched to TMDB yet for My List sync.', 'info');
+      return;
+    }
+    if (isInMyList(bridged.id)) {
+      removeFromMyList(bridged.id);
     } else {
-      addToMyList(item);
+      addToMyList(bridged);
     }
   };
 
-  const handleFavToggle = (e: React.MouseEvent) => {
+  const handleFavToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    toggleFavorite(item);
+    const bridged = await resolveBridgeItem();
+    if (!bridged) {
+      showToast('This MAL title is not matched to TMDB yet for Favorites sync.', 'info');
+      return;
+    }
+    toggleFavorite(bridged);
   };
 
-  const handleQueueToggle = (e: React.MouseEvent) => {
+  const handleQueueToggle = async (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (inQueue) {
-      removeFromWatchQueue(item.id);
+    const bridged = await resolveBridgeItem();
+    if (!bridged) {
+      showToast('This MAL title is not matched to TMDB yet for Watch Queue sync.', 'info');
+      return;
+    }
+    if (isInWatchQueue(bridged.id, bridged.type)) {
+      removeFromWatchQueue(bridged.id);
     } else {
-      addToWatchQueue(item);
+      addToWatchQueue(bridged);
     }
   };
 
@@ -150,17 +266,45 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
     return `(${count})`;
   };
 
+  const enableHoverLift = isDesktop && !reducedMotion && effectiveProfile !== 'low-resource';
+
   return (
-    <motion.div
-      whileHover={isDesktop && !reducedMotion ? { y: -6, scale: 1.03 } : undefined}
-      transition={{ duration: MOTION_DURATIONS.NORMAL, ease: EASINGS.smoothOut }}
+    <div
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
+      onPointerEnter={(e) => {
+        if (e.pointerType !== 'touch') {
+          activateCardAtmosphere();
+        }
+      }}
+      onPointerLeave={(e) => {
+        if (e.pointerType !== 'touch') {
+          clearInteractionAtmosphere(interactionKey);
+        }
+      }}
+      onPointerDown={(e) => {
+        if (e.pointerType === 'touch') {
+          activateCardAtmosphere();
+        }
+      }}
+      onFocus={activateCardAtmosphere}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          clearInteractionAtmosphere(interactionKey);
+        }
+      }}
       data-arrow-item="true"
+      data-tv-card="true"
+      data-tv-content-id={String(item.tmdbId || item.id)}
+      data-tv-content-type={item.type}
+      data-tv-focus-key={tvFocusKey || `card-${item.type}-${item.tmdbId || item.id}`}
       tabIndex={tabIndex ?? 0}
       role="group"
       aria-label={`${item.title}${item.year ? ` (${item.year})` : ''}, ${item.type === 'tv' ? 'TV Series' : 'Movie'}`}
-      className={`group/card relative select-none rounded-[18px] sm:rounded-[20px] overflow-hidden border cursor-pointer transition-all duration-300 gpu-render focus-visible:outline-none focus-visible:ring-2 ${
+      style={{ contain: 'layout style' }}
+      className={`group/card relative select-none rounded-[18px] sm:rounded-[20px] overflow-hidden border cursor-pointer transition-[transform,border-color,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 ${
+        enableHoverLift ? 'hover:-translate-y-1.5 hover:scale-[1.02]' : ''
+      } ${
         isLight
           ? 'bg-white border-black/10 hover:border-black/25 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-white shadow-[0_6px_20px_rgba(0,0,0,0.08)] hover:shadow-[0_18px_38px_rgba(0,0,0,0.16)]'
           : 'bg-[#0A0D14] border-white/10 hover:border-white/30 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#060709] shadow-xl hover:shadow-[0_20px_45px_rgba(0,0,0,0.85)]'
@@ -172,9 +316,15 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           src={imageUrl}
           alt={item.title}
           loading="lazy"
+          decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setImageError(true)}
-          className="w-full h-full object-cover transition-transform duration-500 ease-out group-hover/card:scale-105 filter brightness-[0.98] group-hover/card:brightness-100 will-change-transform gpu-transform"
+          onError={() => {
+            if (isLandscape) {
+              recordBackdropLoadMetric({ url: imageUrl, durationMs: 0, success: false });
+            }
+            setImageError(true);
+          }}
+          className="w-full h-full object-cover transition-transform duration-300 ease-out group-hover/card:scale-105"
         />
       ) : (
         <div className={`w-full h-full flex flex-col items-center justify-center p-4 text-center ${
@@ -195,21 +345,21 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       )}
 
       {/* Top Glass Badges (Revealed on Hover or Focus) */}
-      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between z-30 pointer-events-none opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 transition-opacity duration-300">
+      <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between z-30 pointer-events-none opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 transition-opacity duration-200">
         {item.highlightTag ? (
-          <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider backdrop-blur-md border shadow-md flex items-center gap-1 ${
+          <span className={`px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider border shadow-md flex items-center gap-1 ${
             isLight
-              ? 'bg-white/90 text-black border-black/15'
-              : 'bg-black/85 text-amber-300 border-amber-400/30'
+              ? 'bg-white/95 text-black border-black/15'
+              : 'bg-black/90 text-amber-300 border-amber-400/30'
           }`}>
             <Sparkles className={`w-2.5 h-2.5 shrink-0 ${isLight ? 'text-black fill-black' : 'text-amber-300 fill-amber-300'}`} />
             <span className="truncate max-w-[110px]">{item.highlightTag}</span>
           </span>
         ) : (
-          <span className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-md border shadow-md ${
+          <span className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold uppercase tracking-wider border shadow-md ${
             isLight
-              ? 'bg-white/90 text-black border-black/15'
-              : 'bg-black/80 text-slate-200 border-white/20'
+              ? 'bg-white/95 text-black border-black/15'
+              : 'bg-black/85 text-slate-200 border-white/20'
           }`}>
             {item.type === 'tv' ? 'TV SERIES' : 'MOVIE'}
           </span>
@@ -231,6 +381,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           <button
             type="button"
             tabIndex={innerButtonTabIndex}
+            data-tv-skip="true"
             onClick={handleRemoveProgress}
             className={`pointer-events-auto p-1.5 rounded-full transition-all shadow-md active:scale-90 cursor-pointer ${
               isLight
@@ -267,7 +418,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
                 {progress.currentTime >= 5 ? ` • ${formatPlaybackTime(progress.currentTime)}` : ''}
               </p>
             </div>
-            <span className="px-2 py-0.5 rounded-md bg-white/15 backdrop-blur-md border border-white/20 text-[10px] font-mono font-bold text-white shrink-0">
+            <span className="px-2 py-0.5 rounded-md bg-black/80 border border-white/20 text-[10px] font-mono font-bold text-white shrink-0">
               {Math.round(progress.percentage)}%
             </span>
           </div>
@@ -282,7 +433,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       )}
 
       {/* Hover / Focus Information & Controls Stack */}
-      <div className="absolute bottom-0 inset-x-0 p-3 sm:p-3.5 z-20 flex flex-col justify-end space-y-1.5 opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 transition-all duration-300 transform translate-y-2 group-hover/card:translate-y-0 group-focus-within/card:translate-y-0">
+      <div className="absolute bottom-0 inset-x-0 p-3 sm:p-3.5 z-20 flex flex-col justify-end space-y-1.5 opacity-0 group-hover/card:opacity-100 group-focus-within/card:opacity-100 transition-[opacity,transform] duration-300 transform translate-y-2 group-hover/card:translate-y-0 group-focus-within/card:translate-y-0">
         {/* Title Text */}
         <h4 className={`text-sm sm:text-base font-extrabold leading-tight truncate ${
           isLight ? 'text-black' : 'text-white drop-shadow-md'
@@ -348,6 +499,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           <button
             type="button"
             tabIndex={innerButtonTabIndex}
+            data-tv-skip="true"
             onClick={handlePlayClick}
             data-keep-white={isLight ? 'true' : undefined}
             className={`px-4 py-1.5 rounded-full active:scale-[0.96] font-extrabold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -364,6 +516,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           <button
             type="button"
             tabIndex={innerButtonTabIndex}
+            data-tv-skip="true"
             onClick={handleListToggle}
             data-keep-white={isLight && inList ? 'true' : undefined}
             className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-all cursor-pointer ${
@@ -383,6 +536,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           <button
             type="button"
             tabIndex={innerButtonTabIndex}
+            data-tv-skip="true"
             onClick={handleQueueToggle}
             data-keep-white={isLight && inQueue ? 'true' : undefined}
             className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-all cursor-pointer ${
@@ -402,6 +556,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           <button
             type="button"
             tabIndex={innerButtonTabIndex}
+            data-tv-skip="true"
             onClick={handleFavToggle}
             data-keep-white={isLight && fav ? 'true' : undefined}
             className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-all cursor-pointer ${
@@ -419,7 +574,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           </button>
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 };
 

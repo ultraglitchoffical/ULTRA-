@@ -219,7 +219,7 @@ export const CertificationBadge: React.FC<CertificationBadgeProps> = ({
 
     return (
       <span
-        className={`inline-flex items-center gap-1.5 font-mono uppercase select-none transition-all shadow-md border border-black/15 dark:border-white/25 bg-white/90 dark:bg-black/85 backdrop-blur-md text-slate-700 dark:text-slate-300 ${sizeClasses} ${className}`}
+        className={`inline-flex items-center gap-1.5 font-mono uppercase select-none transition-colors shadow-md border border-black/15 dark:border-white/25 bg-white/95 dark:bg-black/85 text-slate-700 dark:text-slate-300 ${sizeClasses} ${className}`}
         title={showTooltip ? explanation : undefined}
         aria-label={explanation}
       >
@@ -256,7 +256,7 @@ export const CertificationBadge: React.FC<CertificationBadgeProps> = ({
 
     return (
       <span
-        className={`inline-flex items-center justify-center gap-1.5 select-none transition-all shadow-md border border-black/15 dark:border-white/25 bg-white/90 dark:bg-black/85 backdrop-blur-md ${containerPadding} ${className}`}
+        className={`inline-flex items-center justify-center gap-1.5 select-none transition-colors shadow-md border border-black/15 dark:border-white/25 bg-white/95 dark:bg-black/85 ${containerPadding} ${className}`}
         title={showTooltip ? explanation : undefined}
         aria-label={`Parental rating: ${cleanCert}${suffixText ? ` (${suffixText})` : ''}. ${explanation}`}
       >
@@ -295,7 +295,7 @@ export const CertificationBadge: React.FC<CertificationBadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center justify-center gap-1.5 font-mono uppercase select-none transition-all shadow-md border border-black/15 dark:border-white/25 bg-white/90 dark:bg-black/85 backdrop-blur-md text-black dark:text-slate-100 ${sizeClasses} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 font-mono uppercase select-none transition-colors shadow-md border border-black/15 dark:border-white/25 bg-white/95 dark:bg-black/85 text-black dark:text-slate-100 ${sizeClasses} ${className}`}
       title={showTooltip ? explanation : undefined}
       aria-label={`Parental rating: ${cleanCert}${suffixText ? ` (${suffixText})` : ''}. ${explanation}`}
     >

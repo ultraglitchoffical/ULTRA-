@@ -307,7 +307,13 @@ export const AdminLegalManager: React.FC = () => {
 
       {/* Review Modal / Drawer */}
       {selectedNotice && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Review Copyright Complaint"
+          data-tv-modal="true"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4"
+        >
           <div className="w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl bg-[var(--ultra-bg-secondary)] border border-[var(--ultra-border-subtle)] p-6 sm:p-8 space-y-6 shadow-2xl text-[var(--ultra-text-primary)]">
             <div className="flex items-center justify-between border-b border-[var(--ultra-border-subtle)] pb-4">
               <div>
@@ -315,8 +321,11 @@ export const AdminLegalManager: React.FC = () => {
                 <h3 className="text-xl font-black text-[var(--ultra-text-primary)]">Review Copyright Complaint</h3>
               </div>
               <button
+                type="button"
                 onClick={() => setSelectedNotice(null)}
-                className="p-2 rounded-xl bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-secondary)] hover:text-white"
+                data-tv-modal-close="true"
+                aria-label="Close complaint review"
+                className="p-2 rounded-xl bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-secondary)] hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>

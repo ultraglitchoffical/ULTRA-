@@ -1,4 +1,4 @@
-import { PlaybackRequest, PlaybackValidationResult } from './VidCoreProvider';
+import { PlaybackRequest, PlaybackValidationResult } from './playbackTypes';
 
 /**
  * Cinesrc Alternative Playback Provider
@@ -16,6 +16,7 @@ export interface CinesrcUrlOptions {
   autonext?: boolean;
   resumeSeconds?: number;
   disableContinuePrompt?: boolean;
+  prioritizeServer?: string;
 }
 
 export function getCinesrcMovieUrl(
@@ -34,7 +35,8 @@ export function getCinesrcMovieUrl(
     type: 'movie',
     autoplay: options.autoplay ?? true,
     resumeSeconds: options.resumeSeconds,
-    disableContinuePrompt: options.disableContinuePrompt ?? true
+    disableContinuePrompt: options.disableContinuePrompt ?? true,
+    prioritizeServer: options.prioritizeServer
   });
 }
 
@@ -70,7 +72,8 @@ export function getCinesrcTVUrl(
     autoplay: options.autoplay ?? true,
     autonext: options.autonext ?? true,
     resumeSeconds: options.resumeSeconds,
-    disableContinuePrompt: options.disableContinuePrompt ?? true
+    disableContinuePrompt: options.disableContinuePrompt ?? true,
+    prioritizeServer: options.prioritizeServer
   });
 }
 

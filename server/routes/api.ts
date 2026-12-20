@@ -3,7 +3,12 @@
 
 import { Router, Request, Response } from 'express';
 import { tmdbService } from '../services/tmdbService';
-import { playbackService } from '../services/playbackService';
+import {
+  playbackService,
+  isAvengersDoomsday,
+  isValidImdbId,
+  AVENGERS_DOOMSDAY_LOCK_MESSAGE
+} from '../services/playbackService';
 import { userStore } from '../services/userStore';
 import { askFeroAssistant, askFeroAssistantStream, getAIMoreLikeThis } from '../services/feroService';
 import { parseNaturalLanguageDiscovery } from '../services/geminiService';
@@ -21,9 +26,12 @@ import { processTicketWithAiAgent, triageSupportTicket } from '../services/suppo
 import { gmailIngestionService } from '../services/gmailIngestionService';
 import { knowledgeBaseStore } from '../services/knowledgeBaseStore';
 import { parentalSecurityService } from '../services/parentalSecurityService';
+import { curatedCollectionsService } from '../services/curatedCollectionsService';
+import { commentService, resolveAuthenticatedCaller } from '../services/commentService';
 import { canProfileAccessContent, DEFAULT_ADULT_POLICY } from '../../src/services/classification/classificationEngine';
 import { getMappingReferenceSnapshot } from '../../src/services/classification/regionMappings';
 import type { ProfileAgePolicy } from '../../src/types/classification';
+import type { CuratedCollectionCategory } from '../../src/types/curatedCollections';
 
 export const apiRouter = Router();
 
@@ -65,6 +73,35 @@ apiRouter.get('/tmdb/genres', async (req: Request, res: Response) => {
     return sendSuccess(res, genres);
   } catch (err: any) {
     return sendError(res, 500, 'GENRES_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/tmdb/genres/by-type', async (req: Request, res: Response) => {
+  try {
+    const categorized = await tmdbService.getGenresByType();
+    return sendSuccess(res, categorized);
+  } catch (err: any) {
+    return sendError(res, 500, 'GENRES_BY_TYPE_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/tmdb/watch-providers/regions', async (req: Request, res: Response) => {
+  try {
+    const regions = await tmdbService.getWatchProviderRegions();
+    return sendSuccess(res, regions);
+  } catch (err: any) {
+    return sendError(res, 500, 'WATCH_PROVIDER_REGIONS_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/tmdb/watch-providers', async (req: Request, res: Response) => {
+  try {
+    const type = req.query.type === 'tv' ? 'tv' : 'movie';
+    const region = ((req.query.region as string) || (req.query.watchRegion as string) || 'US').toUpperCase();
+    const providers = await tmdbService.getWatchProviders(type, region);
+    return sendSuccess(res, providers, { type, region });
+  } catch (err: any) {
+    return sendError(res, 500, 'WATCH_PROVIDERS_ERROR', err.message);
   }
 });
 
@@ -133,19 +170,106 @@ apiRouter.get('/tmdb/search', async (req: Request, res: Response) => {
   }
 });
 
+apiRouter.get('/tmdb/genre-search', async (req: Request, res: Response) => {
+  try {
+    const mediaType = req.query.mediaType === 'tv' ? 'tv' : 'movie';
+    const query = (req.query.q as string) || '';
+    const genreIdsRaw = (req.query.genreIds as string) || (req.query.genreId as string) || '';
+    const genreIds = genreIdsRaw
+      .split(',')
+      .map((s) => parseInt(s.trim(), 10))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
+    const minRating = req.query.minRating ? parseFloat(req.query.minRating as string) : undefined;
+    const page = parseInt(req.query.page as string, 10) || 1;
+
+    if (!query.trim()) {
+      return sendSuccess(res, [], { page: 1, totalPages: 1, totalResults: 0 });
+    }
+
+    const result = await tmdbService.searchWithinGenre({
+      mediaType,
+      query,
+      genreIds,
+      year,
+      minRating,
+      page
+    });
+
+    return sendSuccess(res, result.items, {
+      page: result.page,
+      totalPages: result.totalPages,
+      totalResults: result.totalResults
+    });
+  } catch (err: any) {
+    return sendError(res, 500, 'GENRE_SEARCH_ERROR', err.message);
+  }
+});
+
 apiRouter.get('/tmdb/discover', async (req: Request, res: Response) => {
   try {
     const mediaType = (req.query.mediaType as any) || 'all';
     const genreId = req.query.genreId ? parseInt(req.query.genreId as string, 10) : undefined;
+    const genreIds = (req.query.genreIds as string) || undefined;
+    const withoutGenres = (req.query.withoutGenres as string) || undefined;
+    const withKeywords = (req.query.withKeywords as string) || undefined;
     const year = req.query.year ? parseInt(req.query.year as string, 10) : undefined;
+    const releaseDateGte = (req.query.releaseDateGte as string) || undefined;
+    const releaseDateLte = (req.query.releaseDateLte as string) || undefined;
     const minRating = req.query.minRating ? parseFloat(req.query.minRating as string) : undefined;
+    const voteCountGte = req.query.voteCountGte ? parseInt(req.query.voteCountGte as string, 10) : undefined;
+    const voteCountLte = req.query.voteCountLte ? parseInt(req.query.voteCountLte as string, 10) : undefined;
+    const withRuntimeGte = req.query.withRuntimeGte ? parseInt(req.query.withRuntimeGte as string, 10) : undefined;
+    const withRuntimeLte = req.query.withRuntimeLte ? parseInt(req.query.withRuntimeLte as string, 10) : undefined;
+    const language = (req.query.language as string) || undefined;
+    const withOriginCountry = (req.query.withOriginCountry as string) || undefined;
+    const withCompanies = (req.query.withCompanies as string) || undefined;
+    const withType = (req.query.withType as string) || undefined;
+    const withPeople = (req.query.withPeople as string) || undefined;
     const sortBy = (req.query.sortBy as any) || 'popularity.desc';
     const randomize = req.query.randomize === 'true';
+    const seed = req.query.seed ? parseInt(req.query.seed as string, 10) : undefined;
     const providerId = req.query.providerId ? parseInt(req.query.providerId as string, 10) : undefined;
+    const watchRegion = ((req.query.watchRegion as string) || (req.query.region as string) || undefined);
+    const watchMonetizationTypes = ((req.query.watchMonetizationTypes as string) || (req.query.monetizationTypes as string) || undefined);
     const page = parseInt(req.query.page as string, 10) || 1;
 
-    const result = await tmdbService.discover({ mediaType, genreId, year, minRating, sortBy, randomize, providerId }, page);
-    return sendSuccess(res, result.items, { page: result.page, totalPages: result.totalPages });
+    const result = await tmdbService.discover(
+      {
+        mediaType,
+        genreId,
+        genreIds,
+        withoutGenres,
+        withKeywords,
+        year,
+        releaseDateGte,
+        releaseDateLte,
+        minRating,
+        voteCountGte,
+        voteCountLte,
+        withRuntimeGte,
+        withRuntimeLte,
+        language,
+        withOriginCountry,
+        withCompanies,
+        withType,
+        withPeople,
+        sortBy,
+        randomize,
+        seed,
+        providerId,
+        watchRegion,
+        watchMonetizationTypes
+      },
+      page
+    );
+    return sendSuccess(res, result.items, {
+      page: result.page,
+      totalPages: result.totalPages,
+      totalResults: result.totalResults,
+      tmdbPageCap: result.tmdbPageCap,
+      isCappedAtMaxPages: result.isCappedAtMaxPages
+    });
   } catch (err: any) {
     return sendError(res, 500, 'DISCOVER_ERROR', err.message);
   }
@@ -244,6 +368,200 @@ apiRouter.get('/tmdb/:type/:id/reviews', async (req: Request, res: Response) => 
     return sendSuccess(res, reviews);
   } catch (err: any) {
     return sendError(res, 500, 'REVIEWS_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/tmdb/search/person', async (req: Request, res: Response) => {
+  try {
+    const q = (req.query.q as string) || '';
+    const page = parseInt(req.query.page as string, 10) || 1;
+    const people = await tmdbService.searchPeople(q, page);
+    return sendSuccess(res, people);
+  } catch (err: any) {
+    return sendError(res, 500, 'PERSON_SEARCH_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/tmdb/search/collection', async (req: Request, res: Response) => {
+  try {
+    const q = (req.query.q as string) || '';
+    const page = parseInt(req.query.page as string, 10) || 1;
+    const collections = await tmdbService.searchCollections(q, page);
+    return sendSuccess(res, collections);
+  } catch (err: any) {
+    return sendError(res, 500, 'COLLECTION_SEARCH_ERROR', err.message);
+  }
+});
+
+apiRouter.post('/tmdb/history-enrichment', async (req: Request, res: Response) => {
+  try {
+    const { items } = req.body || {};
+    if (!Array.isArray(items)) {
+      return sendError(res, 400, 'INVALID_ITEMS', 'items array is required.');
+    }
+    const enriched = await tmdbService.batchGetHistoryEnrichment(items);
+    return sendSuccess(res, enriched);
+  } catch (err: any) {
+    return sendError(res, 500, 'HISTORY_ENRICHMENT_ERROR', err.message);
+  }
+});
+
+// -------------------------------------------------------------
+// ULTRA+ COMMUNITY COMMENTS ROUTES (INDEPENDENT FROM WATCH PARTY)
+// -------------------------------------------------------------
+
+apiRouter.get('/comments/:type/:id', async (req: Request, res: Response) => {
+  try {
+    const contentType = req.params.type === 'tv' ? 'tv' : 'movie';
+    const contentId = parseInt(req.params.id, 10);
+    if (!Number.isInteger(contentId) || contentId <= 0) {
+      return sendError(res, 400, 'INVALID_CONTENT_ID', 'Content ID must be a positive integer.');
+    }
+    const seasonNumber =
+      req.query.season !== undefined && req.query.season !== '' ? parseInt(req.query.season as string, 10) : null;
+    const episodeNumber =
+      req.query.episode !== undefined && req.query.episode !== '' ? parseInt(req.query.episode as string, 10) : null;
+
+    const caller = await resolveAuthenticatedCaller(req.headers.authorization);
+    const result = await commentService.listComments({
+      contentType,
+      contentId,
+      seasonNumber: seasonNumber !== null && !isNaN(seasonNumber) ? seasonNumber : null,
+      episodeNumber: episodeNumber !== null && !isNaN(episodeNumber) ? episodeNumber : null,
+      callerUserId: caller?.userId || null,
+      accessToken: caller?.accessToken
+    });
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    return sendError(res, 500, 'COMMENTS_LIST_ERROR', err.message);
+  }
+});
+
+apiRouter.post('/comments', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveAuthenticatedCaller(req.headers.authorization);
+    if (!caller) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Sign in to post a comment.');
+    }
+    const {
+      profileId = 'default',
+      authorName,
+      authorUsername,
+      authorAvatar,
+      contentId,
+      contentType,
+      seasonNumber,
+      episodeNumber,
+      parentId,
+      body
+    } = req.body || {};
+
+    const numId = parseInt(contentId, 10);
+    if (!Number.isInteger(numId) || numId <= 0) {
+      return sendError(res, 400, 'INVALID_CONTENT_ID', 'Valid contentId is required.');
+    }
+    if (contentType !== 'movie' && contentType !== 'tv') {
+      return sendError(res, 400, 'INVALID_CONTENT_TYPE', 'contentType must be movie or tv.');
+    }
+    if (!body || !String(body).trim()) {
+      return sendError(res, 400, 'EMPTY_COMMENT', 'Comment cannot be empty.');
+    }
+
+    const created = await commentService.createComment({
+      caller,
+      profileId: String(profileId || 'default'),
+      authorName: String(authorName || 'ULTRA+ Viewer'),
+      authorUsername: authorUsername ? String(authorUsername) : undefined,
+      authorAvatar: authorAvatar || null,
+      contentId: numId,
+      contentType,
+      seasonNumber: typeof seasonNumber === 'number' ? seasonNumber : null,
+      episodeNumber: typeof episodeNumber === 'number' ? episodeNumber : null,
+      parentId: parentId ? String(parentId) : null,
+      body: String(body)
+    });
+    return sendSuccess(res, created);
+  } catch (err: any) {
+    return sendError(res, 400, 'COMMENT_CREATE_ERROR', err.message);
+  }
+});
+
+apiRouter.patch('/comments/:commentId', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveAuthenticatedCaller(req.headers.authorization);
+    if (!caller) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Sign in to edit your comment.');
+    }
+    const { body } = req.body || {};
+    if (!body || !String(body).trim()) {
+      return sendError(res, 400, 'EMPTY_COMMENT', 'Comment cannot be empty.');
+    }
+    const updated = await commentService.updateComment({
+      caller,
+      commentId: req.params.commentId,
+      body: String(body)
+    });
+    return sendSuccess(res, updated);
+  } catch (err: any) {
+    const status = /not authorized/i.test(err.message) ? 403 : /not found/i.test(err.message) ? 404 : 400;
+    return sendError(res, status, 'COMMENT_UPDATE_ERROR', err.message);
+  }
+});
+
+apiRouter.delete('/comments/:commentId', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveAuthenticatedCaller(req.headers.authorization);
+    if (!caller) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Sign in to delete your comment.');
+    }
+    const result = await commentService.deleteComment({
+      caller,
+      commentId: req.params.commentId
+    });
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    const status = /not authorized/i.test(err.message) ? 403 : /not found/i.test(err.message) ? 404 : 400;
+    return sendError(res, status, 'COMMENT_DELETE_ERROR', err.message);
+  }
+});
+
+apiRouter.post('/comments/:commentId/vote', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveAuthenticatedCaller(req.headers.authorization);
+    if (!caller) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Sign in to vote on comments.');
+    }
+    const voteType = req.body?.voteType === -1 ? -1 : 1;
+    const updated = await commentService.toggleVote({
+      caller,
+      commentId: req.params.commentId,
+      voteType
+    });
+    return sendSuccess(res, updated);
+  } catch (err: any) {
+    return sendError(res, 400, 'COMMENT_VOTE_ERROR', err.message);
+  }
+});
+
+apiRouter.post('/comments/:commentId/report', async (req: Request, res: Response) => {
+  try {
+    const caller = await resolveAuthenticatedCaller(req.headers.authorization);
+    if (!caller) {
+      return sendError(res, 401, 'UNAUTHORIZED', 'Sign in to report a comment.');
+    }
+    const { reason, details } = req.body || {};
+    if (!reason || !String(reason).trim()) {
+      return sendError(res, 400, 'MISSING_REASON', 'Please provide a report reason.');
+    }
+    const result = await commentService.reportComment({
+      caller,
+      commentId: req.params.commentId,
+      reason: String(reason),
+      details: details ? String(details) : ''
+    });
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    return sendError(res, 400, 'COMMENT_REPORT_ERROR', err.message);
   }
 });
 
@@ -496,6 +814,7 @@ apiRouter.post('/playback/session', async (req: Request, res: Response) => {
       type,
       tmdbId,
       imdbId,
+      preferImdb,
       seasonNumber,
       episodeNumber,
       title,
@@ -503,13 +822,40 @@ apiRouter.post('/playback/session', async (req: Request, res: Response) => {
       agePolicy,
       overrideToken
     } = req.body || {};
-    if (!type || !tmdbId) {
-      return sendError(res, 400, 'MISSING_PARAMS', 'type and tmdbId are required.');
+
+    if (type !== 'movie' && type !== 'tv') {
+      return sendError(res, 400, 'INVALID_TYPE', 'type must be "movie" or "tv".');
     }
 
-    const numericId = parseInt(tmdbId, 10);
-    if (isNaN(numericId) || numericId <= 0) {
-      return sendError(res, 400, 'INVALID_ID', 'tmdbId must be a valid positive integer.');
+    const rawTmdb = tmdbId !== undefined && tmdbId !== null ? String(tmdbId).trim() : '';
+    const parsedTmdb = rawTmdb && /^\d+$/.test(rawTmdb) ? parseInt(rawTmdb, 10) : NaN;
+    const numericId = Number.isInteger(parsedTmdb) && parsedTmdb > 0 ? parsedTmdb : undefined;
+
+    const rawImdb = imdbId !== undefined && imdbId !== null ? String(imdbId).trim() : '';
+    const resolvedImdbId = isValidImdbId(rawImdb)
+      ? rawImdb.toLowerCase()
+      : isValidImdbId(rawTmdb)
+      ? rawTmdb.toLowerCase()
+      : undefined;
+
+    if (!numericId && !resolvedImdbId) {
+      return sendError(res, 400, 'MISSING_PARAMS', 'A valid positive TMDB ID or IMDb ID (tt...) is required.');
+    }
+
+    const safeTitle = typeof title === 'string' ? title.slice(0, 300) : undefined;
+    const safeProvider = typeof provider === 'string' ? provider.trim().slice(0, 64) : undefined;
+
+    if (isAvengersDoomsday(numericId ?? rawTmdb, safeTitle, resolvedImdbId, type)) {
+      return sendError(res, 403, 'TITLE_LOCKED', AVENGERS_DOOMSDAY_LOCK_MESSAGE);
+    }
+
+    const parsedSeason = seasonNumber !== undefined && seasonNumber !== null ? parseInt(String(seasonNumber), 10) : undefined;
+    const parsedEpisode = episodeNumber !== undefined && episodeNumber !== null ? parseInt(String(episodeNumber), 10) : undefined;
+    if (parsedSeason !== undefined && (!Number.isInteger(parsedSeason) || parsedSeason < 0 || parsedSeason > 1000)) {
+      return sendError(res, 400, 'INVALID_SEASON', 'seasonNumber must be a valid non-negative integer.');
+    }
+    if (parsedEpisode !== undefined && (!Number.isInteger(parsedEpisode) || parsedEpisode <= 0 || parsedEpisode > 5000)) {
+      return sendError(res, 400, 'INVALID_EPISODE', 'episodeNumber must be a valid positive integer.');
     }
 
     // Server-side age gate when profile policy carries restrictions
@@ -527,6 +873,10 @@ apiRouter.post('/playback/session', async (req: Request, res: Response) => {
         normalizedPolicy.unknownRatingPolicy === 'block';
 
       if (isRestrictedPolicy) {
+        if (!numericId) {
+          return sendError(res, 403, 'AGE_RESTRICTED', 'TMDB ID is required to verify age rating for restricted profiles.');
+        }
+
         const tokenCheck = parentalSecurityService.verifyOverrideToken(overrideToken, {
           profileId: normalizedPolicy.profileId,
           action: 'playback_override',
@@ -534,10 +884,10 @@ apiRouter.post('/playback/session', async (req: Request, res: Response) => {
         });
 
         const classification = await tmdbService.getClassification(
-          type === 'tv' ? 'tv' : 'movie',
+          type,
           numericId,
           normalizedPolicy.ratingRegion || 'US',
-          { isEpisodeView: Boolean(type === 'tv' && episodeNumber) }
+          { isEpisodeView: Boolean(type === 'tv' && parsedEpisode) }
         );
 
         const decision = canProfileAccessContent(normalizedPolicy, classification, {
@@ -552,17 +902,21 @@ apiRouter.post('/playback/session', async (req: Request, res: Response) => {
 
     const session = await playbackService.getPlayback({
       type,
-      tmdbId: numericId,
-      imdbId,
-      seasonNumber: seasonNumber ? parseInt(seasonNumber, 10) : undefined,
-      episodeNumber: episodeNumber ? parseInt(episodeNumber, 10) : undefined,
-      title,
-      provider
+      tmdbId: numericId ?? resolvedImdbId,
+      imdbId: resolvedImdbId,
+      preferImdb: preferImdb === true,
+      seasonNumber: parsedSeason,
+      episodeNumber: parsedEpisode,
+      title: safeTitle,
+      provider: safeProvider
     });
 
     return sendSuccess(res, session);
   } catch (err: any) {
-    return sendError(res, 500, 'PLAYBACK_ERROR', err.message);
+    if (typeof err?.message === 'string' && err.message.startsWith('AVENGERS_DOOMSDAY_LOCKED')) {
+      return sendError(res, 403, 'TITLE_LOCKED', AVENGERS_DOOMSDAY_LOCK_MESSAGE);
+    }
+    return sendError(res, 500, 'PLAYBACK_ERROR', err?.message || 'Playback session failed.');
   }
 });
 
@@ -1059,13 +1413,13 @@ apiRouter.post('/fero/stream', async (req: Request, res: Response) => {
 apiRouter.post('/fero/recommendations', async (req: Request, res: Response) => {
   try {
     const { rowType = 'top_picks', tasteProfile, seedTitle, userContext } = req.body;
-    let prompt = 'Recommend top personalized picks based on my taste profile.';
+    let prompt = 'Recommend top personalized movie, series, or anime picks based on my taste profile.';
     if (rowType === 'hidden_gems') {
-      prompt = 'Find 5 underrated, hidden gem movies or series that match my taste profile but are less mainstream.';
+      prompt = 'Find 5 underrated, hidden gem movies, series, or anime that match my taste profile but are less mainstream.';
     } else if (rowType === 'because_you_watched' && seedTitle) {
-      prompt = `Recommend 5 movies or series with a similar tone, theme, and atmosphere to "${seedTitle}".`;
+      prompt = `Recommend 5 movies, series, or anime with a similar tone, theme, and atmosphere to "${seedTitle}".`;
     } else if (rowType === 'deep_cuts') {
-      prompt = 'Find 5 obscure or deep cut cinema picks matching my cinephile taste profile.';
+      prompt = 'Find 5 obscure or deep cut cinema, TV, or anime picks matching my taste profile.';
     }
 
     const result = await askFeroAssistant({
@@ -1815,8 +2169,147 @@ apiRouter.delete('/support/kb/:id', (req: Request, res: Response) => {
   }
 });
 
+// -------------------------------------------------------------
+// CURATED DISCOVERY COLLECTIONS (50 RAILS) & EDITORIAL ADMIN
+// -------------------------------------------------------------
 
+apiRouter.get('/collections', async (req: Request, res: Response) => {
+  try {
+    const category = req.query.category as CuratedCollectionCategory | undefined;
+    const includeItems = req.query.includeItems !== 'false';
+    const featuredOnly = req.query.featuredOnly === 'true';
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : undefined;
+    const offset = req.query.offset ? parseInt(req.query.offset as string, 10) : undefined;
 
+    const data = await curatedCollectionsService.getAllPopulatedCollections({
+      category,
+      includeItems,
+      featuredOnly,
+      limit,
+      offset
+    });
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return sendError(res, 500, 'COLLECTIONS_ERROR', err.message);
+  }
+});
 
+apiRouter.get('/collections/home-rails', async (req: Request, res: Response) => {
+  try {
+    const parseIntList = (raw?: unknown): number[] =>
+      typeof raw === 'string' && raw.trim()
+        ? raw
+            .split(',')
+            .map((v) => parseInt(v.trim(), 10))
+            .filter((n) => Number.isFinite(n) && n > 0)
+        : [];
+    const parseStrList = (raw?: unknown): string[] =>
+      typeof raw === 'string' && raw.trim()
+        ? raw
+            .split(',')
+            .map((v) => v.trim())
+            .filter(Boolean)
+        : [];
 
+    const topGenreIds = parseIntList(req.query.topGenreIds);
+    const dislikedGenreIds = parseIntList(req.query.dislikedGenreIds);
+    const watchedKeys = parseStrList(req.query.watchedKeys);
+    const personalized = req.query.personalized === 'true';
+    const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 8;
+
+    const result = await curatedCollectionsService.getHomeCuratedRails({
+      topGenreIds,
+      dislikedGenreIds,
+      watchedKeys,
+      personalized,
+      limit
+    });
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    return sendError(res, 500, 'HOME_COLLECTIONS_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/collections/audit', async (req: Request, res: Response) => {
+  try {
+    const audit = await curatedCollectionsService.getAuditReport();
+    return sendSuccess(res, audit);
+  } catch (err: any) {
+    return sendError(res, 500, 'COLLECTIONS_AUDIT_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/collections/:id', async (req: Request, res: Response) => {
+  try {
+    const collection = await curatedCollectionsService.getCollectionById(req.params.id);
+    if (!collection) {
+      return sendError(res, 404, 'COLLECTION_NOT_FOUND', 'Curated collection not found');
+    }
+    return sendSuccess(res, collection);
+  } catch (err: any) {
+    return sendError(res, 500, 'COLLECTION_DETAIL_ERROR', err.message);
+  }
+});
+
+apiRouter.get('/admin/collections', async (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  try {
+    const data = await curatedCollectionsService.getAllPopulatedCollections({
+      includeHidden: true,
+      includeItems: true
+    });
+    return sendSuccess(res, data);
+  } catch (err: any) {
+    return sendError(res, 500, 'ADMIN_COLLECTIONS_ERROR', err.message);
+  }
+});
+
+apiRouter.put('/admin/collections/:id', async (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  try {
+    const updated = curatedCollectionsService.updateCollectionConfig(req.params.id, req.body || {});
+    if (!updated) {
+      return sendError(res, 404, 'COLLECTION_NOT_FOUND', 'Curated collection not found');
+    }
+    const adminEmail = (req.headers['authorization'] as string) || 'admin@ultraplus.tv';
+    adminMessageStore.logAudit({
+      adminEmail,
+      action: 'UPDATE_CURATED_COLLECTION',
+      targetType: 'config',
+      details: `Updated curated rail "${updated.title}" (${updated.id})`,
+      severity: 'low'
+    });
+    const populated = await curatedCollectionsService.getCollectionById(updated.id);
+    return sendSuccess(res, populated);
+  } catch (err: any) {
+    return sendError(res, 500, 'ADMIN_COLLECTION_UPDATE_ERROR', err.message);
+  }
+});
+
+apiRouter.post('/admin/collections/:id/reset', async (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  try {
+    const result = curatedCollectionsService.resetCollectionConfig(req.params.id);
+    if (!result) {
+      return sendError(res, 404, 'COLLECTION_NOT_FOUND', 'Curated collection not found');
+    }
+    const adminEmail = (req.headers['authorization'] as string) || 'admin@ultraplus.tv';
+    adminMessageStore.logAudit({
+      adminEmail,
+      action: 'RESET_CURATED_COLLECTION',
+      targetType: 'config',
+      details: `Reset curated rail override: ${req.params.id}`,
+      severity: 'medium'
+    });
+    return sendSuccess(res, result);
+  } catch (err: any) {
+    return sendError(res, 500, 'ADMIN_COLLECTION_RESET_ERROR', err.message);
+  }
+});
 

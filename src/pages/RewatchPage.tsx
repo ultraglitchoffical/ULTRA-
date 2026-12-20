@@ -9,25 +9,28 @@ import { ContentCard } from '../components/cards/ContentCard';
 import { ContentItem } from '../types';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { usePolicyFilteredItems } from '../hooks/usePolicyFilteredCatalog';
+import { usePageDefaultAtmosphere } from '../context/HeroAtmosphereContext';
 
 export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onNavigate }) => {
-  const { history, favorites, ratings, myList } = useUserData();
+  const { history, favorites, ratings, tasteProfile } = useUserData();
   const [filterType, setFilterType] = useState<'all' | 'movie' | 'tv'>('all');
 
-  // Identify rewatched titles (items watched > 1 time or in favorites + history)
+  // Identify rewatched titles (items watched > 1 time, favorites, or high-rated comfort picks)
   const rewatchCandidates = useMemo(() => {
-    const historyMap = new Map<number, { item: any; count: number; lastWatched: string }>();
+    const notInterestedSet = new Set(tasteProfile.notInterestedTitles || []);
+    const historyMap = new Map<string, { item: any; count: number; lastWatched: string }>();
 
     history.forEach((h) => {
-      if (!h || !h.contentId) return;
-      const existing = historyMap.get(h.contentId);
+      if (!h || !h.contentId || notInterestedSet.has(h.contentId)) return;
+      const key = `${h.type}:${h.contentId}`;
+      const existing = historyMap.get(key);
       if (existing) {
         existing.count += 1;
         if (new Date(h.watchedAt) > new Date(existing.lastWatched)) {
           existing.lastWatched = h.watchedAt;
         }
       } else {
-        historyMap.set(h.contentId, {
+        historyMap.set(key, {
           item: h,
           count: 1,
           lastWatched: h.watchedAt
@@ -43,12 +46,14 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       lastWatched: string;
     }> = [];
 
-    historyMap.forEach((val, id) => {
+    historyMap.forEach((val) => {
+      const id = val.item.contentId;
       const fav = favorites.some((f) => f.contentId === id);
       const rateObj = ratings.find((r) => r.contentId === id);
-      
+
       const content: ContentItem = {
-        id: val.item.contentId,
+        id,
+        tmdbId: id,
         type: val.item.type,
         title: val.item.title,
         overview: '',
@@ -58,7 +63,7 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
         releaseDate: val.item.releaseDate || '',
         year: val.item.releaseDate ? new Date(val.item.releaseDate).getFullYear() || undefined : undefined,
         voteCount: 0,
-        genres: []
+        genres: val.item.genres || []
       };
 
       list.push({
@@ -70,13 +75,14 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       });
     });
 
-    // Also include high-rated favorites if history is small
     favorites.forEach((fav) => {
-      if (!historyMap.has(fav.contentId)) {
+      const key = `${fav.type}:${fav.contentId}`;
+      if (!historyMap.has(key) && !notInterestedSet.has(fav.contentId)) {
         const rateObj = ratings.find((r) => r.contentId === fav.contentId);
         list.push({
           item: {
             id: fav.contentId,
+            tmdbId: fav.contentId,
             type: fav.type,
             title: fav.title,
             overview: '',
@@ -96,8 +102,12 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       }
     });
 
-    return list.sort((a, b) => b.count - a.count || (b.rating || 0) - (a.rating || 0));
-  }, [history, favorites, ratings]);
+    return list.sort((a, b) => {
+      const aScore = a.count * 25 + (a.isFavorite ? 15 : 0) + (a.rating || 0) * 3;
+      const bScore = b.count * 25 + (b.isFavorite ? 15 : 0) + (b.rating || 0) * 3;
+      return bScore - aScore;
+    });
+  }, [history, favorites, ratings, tasteProfile.notInterestedTitles]);
 
   const policyPool = useMemo(() => rewatchCandidates.map((c) => c.item), [rewatchCandidates]);
   const { filteredItems: allowedRewatchItems, isCheckingPolicy, hiddenCount } = usePolicyFilteredItems(
@@ -132,6 +142,8 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
     itemCount: filteredItems.length
   });
 
+  usePageDefaultAtmosphere(filteredItems[0]?.item, 'collection');
+
   return (
     <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-10 animate-fadeIn">
       {/* Header */}
@@ -155,7 +167,7 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
         </div>
 
         {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--ultra-surface-primary)] border border-[var(--ultra-border-subtle)] self-start sm:self-auto">
+        <div data-tv-zone="rewatch-filters" className="flex items-center gap-1.5 p-1 rounded-xl bg-[var(--ultra-surface-primary)] border border-[var(--ultra-border-subtle)] self-start sm:self-auto">
           <button
             onClick={() => setFilterType('all')}
             className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
@@ -201,6 +213,7 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           <div
             ref={comfortNav.containerRef}
             {...comfortNav.containerProps}
+            data-tv-group="grid"
             role="list"
             aria-label="Top comfort titles"
             className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
@@ -233,6 +246,7 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           <div
             ref={rewatchGridNav.containerRef}
             {...rewatchGridNav.containerProps}
+            data-tv-group="grid"
             role="list"
             aria-label="Rewatch catalog"
             className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4"
@@ -247,7 +261,7 @@ export const RewatchPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
             ))}
           </div>
         ) : (
-          <div className="py-20 px-6 rounded-3xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] text-center max-w-xl mx-auto space-y-4">
+          <div data-tv-zone="rewatch-empty" className="py-20 px-6 rounded-3xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] text-center max-w-xl mx-auto space-y-4">
             <div className="w-16 h-16 rounded-2xl bg-[var(--ultra-accent-surface)] border border-[var(--ultra-accent)]/20 text-[var(--ultra-accent)] flex items-center justify-center mx-auto shadow-[0_0_20px_var(--ultra-accent-glow)]">
               <RotateCcw className="w-8 h-8" />
             </div>

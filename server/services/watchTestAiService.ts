@@ -186,15 +186,25 @@ export async function search4kRestorationsWithAiSearch(options: {
         ].join(' ');
 
     // CRITICAL: Never pass responseMimeType or responseSchema together with googleSearch tool
-    const response = await client.models.generateContent({
-      model: 'gemini-4-hydrogen',
-      contents: prompt,
-      config: {
-        systemInstruction:
-          'You are a film archival researcher. Only report pre-2016 movies whose official 4K restoration is confirmed via Google Search results. Return strict JSON inside markdown code fences.',
-        tools: [{ googleSearch: {} }]
+    let response: any = null;
+    let lastSearchErr: any = null;
+    for (const model of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']) {
+      try {
+        response = await client.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            systemInstruction:
+              'You are a film archival researcher. Only report pre-2016 movies whose official 4K restoration is confirmed via Google Search results. Return strict JSON inside markdown code fences.',
+            tools: [{ googleSearch: {} }]
+          }
+        });
+        if (response) break;
+      } catch (err) {
+        lastSearchErr = err;
       }
-    });
+    }
+    if (!response) throw lastSearchErr || new Error('Gemini search model unavailable');
 
     const groundingSources = extractGroundingSources(response);
     if (groundingSources.length === 0) {
@@ -384,41 +394,51 @@ export async function pickNextRandomUntestedMovie(params: PickNextRandomParams):
         'Also pick a random TMDB discover page integer between 1 and 500 to sample from the 10,000-movie catalog.'
       ].join(' ');
 
-      const response = await client.models.generateContent({
-        model: 'gemini-4-hydrogen',
-        contents: prompt,
-        config: {
-          systemInstruction:
-            `You are a cinema curator assisting a 4K stream discovery queue. Suggest ONLY real feature films released from ${MIN_4K_POOL_YEAR} to the present (never pre-2016). Return brief 1-sentence reasons why each is a strong 4K test candidate.`,
-          responseMimeType: 'application/json',
-          responseSchema: {
-            type: Type.OBJECT,
-            properties: {
-              suggestedPage: {
-                type: Type.INTEGER,
-                description: 'Random page between 1 and 500 in the 10,000-movie TMDB pool'
-              },
-              summaryNote: {
-                type: Type.STRING,
-                description: 'Short 1-sentence summary of the random selection angle'
-              },
-              suggestedTitles: {
-                type: Type.ARRAY,
-                items: {
-                  type: Type.OBJECT,
-                  properties: {
-                    title: { type: Type.STRING },
-                    year: { type: Type.INTEGER },
-                    reason: { type: Type.STRING }
+      let response: any = null;
+      let lastPickErr: any = null;
+      for (const model of ['gemini-4-hydrogen', 'gemini-3.5-flash-lite']) {
+        try {
+          response = await client.models.generateContent({
+            model,
+            contents: prompt,
+            config: {
+              systemInstruction:
+                `You are a cinema curator assisting a 4K stream discovery queue. Suggest ONLY real feature films released from ${MIN_4K_POOL_YEAR} to the present (never pre-2016). Return brief 1-sentence reasons why each is a strong 4K test candidate.`,
+              responseMimeType: 'application/json',
+              responseSchema: {
+                type: Type.OBJECT,
+                properties: {
+                  suggestedPage: {
+                    type: Type.INTEGER,
+                    description: 'Random page between 1 and 500 in the 10,000-movie TMDB pool'
+                  },
+                  summaryNote: {
+                    type: Type.STRING,
+                    description: 'Short 1-sentence summary of the random selection angle'
+                  },
+                  suggestedTitles: {
+                    type: Type.ARRAY,
+                    items: {
+                      type: Type.OBJECT,
+                      properties: {
+                        title: { type: Type.STRING },
+                        year: { type: Type.INTEGER },
+                        reason: { type: Type.STRING }
+                      }
+                    }
                   }
                 }
               }
             }
-          }
+          });
+          if (response?.text) break;
+        } catch (err) {
+          lastPickErr = err;
         }
-      });
+      }
+      if (!response?.text && lastPickErr) throw lastPickErr;
 
-      const rawText = (response.text ?? '').trim();
+      const rawText = (response?.text ?? '').trim();
       if (rawText) {
         aiSuggestion = JSON.parse(rawText) as GeminiRandomSuggestion;
         aiUsed = true;

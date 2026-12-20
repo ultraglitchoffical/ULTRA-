@@ -12,6 +12,10 @@ import {
   PersonDetails,
   CollectionDetails,
   Genre,
+  CategorizedGenres,
+  WatchProvider,
+  WatchProviderRegion,
+  PaginatedDiscoverResult,
   FilterOptions,
   ClassificationResult
 } from '../../src/types/index';
@@ -159,12 +163,60 @@ class TMDBService {
     const genres: Genre[] = raw.genres
       ? raw.genres.map((g: any) => ({ id: g.id, name: g.name }))
       : (raw.genre_ids ? raw.genre_ids.map((id: number) => {
-          const found = GENRES_LIST.find((g) => g.id === id);
+          const found = this.genreLookup.get(id) || GENRES_LIST.find((g) => g.id === id);
           return found || { id, name: 'General' };
         }) : []);
 
     const rawVote = raw.vote_average !== undefined && raw.vote_average !== null ? Number(raw.vote_average) : 0;
     const safeRating = (isNaN(rawVote) || rawVote < 0) ? 0 : Number(rawVote.toFixed(1));
+
+    const productionCountries: { iso_3166_1: string; name: string }[] | undefined = Array.isArray(raw.production_countries)
+      ? raw.production_countries
+          .filter((c: any) => c && (c.iso_3166_1 || c.name))
+          .map((c: any) => ({ iso_3166_1: String(c.iso_3166_1 || '').toUpperCase(), name: String(c.name || c.iso_3166_1 || '') }))
+      : Array.isArray(raw.productionCountries)
+      ? raw.productionCountries
+      : undefined;
+
+    const rawOriginCountry = Array.isArray(raw.origin_country)
+      ? raw.origin_country
+      : Array.isArray(raw.originCountry)
+      ? raw.originCountry
+      : productionCountries
+      ? productionCountries.map((c) => c.iso_3166_1).filter(Boolean)
+      : undefined;
+    const originCountry: string[] | undefined = rawOriginCountry
+      ? Array.from(new Set<string>(rawOriginCountry.map((c: any) => String(c || '').toUpperCase()).filter(Boolean)))
+      : undefined;
+
+    const rawCompanies = Array.isArray(raw.production_companies)
+      ? raw.production_companies
+      : Array.isArray(raw.productionCompanies)
+      ? raw.productionCompanies
+      : undefined;
+    const productionCompanies = rawCompanies
+      ? rawCompanies
+          .filter((c: any) => c && c.name)
+          .map((c: any) => ({
+            id: Number(c.id || 0),
+            name: String(c.name),
+            logoPath: c.logoPath || (c.logo_path ? `${this.imageBaseUrl}/w185${c.logo_path}` : null),
+            originCountry: String(c.origin_country || c.originCountry || '').toUpperCase()
+          }))
+      : undefined;
+
+    const rawKeywords = Array.isArray(raw.keywords)
+      ? raw.keywords
+      : Array.isArray(raw.keywords?.keywords)
+      ? raw.keywords.keywords
+      : Array.isArray(raw.keywords?.results)
+      ? raw.keywords.results
+      : undefined;
+    const keywords = rawKeywords
+      ? rawKeywords
+          .map((k: any) => (typeof k === 'string' ? k : String(k?.name || '')).trim().toLowerCase())
+          .filter(Boolean)
+      : undefined;
 
     return {
       id: raw.id,
@@ -191,7 +243,11 @@ class TMDBService {
         undefined,
       tagline: raw.tagline || '',
       status: raw.status || '',
-      originalLanguage: raw.original_language,
+      originalLanguage: raw.original_language || raw.originalLanguage,
+      originCountry,
+      productionCountries,
+      productionCompanies,
+      keywords,
       popularity: raw.popularity,
       certification: raw.certification || (type === 'movie' ? this.parseUSMovieCertification(raw) : this.parseUSTVContentRating(raw)),
       contentRating: raw.contentRating || (type === 'tv' ? (this.parseUSTVContentRating(raw) || raw.certification) : undefined),
@@ -453,21 +509,221 @@ class TMDBService {
     });
   }
 
+  private genreLookup: Map<number, Genre> = new Map(
+    [
+      ...GENRES_LIST,
+      { id: 10762, name: 'Kids', slug: 'kids' },
+      { id: 10763, name: 'News', slug: 'news' },
+      { id: 10764, name: 'Reality', slug: 'reality' },
+      { id: 10766, name: 'Soap', slug: 'soap' },
+      { id: 10767, name: 'Talk', slug: 'talk' },
+      { id: 10768, name: 'War & Politics', slug: 'war-politics' }
+    ].map((g) => [g.id, g])
+  );
+
+  private toGenreSlug(name: string): string {
+    return String(name || '')
+      .toLowerCase()
+      .replace(/&/g, 'and')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-+|-+$/g, '');
+  }
+
+  private gcd(a: number, b: number): number {
+    let x = Math.abs(a);
+    let y = Math.abs(b);
+    while (y !== 0) {
+      const t = y;
+      y = x % y;
+      x = t;
+    }
+    return x || 1;
+  }
+
+  private seededNext(state: number): number {
+    let t = (state + 0x6d2b79f5) | 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0);
+  }
+
+  private pickPermutedPage(logicalPage: number, totalPages: number, seed: number): number {
+    const N = Math.max(1, Math.min(totalPages, 500));
+    if (N <= 1) return 1;
+    if (logicalPage > N) return N;
+
+    const permuteInRange = (indexZeroBased: number, rangeSize: number, rangeSeed: number): number => {
+      if (rangeSize <= 1) return 0;
+      const offset = this.seededNext(rangeSeed) % rangeSize;
+      let step = (this.seededNext(rangeSeed ^ 0x9e3779b9) % rangeSize) || 1;
+      if (step < Math.max(1, Math.floor(rangeSize / 3))) {
+        step = (step + Math.floor(rangeSize / 3)) % rangeSize || 1;
+      }
+      while (this.gcd(step, rangeSize) !== 1) {
+        step = (step + 1) % rangeSize || 1;
+      }
+      return (offset + indexZeroBased * step) % rangeSize;
+    };
+
+    const tier1Size = Math.min(N, 35);
+    if (logicalPage <= tier1Size) {
+      return permuteInRange(logicalPage - 1, tier1Size, seed) + 1;
+    }
+
+    const tier2Size = N - tier1Size;
+    return tier1Size + 1 + permuteInRange(logicalPage - tier1Size - 1, tier2Size, seed ^ 0x85ebca6b);
+  }
+
+  private seededShuffle<T>(items: T[], seed: number): T[] {
+    const arr = [...items];
+    let s = seed >>> 0;
+    for (let i = arr.length - 1; i > 0; i--) {
+      s = this.seededNext(s);
+      const j = s % (i + 1);
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+    return arr;
+  }
+
   // PUBLIC TMDB API METHODS
-  async getGenres(): Promise<Genre[]> {
+  async getGenresByType(): Promise<CategorizedGenres> {
+    const fallbackMovieIds = new Set([28, 12, 16, 35, 80, 99, 18, 10751, 14, 36, 27, 10402, 9648, 10749, 878, 10770, 53, 10752, 37]);
+    const fallbackTvIds = new Set([10759, 16, 35, 80, 99, 18, 10751, 10762, 9648, 10763, 10764, 10765, 10766, 10767, 10768, 37]);
+
+    const fallbackMovie = Array.from(this.genreLookup.values()).filter((g) => fallbackMovieIds.has(g.id));
+    const fallbackTv = Array.from(this.genreLookup.values()).filter((g) => fallbackTvIds.has(g.id));
+
     try {
-      if (!this.isConfigured()) return GENRES_LIST;
-      const [movieGenres, tvGenres] = await Promise.all([
+      if (!this.isConfigured()) {
+        return { movie: fallbackMovie, tv: fallbackTv, all: GENRES_LIST };
+      }
+
+      const [movieGenresRes, tvGenresRes] = await Promise.all([
         this.fetchFromTMDB<{ genres: { id: number; name: string }[] }>('/genre/movie/list', {}, 86400),
         this.fetchFromTMDB<{ genres: { id: number; name: string }[] }>('/genre/tv/list', {}, 86400)
       ]);
-      const genreMap = new Map<number, Genre>();
-      GENRES_LIST.forEach((g) => genreMap.set(g.id, g));
-      movieGenres.genres.forEach((g) => genreMap.set(g.id, { id: g.id, name: g.name, slug: g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }));
-      tvGenres.genres.forEach((g) => genreMap.set(g.id, { id: g.id, name: g.name, slug: g.name.toLowerCase().replace(/[^a-z0-9]+/g, '-') }));
-      return Array.from(genreMap.values());
+
+      const movie: Genre[] = (movieGenresRes?.genres || []).map((g) => {
+        const entry: Genre = { id: g.id, name: g.name, slug: this.toGenreSlug(g.name) };
+        this.genreLookup.set(g.id, entry);
+        return entry;
+      });
+
+      const tv: Genre[] = (tvGenresRes?.genres || []).map((g) => {
+        const entry: Genre = { id: g.id, name: g.name, slug: this.toGenreSlug(g.name) };
+        this.genreLookup.set(g.id, entry);
+        return entry;
+      });
+
+      const unionMap = new Map<number, Genre>();
+      movie.forEach((g) => unionMap.set(g.id, g));
+      tv.forEach((g) => {
+        if (!unionMap.has(g.id)) unionMap.set(g.id, g);
+      });
+
+      return {
+        movie: movie.length > 0 ? movie : fallbackMovie,
+        tv: tv.length > 0 ? tv : fallbackTv,
+        all: Array.from(unionMap.values())
+      };
     } catch {
-      return GENRES_LIST;
+      return { movie: fallbackMovie, tv: fallbackTv, all: GENRES_LIST };
+    }
+  }
+
+  async getGenres(): Promise<Genre[]> {
+    const categorized = await this.getGenresByType();
+    return categorized.all;
+  }
+
+  async getWatchProviderRegions(): Promise<WatchProviderRegion[]> {
+    const fallbackRegions: WatchProviderRegion[] = [
+      { iso_3166_1: 'US', englishName: 'United States of America', nativeName: 'United States' },
+      { iso_3166_1: 'GB', englishName: 'United Kingdom', nativeName: 'United Kingdom' },
+      { iso_3166_1: 'CA', englishName: 'Canada', nativeName: 'Canada' },
+      { iso_3166_1: 'AU', englishName: 'Australia', nativeName: 'Australia' },
+      { iso_3166_1: 'DE', englishName: 'Germany', nativeName: 'Deutschland' },
+      { iso_3166_1: 'FR', englishName: 'France', nativeName: 'France' },
+      { iso_3166_1: 'JP', englishName: 'Japan', nativeName: '日本' },
+      { iso_3166_1: 'KR', englishName: 'South Korea', nativeName: '대한민국' },
+      { iso_3166_1: 'IN', englishName: 'India', nativeName: 'India' },
+      { iso_3166_1: 'BR', englishName: 'Brazil', nativeName: 'Brasil' },
+      { iso_3166_1: 'ES', englishName: 'Spain', nativeName: 'España' },
+      { iso_3166_1: 'IT', englishName: 'Italy', nativeName: 'Italia' },
+      { iso_3166_1: 'MX', englishName: 'Mexico', nativeName: 'México' }
+    ];
+
+    try {
+      if (!this.isConfigured()) return fallbackRegions;
+      const data = await this.fetchFromTMDB<{ results: any[] }>('/watch/providers/regions', {}, 86400);
+      const list: WatchProviderRegion[] = (data?.results || [])
+        .filter((r) => r && r.iso_3166_1 && r.english_name)
+        .map((r) => ({
+          iso_3166_1: String(r.iso_3166_1).toUpperCase(),
+          englishName: String(r.english_name),
+          nativeName: String(r.native_name || r.english_name)
+        }))
+        .sort((a, b) => a.englishName.localeCompare(b.englishName));
+
+      return list.length > 0 ? list : fallbackRegions;
+    } catch {
+      return fallbackRegions;
+    }
+  }
+
+  async getWatchProviders(type: 'movie' | 'tv' = 'movie', watchRegion = 'US'): Promise<WatchProvider[]> {
+    const normalizedRegion = normalizeRegionCode(watchRegion) || 'US';
+    const fallbackProviders: WatchProvider[] = [
+      { id: 8, name: 'Netflix', logoPath: null, displayPriority: 1 },
+      { id: 9, name: 'Amazon Prime Video', logoPath: null, displayPriority: 2 },
+      { id: 337, name: 'Disney Plus', logoPath: null, displayPriority: 3 },
+      { id: 1899, name: 'Max', logoPath: null, displayPriority: 4 },
+      { id: 15, name: 'Hulu', logoPath: null, displayPriority: 5 },
+      { id: 350, name: 'Apple TV+', logoPath: null, displayPriority: 6 },
+      { id: 531, name: 'Paramount Plus', logoPath: null, displayPriority: 7 }
+    ];
+
+    try {
+      if (!this.isConfigured()) return fallbackProviders;
+      const endpoint = type === 'tv' ? '/watch/providers/tv' : '/watch/providers/movie';
+      const data = await this.fetchFromTMDB<{ results: any[] }>(endpoint, { watch_region: normalizedRegion }, 43200);
+      const seen = new Set<number>();
+      const providers: WatchProvider[] = [];
+
+      for (const raw of data?.results || []) {
+        const id = Number(raw?.provider_id);
+        if (!Number.isFinite(id) || id <= 0 || seen.has(id)) continue;
+        seen.add(id);
+
+        const regionPriority =
+          raw?.display_priorities && typeof raw.display_priorities[normalizedRegion] === 'number'
+            ? Number(raw.display_priorities[normalizedRegion])
+            : typeof raw?.display_priority === 'number'
+            ? Number(raw.display_priority)
+            : 9999;
+
+        providers.push({
+          id,
+          name: String(raw.provider_name || `Provider ${id}`),
+          logoPath: raw.logo_path
+            ? (String(raw.logo_path).startsWith('http') ? String(raw.logo_path) : `${this.imageBaseUrl}/w185${raw.logo_path}`)
+            : null,
+          displayPriority: regionPriority
+        });
+      }
+
+      providers.sort((a, b) => {
+        const pa = a.displayPriority ?? 9999;
+        const pb = b.displayPriority ?? 9999;
+        if (pa !== pb) return pa - pb;
+        return a.name.localeCompare(b.name);
+      });
+
+      return providers;
+    } catch {
+      return fallbackProviders;
     }
   }
 
@@ -608,12 +864,14 @@ class TMDBService {
 
     try {
       if (!this.isConfigured()) {
-        const matches = DEMO_ITEMS.filter((item) =>
+        const demoMatches = DEMO_ITEMS.filter((item) =>
           item.title.toLowerCase().includes(cleanQuery) ||
           item.overview.toLowerCase().includes(cleanQuery) ||
-          item.genres.some((g) => g.name.toLowerCase().includes(cleanQuery))
+          item.genres.some((g) => g.name.toLowerCase().includes(cleanQuery)) ||
+          String(item.id) === cleanQuery
         ).map((item) => this.normalizeContentItem(item));
-        return { items: matches, page: 1, totalPages: 1 };
+
+        return { items: demoMatches, page: 1, totalPages: 1 };
       }
 
       const data = await this.fetchFromTMDB<any>('/search/multi', { query: cleanQuery, page }, 600);
@@ -629,96 +887,413 @@ class TMDBService {
     }
   }
 
-  async discover(options: FilterOptions & { randomize?: boolean; seed?: number }, page = 1): Promise<{ items: ContentItem[]; page: number; totalPages: number }> {
-    try {
-      if (!this.isConfigured()) {
-        let list = [...DEMO_ITEMS];
-        if (options.mediaType && options.mediaType !== 'all') {
-          list = list.filter((i) => i.type === options.mediaType);
-        }
-        if (options.genreId) {
-          list = list.filter((i) => i.genres.some((g) => g.id === options.genreId));
-        }
-        if (options.minRating) {
-          list = list.filter((i) => i.rating >= (options.minRating || 0));
-        }
-        if (options.year) {
-          list = list.filter((i) => i.year === options.year);
-        }
-        if (options.randomize) {
-          list = list.sort(() => Math.random() - 0.5);
-        }
-        return { items: list.map((i) => this.normalizeContentItem(i)), page: 1, totalPages: 1 };
+  async discover(
+    options: FilterOptions & { randomize?: boolean; seed?: number },
+    page = 1
+  ): Promise<PaginatedDiscoverResult> {
+    const requestedPage = Math.max(1, Math.floor(Number(page) || 1));
+    const resolvedGenres = options.genreIds || (options.genreId !== undefined ? String(options.genreId) : undefined);
+    const watchRegion = options.providerId
+      ? (normalizeRegionCode(options.watchRegion) || 'US')
+      : options.watchRegion
+      ? normalizeRegionCode(options.watchRegion)
+      : undefined;
+
+    if (!this.isConfigured()) {
+      let list = [...DEMO_ITEMS];
+      if (options.mediaType && options.mediaType !== 'all') {
+        list = list.filter((i) => i.type === options.mediaType);
       }
+      if (resolvedGenres) {
+        const requiredIds = resolvedGenres.split(',').map((s) => Number(s.trim())).filter(Boolean);
+        list = list.filter((i) =>
+          requiredIds.every((gid) => i.genres.some((g) => g.id === gid))
+        );
+      }
+      if (options.minRating) {
+        list = list.filter((i) => i.rating >= (options.minRating || 0));
+      }
+      if (options.year) {
+        list = list.filter((i) => i.year === options.year);
+      }
+      if (options.randomize) {
+        list = this.seededShuffle(list, Number(options.seed) || Date.now());
+      }
+      const normalized = list.map((i) => this.normalizeContentItem(i));
+      return {
+        items: normalized,
+        page: 1,
+        totalPages: 1,
+        totalResults: normalized.length,
+        tmdbPageCap: 500,
+        isCappedAtMaxPages: false
+      };
+    }
 
-      const isAll = !options.mediaType || options.mediaType === 'all';
-      const actualPage = options.randomize && page === 1 ? Math.floor(Math.random() * 15) + 1 : page;
+    const isAll = !options.mediaType || options.mediaType === 'all';
+    const isRandomized = Boolean(options.randomize || options.sortBy === 'random');
+    const activeSeed = Number.isFinite(Number(options.seed)) && Number(options.seed) > 0
+      ? Math.floor(Number(options.seed))
+      : 104729;
 
-      const baseParams: Record<string, string | number | undefined> = {
-        page: actualPage,
-        sort_by: options.sortBy || 'popularity.desc',
-        with_genres: options.genreId,
-        'vote_average.gte': options.minRating,
-        with_original_language: options.language,
-        ...(options.providerId ? { with_watch_providers: options.providerId, watch_region: 'US' } : {})
+    const baseParams: Record<string, string | number | undefined> = {
+      sort_by: options.sortBy === 'random' ? 'popularity.desc' : (options.sortBy || 'popularity.desc'),
+      with_genres: resolvedGenres,
+      without_genres: options.withoutGenres,
+      with_keywords: options.withKeywords,
+      'vote_average.gte': options.minRating,
+      with_original_language: options.language,
+      with_origin_country: options.withOriginCountry,
+      with_companies: options.withCompanies,
+      'with_runtime.gte': options.withRuntimeGte,
+      'with_runtime.lte': options.withRuntimeLte,
+      'vote_count.lte': options.voteCountLte,
+      include_adult: 'false',
+      ...(options.providerId
+        ? {
+            with_watch_providers: options.providerId,
+            watch_region: watchRegion || 'US',
+            ...(options.watchMonetizationTypes
+              ? { with_watch_monetization_types: options.watchMonetizationTypes }
+              : {})
+          }
+        : options.watchMonetizationTypes && watchRegion
+        ? {
+            watch_region: watchRegion,
+            with_watch_monetization_types: options.watchMonetizationTypes
+          }
+        : {})
+    };
+
+    const resolveVoteCountFloor = (target: 'movie' | 'tv'): number | undefined => {
+      if (options.voteCountGte !== undefined) return options.voteCountGte;
+      // Do not hide low-vote titles when browsing a specific streaming provider or sorting alphabetically/newest
+      if (options.sortBy === 'vote_average.desc') {
+        return target === 'movie'
+          ? (options.minRating ? 25 : 20)
+          : (options.minRating ? 15 : 10);
+      }
+      if (options.providerId || resolvedGenres || options.year) {
+        return undefined;
+      }
+      return target === 'movie' ? (options.minRating ? 50 : 20) : (options.minRating ? 30 : 10);
+    };
+
+    const TMDB_MAX_PAGE = 500;
+
+    if (isAll) {
+      const movieParamsBase: Record<string, string | number | undefined> = {
+        ...baseParams,
+        primary_release_year: options.year,
+        'primary_release_date.gte': options.releaseDateGte,
+        'primary_release_date.lte': options.releaseDateLte,
+        with_people: options.withPeople,
+        'vote_count.gte': resolveVoteCountFloor('movie')
       };
 
-      if (isAll) {
-        // Fetch both movies and series in parallel and interleave for rich randomized variety
-        const [movieData, tvData] = await Promise.all([
-          this.fetchFromTMDB<any>('/discover/movie', {
-            ...baseParams,
-            primary_release_year: options.year,
-            'vote_count.gte': options.minRating ? 50 : 20
-          }, 300).catch(() => ({ results: [], total_pages: 1 })),
-          this.fetchFromTMDB<any>('/discover/tv', {
-            ...baseParams,
-            first_air_date_year: options.year,
-            'vote_count.gte': options.minRating ? 30 : 10
-          }, 300).catch(() => ({ results: [], total_pages: 1 }))
+      const tvSort =
+        baseParams.sort_by === 'primary_release_date.desc'
+          ? 'first_air_date.desc'
+          : baseParams.sort_by === 'title.asc'
+          ? 'name.asc'
+          : baseParams.sort_by;
+
+      const tvParamsBase: Record<string, string | number | undefined> = {
+        ...baseParams,
+        sort_by: tvSort,
+        first_air_date_year: options.year,
+        'first_air_date.gte': options.releaseDateGte,
+        'first_air_date.lte': options.releaseDateLte,
+        with_type: options.withType,
+        'vote_count.gte': resolveVoteCountFloor('tv')
+      };
+
+      let targetMoviePage = requestedPage;
+      let targetTvPage = requestedPage;
+
+      if (isRandomized) {
+        const [metaMovie, metaTv] = await Promise.all([
+          this.fetchFromTMDB<any>('/discover/movie', { ...movieParamsBase, page: 1 }, 600).catch(() => ({ total_pages: 1, results: [] })),
+          this.fetchFromTMDB<any>('/discover/tv', { ...tvParamsBase, page: 1 }, 600).catch(() => ({ total_pages: 1, results: [] }))
         ]);
+        targetMoviePage = this.pickPermutedPage(requestedPage, Math.max(1, metaMovie.total_pages || 1), activeSeed);
+        targetTvPage = this.pickPermutedPage(requestedPage, Math.max(1, metaTv.total_pages || 1), activeSeed ^ 0x517cc1b7);
+      }
 
-        const movieItems = (movieData.results || []).map((r: any) => this.normalizeContentItem(r, 'movie'));
-        const tvItems = (tvData.results || []).map((r: any) => this.normalizeContentItem(r, 'tv'));
+      const [movieData, tvData] = await Promise.all([
+        this.fetchFromTMDB<any>('/discover/movie', { ...movieParamsBase, page: targetMoviePage }, 600).catch(() => ({ results: [], total_pages: 0, total_results: 0 })),
+        this.fetchFromTMDB<any>('/discover/tv', { ...tvParamsBase, page: targetTvPage }, 600).catch(() => ({ results: [], total_pages: 0, total_results: 0 }))
+      ]);
 
-        let combined: ContentItem[] = [];
-        const maxLen = Math.max(movieItems.length, tvItems.length);
-        for (let i = 0; i < maxLen; i++) {
-          if (movieItems[i]) combined.push(movieItems[i]);
-          if (tvItems[i]) combined.push(tvItems[i]);
-        }
+      const movieItems = (movieData.results || []).map((r: any) => this.normalizeContentItem(r, 'movie'));
+      const tvItems = (tvData.results || []).map((r: any) => this.normalizeContentItem(r, 'tv'));
 
-        if (options.randomize || options.sortBy === 'random') {
-          combined = combined.sort(() => Math.random() - 0.5);
-        }
+      let combined: ContentItem[] = [];
+      const maxLen = Math.max(movieItems.length, tvItems.length);
+      for (let i = 0; i < maxLen; i++) {
+        if (movieItems[i]) combined.push(movieItems[i]);
+        if (tvItems[i]) combined.push(tvItems[i]);
+      }
 
-        const totalPages = Math.max(movieData.total_pages || 1, tvData.total_pages || 1);
-        return { items: combined, page: actualPage, totalPages: Math.min(totalPages, 50) };
-      } else {
-        const endpoint = options.mediaType === 'tv' ? '/discover/tv' : '/discover/movie';
-        const params: Record<string, string | number | undefined> = {
-          ...baseParams,
-          ...(options.mediaType === 'tv'
-            ? { first_air_date_year: options.year, 'vote_count.gte': options.minRating ? 30 : 10 }
-            : { primary_release_year: options.year, 'vote_count.gte': options.minRating ? 50 : 20 })
+      if (isRandomized && combined.length > 1) {
+        combined = this.seededShuffle(combined, activeSeed ^ (requestedPage * 2654435761));
+      }
+
+      const rawTotalPages = Math.max(movieData.total_pages || 1, tvData.total_pages || 1);
+      const totalPages = Math.min(rawTotalPages, TMDB_MAX_PAGE);
+      const totalResults = (movieData.total_results || 0) + (tvData.total_results || 0);
+
+      return {
+        items: combined,
+        page: requestedPage,
+        totalPages,
+        totalResults: Math.max(combined.length, totalResults),
+        tmdbPageCap: TMDB_MAX_PAGE,
+        isCappedAtMaxPages: rawTotalPages > TMDB_MAX_PAGE
+      };
+    }
+
+    const targetType = options.mediaType === 'tv' ? 'tv' : 'movie';
+    const endpoint = targetType === 'tv' ? '/discover/tv' : '/discover/movie';
+
+    const tvSort =
+      baseParams.sort_by === 'primary_release_date.desc'
+        ? 'first_air_date.desc'
+        : baseParams.sort_by === 'title.asc'
+        ? 'name.asc'
+        : baseParams.sort_by === 'revenue.desc'
+        ? 'popularity.desc'
+        : baseParams.sort_by;
+
+    const paramsBase: Record<string, string | number | undefined> = {
+      ...baseParams,
+      ...(targetType === 'tv'
+        ? {
+            sort_by: tvSort,
+            first_air_date_year: options.year,
+            'first_air_date.gte': options.releaseDateGte,
+            'first_air_date.lte': options.releaseDateLte,
+            with_type: options.withType,
+            'vote_count.gte': resolveVoteCountFloor('tv')
+          }
+        : {
+            primary_release_year: options.year,
+            'primary_release_date.gte': options.releaseDateGte,
+            'primary_release_date.lte': options.releaseDateLte,
+            with_people: options.withPeople,
+            'vote_count.gte': resolveVoteCountFloor('movie')
+          })
+    };
+
+    let data: any;
+    let tmdbPage = requestedPage;
+
+    if (isRandomized) {
+      const page1Data = await this.fetchFromTMDB<any>(endpoint, { ...paramsBase, page: 1 }, 600);
+      const rawTotalPages = Math.max(1, page1Data?.total_pages || 1);
+      const cappedTotalPages = Math.min(rawTotalPages, TMDB_MAX_PAGE);
+
+      if (requestedPage > cappedTotalPages) {
+        return {
+          items: [],
+          page: requestedPage,
+          totalPages: cappedTotalPages,
+          totalResults: Number(page1Data?.total_results) || 0,
+          tmdbPageCap: TMDB_MAX_PAGE,
+          isCappedAtMaxPages: rawTotalPages > TMDB_MAX_PAGE
         };
-
-        const data = await this.fetchFromTMDB<any>(endpoint, params, 300);
-        const targetType = options.mediaType === 'tv' ? 'tv' : 'movie';
-        let items = (data.results || []).map((r: any) => this.normalizeContentItem(r, targetType));
-
-        if (options.randomize || options.sortBy === 'random') {
-          items = items.sort(() => Math.random() - 0.5);
-        }
-
-        return { items, page: data.page || actualPage, totalPages: Math.min(data.total_pages || 1, 50) };
       }
+
+      tmdbPage = this.pickPermutedPage(requestedPage, cappedTotalPages, activeSeed);
+      data = tmdbPage === 1
+        ? page1Data
+        : await this.fetchFromTMDB<any>(endpoint, { ...paramsBase, page: tmdbPage }, 600);
+    } else {
+      if (requestedPage > TMDB_MAX_PAGE) {
+        return {
+          items: [],
+          page: requestedPage,
+          totalPages: TMDB_MAX_PAGE,
+          totalResults: 0,
+          tmdbPageCap: TMDB_MAX_PAGE,
+          isCappedAtMaxPages: true
+        };
+      }
+      data = await this.fetchFromTMDB<any>(endpoint, { ...paramsBase, page: requestedPage }, 600);
+    }
+
+    let items: ContentItem[] = (data?.results || []).map((r: any) => this.normalizeContentItem(r, targetType));
+
+    if (isRandomized && items.length > 1) {
+      items = this.seededShuffle(items, activeSeed ^ (requestedPage * 2654435761));
+    }
+
+    const rawTotalPages = Math.max(1, Number(data?.total_pages) || 1);
+    const totalPages = Math.min(rawTotalPages, TMDB_MAX_PAGE);
+    const totalResults = Number(data?.total_results) || items.length;
+
+    return {
+      items,
+      page: requestedPage,
+      totalPages,
+      totalResults,
+      tmdbPageCap: TMDB_MAX_PAGE,
+      isCappedAtMaxPages: rawTotalPages > TMDB_MAX_PAGE
+    };
+  }
+
+  async searchWithinGenre(options: {
+    mediaType: 'movie' | 'tv';
+    query: string;
+    genreIds: number[];
+    year?: number;
+    minRating?: number;
+    page?: number;
+  }): Promise<PaginatedDiscoverResult> {
+    const cleanQuery = (options.query || '').trim();
+    const targetPage = Math.max(1, Math.floor(Number(options.page) || 1));
+    const requiredGenres = (options.genreIds || []).filter((id) => Number.isFinite(id) && id > 0);
+    const pageSize = 20;
+
+    if (!cleanQuery) {
+      return { items: [], page: 1, totalPages: 1, totalResults: 0 };
+    }
+
+    if (!this.isConfigured()) {
+      const lowerQ = cleanQuery.toLowerCase();
+      const filtered = DEMO_ITEMS
+        .filter((i) => i.type === options.mediaType)
+        .filter((i) => i.title.toLowerCase().includes(lowerQ) || i.overview.toLowerCase().includes(lowerQ))
+        .filter((i) => requiredGenres.every((gid) => i.genres.some((g) => g.id === gid)))
+        .filter((i) => (options.year ? i.year === options.year : true))
+        .filter((i) => (options.minRating ? i.rating >= options.minRating : true))
+        .map((i) => this.normalizeContentItem(i, options.mediaType));
+      return {
+        items: filtered.slice((targetPage - 1) * pageSize, targetPage * pageSize),
+        page: targetPage,
+        totalPages: Math.max(1, Math.ceil(filtered.length / pageSize)),
+        totalResults: filtered.length
+      };
+    }
+
+    const endpoint = options.mediaType === 'tv' ? '/search/tv' : '/search/movie';
+    const yearParam = options.year
+      ? options.mediaType === 'tv'
+        ? { first_air_date_year: options.year }
+        : { primary_release_year: options.year }
+      : {};
+
+    // Fetch first page to determine total search result pages
+    const first = await this.fetchFromTMDB<any>(endpoint, { query: cleanQuery, page: 1, include_adult: 'false', ...yearParam }, 600);
+    const maxPagesToScan = Math.min(Math.max(1, Number(first?.total_pages) || 1), 12);
+
+    const remainingPages = Array.from({ length: maxPagesToScan - 1 }, (_, idx) => idx + 2);
+    const restResponses = remainingPages.length > 0
+      ? await Promise.all(
+          remainingPages.map((p) =>
+            this.fetchFromTMDB<any>(endpoint, { query: cleanQuery, page: p, include_adult: 'false', ...yearParam }, 600)
+              .catch(() => ({ results: [] }))
+          )
+        )
+      : [];
+
+    const allRaw = [first, ...restResponses].flatMap((res) => res?.results || []);
+    const seenIds = new Set<number>();
+    const matched: ContentItem[] = [];
+
+    for (const raw of allRaw) {
+      if (!raw?.id || seenIds.has(raw.id)) continue;
+      const itemGenreIds: number[] = Array.isArray(raw.genre_ids)
+        ? raw.genre_ids
+        : Array.isArray(raw.genres)
+        ? raw.genres.map((g: any) => g.id)
+        : [];
+      if (requiredGenres.length > 0 && !requiredGenres.every((gid) => itemGenreIds.includes(gid))) {
+        continue;
+      }
+      const normalized = this.normalizeContentItem(raw, options.mediaType);
+      if (options.year && normalized.year !== options.year) continue;
+      if (options.minRating && normalized.rating < options.minRating) continue;
+      seenIds.add(raw.id);
+      matched.push(normalized);
+    }
+
+    const totalPages = Math.max(1, Math.ceil(matched.length / pageSize));
+    const sliced = matched.slice((targetPage - 1) * pageSize, targetPage * pageSize);
+
+    return {
+      items: sliced,
+      page: targetPage,
+      totalPages,
+      totalResults: matched.length
+    };
+  }
+
+  async getCompactMetadata(type: 'movie' | 'tv', id: number): Promise<{
+    item: ContentItem;
+    keywords: string[];
+    originCountry: string[];
+    productionCompanies: string[];
+    directors: string[];
+    numberOfSeasons?: number;
+    belongsToCollectionId?: number;
+  } | null> {
+    if (!this.isConfigured()) {
+      const demo = DEMO_ITEMS.find((i) => i.id === id && i.type === type);
+      if (demo) {
+        const originCountry = demo.originCountry
+          ? demo.originCountry
+          : ('productionCountries' in demo && Array.isArray(demo.productionCountries)
+              ? demo.productionCountries.map((c) => c.iso_3166_1).filter(Boolean)
+              : []);
+        return {
+          item: { ...demo, originCountry },
+          keywords: demo.keywords || [],
+          originCountry,
+          productionCompanies: (demo.productionCompanies || []).map((c) => c.name),
+          directors: [],
+          numberOfSeasons: demo.type === 'tv' ? demo.numberOfSeasons : undefined
+        };
+      }
+      return null;
+    }
+    try {
+      const data = await this.fetchFromTMDB<any>(
+        `/${type}/${id}`,
+        { append_to_response: 'keywords,credits' },
+        86400
+      );
+      if (!data || !data.id) return null;
+      const item = this.normalizeContentItem(data, type);
+      const rawKeywords = data.keywords?.keywords || data.keywords?.results || [];
+      const keywords = Array.isArray(rawKeywords)
+        ? rawKeywords.map((k: any) => String(k.name || '').toLowerCase()).filter(Boolean)
+        : [];
+      const originCountry = Array.isArray(data.origin_country)
+        ? data.origin_country.map((c: any) => String(c).toUpperCase())
+        : Array.isArray(data.production_countries)
+        ? data.production_countries.map((c: any) => String(c.iso_3166_1 || '').toUpperCase()).filter(Boolean)
+        : [];
+      const productionCompanies = Array.isArray(data.production_companies)
+        ? data.production_companies.map((c: any) => String(c.name || '')).filter(Boolean)
+        : [];
+      const directors = Array.isArray(data.credits?.crew)
+        ? data.credits.crew
+            .filter((c: any) => c.job === 'Director')
+            .map((c: any) => String(c.name || ''))
+            .filter(Boolean)
+        : [];
+      return {
+        item: { ...item, originCountry },
+        keywords,
+        originCountry,
+        productionCompanies,
+        directors,
+        numberOfSeasons: typeof data.number_of_seasons === 'number' ? data.number_of_seasons : undefined,
+        belongsToCollectionId: data.belongs_to_collection?.id
+      };
     } catch {
-      let fallbackList = DEMO_ITEMS.map((item) => this.normalizeContentItem(item));
-      if (options.randomize) {
-        fallbackList = fallbackList.sort(() => Math.random() - 0.5);
-      }
-      return { items: fallbackList, page: 1, totalPages: 1 };
+      return null;
     }
   }
 
@@ -1049,8 +1624,10 @@ class TMDBService {
       if (!this.isConfigured()) {
         const found = DEMO_ITEMS.find((item) => item.id === id && item.type === 'movie') as MovieDetails;
         if (found) {
+          const derivedOrigin = found.originCountry || found.productionCountries?.map((c) => c.iso_3166_1).filter(Boolean) || [];
           return {
             ...found,
+            originCountry: derivedOrigin,
             classification: await this.getClassification('movie', id, region)
           };
         }
@@ -1157,8 +1734,10 @@ class TMDBService {
       if (!this.isConfigured()) {
         const found = DEMO_ITEMS.find((item) => item.id === id && item.type === 'tv') as TVShowDetails;
         if (found) {
+          const derivedOrigin = found.originCountry || found.networks?.map((n) => n.originCountry).filter(Boolean) || [];
           return {
             ...found,
+            originCountry: derivedOrigin,
             classification: await this.getClassification('tv', id, region)
           };
         }
@@ -1291,7 +1870,7 @@ class TMDBService {
 
     try {
       if (!this.isConfigured()) {
-        const demo = DEMO_ITEMS.find((d) => d.id === id);
+        const demo = DEMO_ITEMS.find((d) => d.id === id && d.type === type);
         const result = normalizeClassification({
           tmdbId: id,
           mediaType: type,
@@ -1372,19 +1951,20 @@ class TMDBService {
   async getSeasonDetails(tvId: number, seasonNumber: number): Promise<SeasonDetails> {
     try {
       if (!this.isConfigured()) {
-        const tv = DEMO_ITEMS.find((i) => i.id === tvId && i.type === 'tv') as TVShowDetails;
-        const episodes: EpisodeDetails[] = Array.from({ length: 8 }).map((_, idx) => ({
+        const sourceTv = DEMO_ITEMS.find((i) => i.id === tvId && i.type === 'tv') as TVShowDetails | undefined;
+        const runtime = sourceTv?.runtime || 45;
+        const episodes: EpisodeDetails[] = Array.from({ length: 12 }).map((_, idx) => ({
           id: tvId * 1000 + seasonNumber * 100 + (idx + 1),
           tmdbId: tvId,
           showId: tvId,
           seasonNumber,
           episodeNumber: idx + 1,
-          title: `Episode ${idx + 1}: The Discovery`,
-          overview: `Key unfolding events in chapter ${idx + 1} of season ${seasonNumber}.`,
-          stillPath: tv?.backdropPath || 'https://image.tmdb.org/t/p/original/uDgy6hyPd82kOHh6I95FLtLnj6p.jpg',
-          airDate: '2024-01-01',
-          runtime: 48,
-          rating: 8.5,
+          title: `Episode ${idx + 1}`,
+          overview: sourceTv?.overview || `Chapter ${idx + 1} of season ${seasonNumber}.`,
+          stillPath: sourceTv?.backdropPath || sourceTv?.posterPath || null,
+          airDate: sourceTv?.releaseDate || '2024-01-01',
+          runtime,
+          rating: sourceTv?.rating || 8.4,
           voteCount: 120
         }));
 
@@ -1394,9 +1974,9 @@ class TMDBService {
           showId: tvId,
           seasonNumber,
           name: `Season ${seasonNumber}`,
-          overview: tv?.overview || `Season ${seasonNumber} overview and story arc.`,
-          posterPath: tv?.posterPath || null,
-          airDate: '2024-01-01',
+          overview: sourceTv?.overview || `Season ${seasonNumber} overview and story arc.`,
+          posterPath: sourceTv?.posterPath || null,
+          airDate: sourceTv?.releaseDate || '2024-01-01',
           episodeCount: episodes.length,
           episodes
         };
@@ -1525,20 +2105,26 @@ class TMDBService {
       if (!this.isConfigured()) {
         return {
           id: collectionId,
-          name: 'Dune Franchise Collection',
-          overview: 'The complete cinematic adaptation of Frank Herbert\'s legendary sci-fi universe.',
-          posterPath: 'https://image.tmdb.org/t/p/w500/1pdfLvkbY9ohJlCjQH2CZjjYVvJ.jpg',
-          backdropPath: 'https://image.tmdb.org/t/p/original/xOMo8BRK7PfcJv9JCnx7s520b42.jpg',
-          parts: DEMO_ITEMS.filter((i) => i.genres.some((g) => g.id === 878)).map((i) => this.normalizeContentItem(i))
+          name: '',
+          overview: '',
+          posterPath: null,
+          backdropPath: null,
+          parts: []
         };
       }
 
       const data = await this.fetchFromTMDB<any>(`/collection/${collectionId}`, {}, 14400);
-      const parts = (data.parts || []).map((p: any) => this.normalizeContentItem(p, 'movie'));
+      const parts = (data.parts || [])
+        .map((p: any) => this.normalizeContentItem(p, 'movie'))
+        .sort((a: ContentItem, b: ContentItem) => {
+          const da = a.releaseDate ? Date.parse(a.releaseDate) : Number.MAX_SAFE_INTEGER;
+          const db = b.releaseDate ? Date.parse(b.releaseDate) : Number.MAX_SAFE_INTEGER;
+          return (Number.isNaN(da) ? Number.MAX_SAFE_INTEGER : da) - (Number.isNaN(db) ? Number.MAX_SAFE_INTEGER : db);
+        });
 
       return {
         id: data.id,
-        name: data.name,
+        name: data.name || '',
         overview: data.overview || '',
         posterPath: data.poster_path ? `${this.imageBaseUrl}/w500${data.poster_path}` : null,
         backdropPath: data.backdrop_path ? `${this.imageBaseUrl}/original${data.backdrop_path}` : null,
@@ -1547,11 +2133,11 @@ class TMDBService {
     } catch {
       return {
         id: collectionId,
-        name: 'Franchise Collection',
-        overview: 'Collection data cached locally.',
+        name: '',
+        overview: '',
         posterPath: null,
         backdropPath: null,
-        parts: DEMO_ITEMS.map((i) => this.normalizeContentItem(i))
+        parts: []
       };
     }
   }
@@ -1631,7 +2217,7 @@ class TMDBService {
       uniqueItems.map(async (item) => {
         try {
           if (!this.isConfigured()) {
-            const demo = DEMO_ITEMS.find((d) => d.id === item.id) as any;
+            const demo = DEMO_ITEMS.find((d) => d.id === item.id && d.type === item.type) as any;
             const demoRating = demo ? (demo.rating || demo.vote_average || 8.0) : 7.5;
             const demoVoteCount = demo ? (demo.voteCount || demo.vote_count || 1200) : 500;
             return {
@@ -1725,6 +2311,137 @@ class TMDBService {
       ).map((item) => this.normalizeContentItem(item));
       return { items: matches, page: 1, totalPages: 1 };
     }
+  }
+
+  async searchPeople(query: string, page = 1): Promise<Array<{ id: number; name: string; knownForDepartment: string; profilePath: string | null; popularity: number }>> {
+    if (!query || !query.trim() || !this.isConfigured()) return [];
+    try {
+      const data = await this.fetchFromTMDB<any>('/search/person', { query: query.trim(), page, include_adult: 'false' }, 1800);
+      return (data.results || []).slice(0, 15).map((p: any) => ({
+        id: p.id,
+        name: p.name,
+        knownForDepartment: p.known_for_department || 'Acting',
+        profilePath: p.profile_path ? `${this.imageBaseUrl}/w185${p.profile_path}` : null,
+        popularity: p.popularity || 0
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async searchCollections(query: string, page = 1): Promise<Array<{ id: number; name: string; posterPath: string | null; backdropPath: string | null }>> {
+    if (!query || !query.trim() || !this.isConfigured()) return [];
+    try {
+      const data = await this.fetchFromTMDB<any>('/search/collection', { query: query.trim(), page, include_adult: 'false' }, 3600);
+      return (data.results || []).slice(0, 12).map((c: any) => ({
+        id: c.id,
+        name: c.name,
+        posterPath: c.poster_path ? `${this.imageBaseUrl}/w342${c.poster_path}` : null,
+        backdropPath: c.backdrop_path ? `${this.imageBaseUrl}/w780${c.backdrop_path}` : null
+      }));
+    } catch {
+      return [];
+    }
+  }
+
+  async batchGetHistoryEnrichment(items: Array<{ id: number; type: 'movie' | 'tv' }>): Promise<Array<{
+    key: string;
+    id: number;
+    type: 'movie' | 'tv';
+    runtimeMinutes: number | null;
+    genres: Array<{ id: number; name: string }>;
+    cast: Array<{ id: number; name: string; profilePath: string | null; character?: string }>;
+    director: { id: number; name: string; profilePath: string | null } | null;
+  }>> {
+    if (!Array.isArray(items) || items.length === 0) return [];
+    const seen = new Set<string>();
+    const unique: Array<{ id: number; type: 'movie' | 'tv' }> = [];
+    for (const entry of items) {
+      if (!entry || !entry.id) continue;
+      const t: 'movie' | 'tv' = entry.type === 'tv' ? 'tv' : 'movie';
+      const id = Number(entry.id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      const key = `${t}:${id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      unique.push({ id, type: t });
+      if (unique.length >= 40) break;
+    }
+
+    const results = await Promise.all(
+      unique.map(async ({ id, type }) => {
+        const key = `${type}:${id}`;
+        try {
+          if (!this.isConfigured()) {
+            const demo = DEMO_ITEMS.find((i) => i.id === id && i.type === type);
+            return {
+              key,
+              id,
+              type,
+              runtimeMinutes: demo?.runtime || (type === 'tv' ? 45 : 115),
+              genres: demo?.genres || [],
+              cast: [],
+              director: null
+            };
+          }
+
+          const data = await this.fetchFromTMDB<any>(
+            `/${type}/${id}`,
+            { append_to_response: 'credits' },
+            21600
+          );
+
+          const runtimeMinutes =
+            type === 'movie'
+              ? (typeof data.runtime === 'number' && data.runtime > 0 ? data.runtime : null)
+              : Array.isArray(data.episode_run_time) && data.episode_run_time.length > 0
+              ? Number(data.episode_run_time[0]) || null
+              : typeof data.last_episode_to_air?.runtime === 'number' && data.last_episode_to_air.runtime > 0
+              ? data.last_episode_to_air.runtime
+              : null;
+
+          const genres = Array.isArray(data.genres)
+            ? data.genres.map((g: any) => ({ id: g.id, name: g.name }))
+            : [];
+
+          const cast = (data.credits?.cast || []).slice(0, 10).map((c: any) => ({
+            id: c.id,
+            name: c.name,
+            profilePath: c.profile_path ? `${this.imageBaseUrl}/w185${c.profile_path}` : null,
+            character: c.character
+          }));
+
+          const dirCrew = (data.credits?.crew || []).find(
+            (c: any) => c.job === 'Director' || c.job === 'Series Director'
+          );
+          const creator = Array.isArray(data.created_by) && data.created_by[0] ? data.created_by[0] : null;
+          const directorSource = dirCrew || creator;
+          const director = directorSource
+            ? {
+                id: directorSource.id,
+                name: directorSource.name,
+                profilePath: directorSource.profile_path
+                  ? `${this.imageBaseUrl}/w185${directorSource.profile_path}`
+                  : null
+              }
+            : null;
+
+          return { key, id, type, runtimeMinutes, genres, cast, director };
+        } catch {
+          return {
+            key,
+            id,
+            type,
+            runtimeMinutes: null,
+            genres: [],
+            cast: [],
+            director: null
+          };
+        }
+      })
+    );
+
+    return results;
   }
 
   async checkHealth(): Promise<{ status: 'operational' | 'degraded' | 'unavailable' | 'not_configured'; latencyMs: number; message: string }> {

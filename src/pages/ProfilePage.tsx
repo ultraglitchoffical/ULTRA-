@@ -71,7 +71,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
   if (!activeProfile) {
     return (
       <div className="min-h-screen pb-24 px-4 sm:px-8 pt-10 max-w-4xl mx-auto space-y-8">
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-950/80 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-6">
+        <div data-tv-zone="profile-guest-banner" className="p-6 sm:p-8 rounded-3xl bg-slate-950/80 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-4 text-center sm:text-left">
             <div className="w-14 h-14 rounded-2xl bg-slate-800 flex items-center justify-center text-slate-300 shrink-0">
               <Shield className="w-7 h-7" />
@@ -91,7 +91,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           </button>
         </div>
 
-        <div className="p-6 sm:p-8 rounded-3xl bg-slate-950/70 border border-white/10 space-y-5">
+        <div data-tv-zone="profile-guest-parental" className="p-6 sm:p-8 rounded-3xl bg-slate-950/70 border border-white/10 space-y-5">
           <h3 className="text-base font-black text-white">Guest Age Personalisation &amp; Parental Controls</h3>
           <ParentalControlsEditor
             profileId="guest"
@@ -219,7 +219,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
             <ProfileAvatar profile={activeProfile} size="2xl" showFrame={true} className="shadow-2xl ring-4 ring-slate-950" />
 
             <div className="space-y-1.5 min-w-0">
-              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+              <div data-tv-zone="profile-header-badge" className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
                 <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
                   {activeProfile.displayName || activeProfile.name}
                 </h1>
@@ -264,7 +264,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           </div>
 
           {/* Action Buttons */}
-          <div className="flex flex-wrap items-center justify-center md:justify-end gap-2.5 shrink-0">
+          <div data-tv-zone="profile-header-actions" className="flex flex-wrap items-center justify-center md:justify-end gap-2.5 shrink-0">
             <button
               onClick={() => onNavigate('/analytics')}
               className="px-3.5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-slate-200 text-xs font-semibold transition-all flex items-center gap-1.5 border border-white/10"
@@ -312,7 +312,12 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       </div>
 
       {/* 2. NAVIGATION TABS */}
-      <div className="flex items-center gap-2 border-b border-white/10 pb-2 overflow-x-auto custom-scrollbar">
+      <div
+        data-tv-zone="profile-tabs"
+        role="tablist"
+        aria-label="Profile sections"
+        className="flex items-center gap-2 border-b border-white/10 pb-2 overflow-x-auto custom-scrollbar"
+      >
         {[
           { id: 'overview', label: 'Overview', icon: Sparkles },
           { id: 'ratings', label: `My Ratings (${ratings.length})`, icon: Star },
@@ -325,6 +330,8 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           return (
             <button
               key={tab.id}
+              role="tab"
+              aria-selected={isActive}
               onClick={() => setActiveTab(tab.id as any)}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-xs font-bold whitespace-nowrap transition-all ${
                 isActive
@@ -345,7 +352,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       {activeTab === 'overview' && (
         <div className="space-y-8 animate-in fade-in duration-200">
           {/* Taste Summary Banner */}
-          <div className="p-6 rounded-3xl bg-slate-900/80 border border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl">
+          <div data-tv-zone="profile-overview-taste" className="p-6 rounded-3xl bg-slate-900/80 border border-white/10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4 shadow-xl">
             <div className="space-y-1 max-w-2xl">
               <div className="flex items-center gap-2 text-[var(--accent)] font-extrabold text-xs tracking-wider uppercase">
                 <Sparkles className="w-4 h-4" />
@@ -374,7 +381,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
             </div>
 
             {(!activeProfile.favoriteMovies || activeProfile.favoriteMovies.length === 0) ? (
-              <div className="p-8 rounded-2xl border border-dashed border-slate-800 text-center space-y-3 bg-slate-900/30">
+              <div data-tv-zone="profile-overview-fav-movies" className="p-8 rounded-2xl border border-dashed border-slate-800 text-center space-y-3 bg-slate-900/30">
                 <p className="text-xs text-slate-400">You haven't pinned any favorite movies to your profile yet.</p>
                 <button
                   onClick={() => {
@@ -427,7 +434,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       {/* TAB 2: MY RATINGS */}
       {activeTab === 'ratings' && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
+          <div data-tv-zone="profile-ratings-filters" className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-slate-900/60 border border-slate-800">
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setRatingsFilter('all')}
@@ -476,7 +483,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
               <p className="text-xs text-slate-500">Rate movies and shows on their detail modal to build your personal rating history.</p>
             </div>
           ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+            <div data-tv-zone="profile-ratings-grid" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
               {filteredRatings.map((item) => (
                 <div key={item.id} className="relative rounded-2xl overflow-hidden border border-slate-800 bg-slate-900 group">
                   {item.posterPath ? (
@@ -512,7 +519,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       {/* TAB 3: CUSTOM LISTS */}
       {activeTab === 'lists' && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="flex items-center justify-between">
+          <div data-tv-zone="profile-lists-header" className="flex items-center justify-between">
             <div>
               <h3 className="text-lg font-black text-white">Your Custom Lists</h3>
               <p className="text-xs text-slate-400">Curate and share custom movie and series collections</p>
@@ -573,7 +580,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
       {/* TAB 4: TASTE ENGINE */}
       {activeTab === 'taste' && (
         <div className="space-y-6 animate-in fade-in duration-200">
-          <div className="p-6 rounded-3xl bg-slate-900/80 border border-white/10 space-y-4">
+          <div data-tv-zone="profile-taste-card" className="p-6 rounded-3xl bg-slate-900/80 border border-white/10 space-y-4">
             <h3 className="text-base font-black text-white flex items-center gap-2">
               <Sliders className="w-5 h-5 text-[var(--accent)]" />
               <span>Personal Taste Parameters & Data Signals</span>
@@ -615,7 +622,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
         <div className="space-y-8 animate-in fade-in duration-200">
           {/* Profile Switcher */}
           <div className="space-y-4">
-            <div className="flex items-center justify-between">
+            <div data-tv-zone="profile-account-header" className="flex items-center justify-between">
               <h3 className="text-base font-black text-white">All Account Profiles</h3>
               <div className="flex items-center gap-2">
                 <button
@@ -635,21 +642,31 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            <div data-tv-group="grid" className="grid grid-cols-2 sm:grid-cols-4 gap-4">
               {profiles.map((p) => {
                 const isActive = p.id === activeProfile.id;
+                const activateProfile = () => {
+                  if (p.hasPin || p.isLocked) {
+                    openPinModal({
+                      targetProfileId: p.id,
+                      targetProfileName: p.displayName || p.name,
+                      onVerified: async (pinCode) => await switchProfile(p.id, pinCode)
+                    });
+                  } else {
+                    void switchProfile(p.id);
+                  }
+                };
                 return (
                   <div
                     key={p.id}
-                    onClick={() => {
-                      if (p.hasPin || p.isLocked) {
-                        openPinModal({
-                          targetProfileId: p.id,
-                          targetProfileName: p.displayName || p.name,
-                          onVerified: async (pinCode) => await switchProfile(p.id, pinCode)
-                        });
-                      } else {
-                        void switchProfile(p.id);
+                    role="button"
+                    tabIndex={0}
+                    data-tv-grid-item="true"
+                    onClick={activateProfile}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        activateProfile();
                       }
                     }}
                     className={`p-4 rounded-3xl border flex flex-col items-center justify-center gap-3 cursor-pointer transition-all ${
@@ -670,7 +687,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           </div>
 
           {/* Account Actions */}
-          <div className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-4">
+          <div data-tv-zone="profile-account-actions" className="p-6 rounded-3xl bg-slate-900/60 border border-slate-800 space-y-4">
             <h4 className="text-sm font-extrabold text-white">Account Management</h4>
             <div className="flex flex-wrap gap-3">
               <button
@@ -721,12 +738,19 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
 
       {/* Create Profile Modal */}
       {showCreateModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200">
+        <div
+          role="dialog"
+          aria-modal="true"
+          data-tv-modal="true"
+          aria-label="Create new profile"
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+        >
           <div className="w-full max-w-md bg-[#0D1117] border border-white/10 rounded-3xl p-6 space-y-6 shadow-2xl relative">
             <div className="flex items-center justify-between">
               <h3 className="text-lg font-extrabold text-white">Create New Profile</h3>
               <button
                 type="button"
+                data-tv-modal-close="true"
                 disabled={isCreatingProfile}
                 onClick={() => {
                   setShowCreateModal(false);

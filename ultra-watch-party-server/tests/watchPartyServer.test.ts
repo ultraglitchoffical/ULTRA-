@@ -441,4 +441,160 @@ test('ULTRA+ Watch Party Backend Full Integration Suite', async (t) => {
       getEnvironment(true);
     }
   });
+
+  await t.test('7. Watch Party 2.0: 1000-person capacity, concurrent join lock, avatar validation & directory summary', async () => {
+    const validPresetAvatar = 'preset:cobalt';
+    const validRasterAvatar =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=';
+    const dangerousSvgAvatar = 'data:image/svg+xml;base64,PHN2ZyBvbmxvYWQ9ImFsZXJ0KDEpIj48L3N2Zz4=';
+
+    // 1. Create room with 1,000 capacity + preset host avatar + verify sanitization blocks SVG XSS
+    const create1kRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        partyName: 'Mega Arena Premiere 1000',
+        privacy: 'public',
+        maxParticipants: 1000,
+        server: 'vidzen',
+        host: {
+          name: 'Arena Host',
+          isGuest: true,
+          avatar: validPresetAvatar
+        },
+        content: { tmdbId: 27205, type: 'movie', title: 'Inception' }
+      })
+    });
+    assert.equal(create1kRes.status, 201);
+    const arenaData = (await create1kRes.json()) as any;
+    assert.equal(arenaData.room.settings.maxParticipants, 1000);
+    assert.equal(arenaData.room.participantCount, 1);
+    assert.equal(arenaData.participant.avatar, validPresetAvatar);
+
+    // SVG avatar silently stripped to undefined
+    const joinSvgRes = await fetch(`${baseUrl}/api/rooms/${arenaData.room.roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'XSS Tester',
+        isGuest: true,
+        avatar: dangerousSvgAvatar
+      })
+    });
+    assert.equal(joinSvgRes.status, 200);
+    const svgJoined = (await joinSvgRes.json()) as any;
+    assert.equal(svgJoined.participant.avatar, undefined);
+
+    // Valid raster base64 avatar preserved
+    const joinRasterRes = await fetch(`${baseUrl}/api/rooms/${arenaData.room.roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Raster Avatar Guest',
+        isGuest: true,
+        avatar: validRasterAvatar
+      })
+    });
+    assert.equal(joinRasterRes.status, 200);
+    const rasterJoined = (await joinRasterRes.json()) as any;
+    assert.equal(rasterJoined.participant.avatar, validRasterAvatar);
+    assert.equal(rasterJoined.room.participantCount, 3);
+
+    // Real-time public directory summary reflects actual public rooms + active viewers
+    const dirRes = await fetch(`${baseUrl}/api/rooms`);
+    assert.equal(dirRes.status, 200);
+    const dirJson = (await dirRes.json()) as any;
+    assert.ok(dirJson.summary);
+    assert.ok(dirJson.summary.totalRoomsOnline >= 1);
+    assert.ok(dirJson.summary.totalPeopleWatching >= 3);
+    const arenaSummary = dirJson.rooms.find((r: any) => r.id === arenaData.room.id);
+    assert.equal(arenaSummary.maxParticipants, 1000);
+    assert.equal(arenaSummary.participantCount, 3);
+
+    // Unauthenticated caller cannot spoof an existing authenticated member identity
+    const roomInternal = await server.roomStore.getById(arenaData.room.id);
+    assert.ok(roomInternal);
+    roomInternal.participants.push({
+      id: 'auth_real_member_1',
+      profileId: 'profile_real_1',
+      name: 'Verified ULTRA Member',
+      role: 'participant',
+      isHost: false,
+      isGuest: false,
+      joinedAt: new Date().toISOString(),
+      lastSeenAt: Date.now(),
+      status: 'connected',
+      isMuted: true,
+      isCameraOn: false,
+      micAllowedByHost: true,
+      cameraAllowedByHost: true
+    });
+    await server.roomStore.save(roomInternal);
+
+    const spoofRes = await fetch(`${baseUrl}/api/rooms/${arenaData.room.roomCode}/join`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        participantId: 'auth_real_member_1',
+        name: 'Impostor',
+        isGuest: true
+      })
+    });
+    assert.equal(spoofRes.status, 200);
+    const spoofJson = (await spoofRes.json()) as any;
+    assert.ok(spoofJson.participant.id.startsWith('guest_'));
+    const untouchedMember = spoofJson.room.participants.find((p: any) => p.id === 'auth_real_member_1');
+    assert.equal(untouchedMember.name, 'Verified ULTRA Member');
+    assert.equal(untouchedMember.isGuest, false);
+
+    // Atomic concurrency capacity check: maxParticipants=2, 1 host already inside -> 2 simultaneous joins
+    const tightRes = await fetch(`${baseUrl}/api/rooms`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        partyName: 'Two Seat Screening',
+        privacy: 'private',
+        maxParticipants: 2,
+        host: { name: 'Tight Host', isGuest: true },
+        content: { tmdbId: 603, type: 'movie', title: 'The Matrix' }
+      })
+    });
+    assert.equal(tightRes.status, 201);
+    const tightData = (await tightRes.json()) as any;
+
+    const [racerA, racerB] = await Promise.all([
+      fetch(`${baseUrl}/api/rooms/${tightData.room.roomCode}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Racer A', isGuest: true })
+      }),
+      fetch(`${baseUrl}/api/rooms/${tightData.room.roomCode}/join`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name: 'Racer B', isGuest: true })
+      })
+    ]);
+    const statuses = [racerA.status, racerB.status].sort((a, b) => a - b);
+    assert.deepEqual(statuses, [200, 403]);
+
+    // Screen sharing flag propagation via webrtc:media_state
+    const arenaHostSock = await connectRoomSocket(baseUrl, arenaData.room.id, arenaData.sessionToken);
+    const arenaGuestSock = await connectRoomSocket(baseUrl, arenaData.room.id, rasterJoined.sessionToken);
+    openSockets.push(arenaHostSock, arenaGuestSock);
+
+    const mediaStatePromise = waitForEvent(arenaGuestSock, 'webrtc:media_state');
+    const mediaAck = await emitAck(arenaHostSock, 'webrtc:media_state', {
+      roomId: arenaData.room.id,
+      isMuted: false,
+      isCameraOn: true,
+      isScreenSharing: true,
+      isSpeaking: true
+    });
+    assert.equal(mediaAck.ok, true);
+    const mediaPayload = await mediaStatePromise;
+    assert.equal(mediaPayload.participantId, arenaData.participant.id);
+    assert.equal(mediaPayload.isScreenSharing, true);
+    assert.equal(mediaPayload.isCameraOn, true);
+  });
 });
+

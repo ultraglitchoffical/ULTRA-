@@ -207,6 +207,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
       className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150"
       role="dialog"
       aria-modal="true"
+      data-tv-modal="true"
       aria-label="Upload and crop profile picture"
     >
       <div className="w-full max-w-md bg-[#0D1017] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl relative">
@@ -219,6 +220,7 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
             type="button"
             onClick={onClose}
             disabled={isProcessing}
+            data-tv-modal-close="true"
             className="min-h-[44px] min-w-[44px] rounded-full hover:bg-white/10 text-slate-400 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
             aria-label="Close image cropper"
           >
@@ -235,7 +237,15 @@ export const AvatarCropModal: React.FC<AvatarCropModalProps> = ({
 
         {!imageSrc ? (
           <div
+            role="button"
+            tabIndex={0}
             onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
             onDragOver={(e) => {
               e.preventDefault();
               setIsFileDragging(true);

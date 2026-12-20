@@ -45,7 +45,8 @@ import {
   isApprovedProviderOrigin,
   getProviderById,
   getNextFallbackProvider,
-  getProvidersListForUI
+  getProvidersListForUI,
+  STANDARD_PERMISSIONS_POLICY
 } from '../../services/playback/providerRegistry';
 import { qualityClassificationService } from '../../services/playback/qualityClassificationService';
 import { UltraLoadingScreen } from '../ui/UltraLoadingScreen';
@@ -172,7 +173,13 @@ export const VidCorePlayer: React.FC<VidCorePlayerProps> = ({
   }>({ active: false, hasMoved: false, startX: 0, startY: 0, originX: 12, originY: 12 });
   const isLoadedRef = useRef<boolean>(false);
   const onErrorRef = useRef(onError);
-  const hudTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const hudTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isHudVisibleRef = useRef<boolean>(isHudVisible);
+  const lastHudActivityRef = useRef<number>(0);
+
+  useEffect(() => {
+    isHudVisibleRef.current = isHudVisible;
+  }, [isHudVisible]);
 
   useEffect(() => {
     onErrorRef.current = onError;
@@ -397,14 +404,26 @@ export const VidCorePlayer: React.FC<VidCorePlayerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown, { capture: true });
   }, [isSideDrawerOpen, isAutoFsActive, isFullscreen, toggleFullscreen]);
 
-  // Auto-fade the single compact trigger button after 3.5 seconds of inactivity
-  const resetHudTimer = useCallback(() => {
-    setIsHudVisible(true);
+  // Auto-fade the single compact trigger button after 3.5 seconds of inactivity without re-rendering on mousemove
+  const resetHudTimer = useCallback((force = false) => {
+    const now = performance.now();
+    if (!force && isHudVisibleRef.current && now - lastHudActivityRef.current < 250) {
+      return;
+    }
+    lastHudActivityRef.current = now;
+
+    if (!isHudVisibleRef.current) {
+      isHudVisibleRef.current = true;
+      setIsHudVisible(true);
+    }
+
     if (hudTimeoutRef.current) {
       clearTimeout(hudTimeoutRef.current);
+      hudTimeoutRef.current = null;
     }
     if (isActiveImmersive && !isSideDrawerOpen && !isDraggingBtn) {
       hudTimeoutRef.current = setTimeout(() => {
+        isHudVisibleRef.current = false;
         setIsHudVisible(false);
       }, 3500);
     }
@@ -412,28 +431,38 @@ export const VidCorePlayer: React.FC<VidCorePlayerProps> = ({
 
   useEffect(() => {
     if (!isActiveImmersive) {
-      if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
+      if (hudTimeoutRef.current) {
+        clearTimeout(hudTimeoutRef.current);
+        hudTimeoutRef.current = null;
+      }
+      isHudVisibleRef.current = true;
       setIsHudVisible(true);
       setIsSideDrawerOpen(false);
       setIsDraggingBtn(false);
     } else {
-      resetHudTimer();
-      const handleGlobalActivity = () => resetHudTimer();
+      resetHudTimer(true);
+      const handleGlobalActivity = () => resetHudTimer(false);
       window.addEventListener('mousemove', handleGlobalActivity, { passive: true });
       window.addEventListener('touchstart', handleGlobalActivity, { passive: true });
       return () => {
-        if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
+        if (hudTimeoutRef.current) {
+          clearTimeout(hudTimeoutRef.current);
+          hudTimeoutRef.current = null;
+        }
         window.removeEventListener('mousemove', handleGlobalActivity);
         window.removeEventListener('touchstart', handleGlobalActivity);
       };
     }
     return () => {
-      if (hudTimeoutRef.current) clearTimeout(hudTimeoutRef.current);
+      if (hudTimeoutRef.current) {
+        clearTimeout(hudTimeoutRef.current);
+        hudTimeoutRef.current = null;
+      }
     };
   }, [isActiveImmersive, resetHudTimer]);
 
   const handleMouseMove = () => {
-    resetHudTimer();
+    resetHudTimer(false);
   };
 
   // Drag handlers for the compact Auto-FS button (supports mouse & touch cleanly over cross-origin iframes)
@@ -556,39 +585,14 @@ export const VidCorePlayer: React.FC<VidCorePlayerProps> = ({
           setProtectionReport(report);
           setIsDetectingProtection(false);
 
-          const isAdBlockActive = report.protectionStatus === 'protected';
-          const canAutoFailover = normalizedProvider === 'cinezo' || normalizedProvider === 'strigil';
-
-          if (isAdBlockActive) {
-            streamDiagnosticsService.addLog({
-              provider: normalizedProvider,
-              level: 'info',
-              category: 'adblock',
-              title: `AdBlock Protection Confirmed (${report.browserDisplayName})`,
-              message: 'Verified active ad blocker. No manual requirements needed.'
-            });
-
-            // If primary provider fails, schedule automatic failover to alternative provider
-            if (canAutoFailover && nextFallbackDef.id !== normalizedProvider) {
-              streamDiagnosticsService.addLog({
-                provider: nextFallbackDef.id,
-                level: 'info',
-                category: 'failover',
-                title: `${nextFallbackDef.name} Auto-Failover Scheduled`,
-                message: `Auto-switching provider from ${providerName} to ${nextFallbackDef.name} in 3 seconds.`
-              });
-              setAutoSwitchCountdown(3);
-            }
-          } else {
-            streamDiagnosticsService.addLog({
-              provider: normalizedProvider,
-              level: 'warn',
-              category: 'adblock',
-              title: 'AdBlock Not Detected',
-              message: 'No ad-blocker confirmed. Auto-switch suspended. Presenting streaming provider options and recommended browser install links.'
-            });
-            setAutoSwitchCountdown(null);
-          }
+          streamDiagnosticsService.addLog({
+            provider: normalizedProvider,
+            level: 'info',
+            category: 'connection',
+            title: `Browser Checked (${report.browserDisplayName})`,
+            message: 'Extension status cannot be verified by websites. Presenting manual provider options and browser guidance.'
+          });
+          setAutoSwitchCountdown(null);
         })
         .catch(() => {
           setIsDetectingProtection(false);
@@ -1176,132 +1180,44 @@ export const VidCorePlayer: React.FC<VidCorePlayerProps> = ({
                 )}
               </div>
 
-              {/* Real Detection Output */}
-              {protectionReport?.protectionStatus === 'not-detected' ? (
-                protectionReport.isOpera ? (
-                  /* Case 1: User is on Opera, but native adblock appears disabled */
-                  <div className="space-y-2 text-xs">
-                    <p className="text-amber-300 font-medium">
-                      ⚠️ <strong>Opera Browser Detected — Built-in Ad Blocker Disabled:</strong>
-                    </p>
-                    <p className="text-slate-300 leading-relaxed text-[11px]">
-                      {providerName} and third-party stream hosts often fail when intrusive ad scripts trigger connection timeouts.
-                      You are using Opera! Enable Opera&apos;s native free Ad Blocker by clicking the shield icon in your address bar or visiting <em>Settings &gt; Privacy &amp; Security &gt; Block ads</em> for smooth, uninterrupted playback.
-                    </p>
-                  </div>
-                ) : (
-                  /* Case 2: User is NOT on Opera, and NO adblock is detected */
-                  <div className="space-y-2.5 text-xs">
-                    <p className="text-amber-300 font-medium">
-                      ⚠️ <strong>Ad Blocker Not Detected ({protectionReport?.browserDisplayName || 'Browser'}):</strong>
-                    </p>
-                    <p className="text-slate-300 leading-relaxed text-[11px]">
-                      {providerName} and third-party stream hosts frequently encounter playback connection timeouts or script crashes caused by aggressive popup networks.
-                      To eliminate disruptions, we recommend switching to a browser with native ad blocking built-in, or adding uBlock Origin:
-                    </p>
-
-                    {/* Recommended Browsers */}
-                    <div className="space-y-1.5 pt-0.5">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                        Recommended Browsers (Free Built-In AdBlock):
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <a
-                          href="https://www.opera.com/download"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-white text-[11px] font-bold flex items-center gap-1 transition-all shadow cursor-pointer"
-                        >
-                          <Globe className="w-3 h-3" />
-                          <span>Opera</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href="https://www.opera.com/computer/thanks?ni=opera_air&os=windows"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-purple-600 hover:bg-purple-500 text-white text-[11px] font-bold flex items-center gap-1 transition-all shadow cursor-pointer"
-                        >
-                          <span>Opera Air</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href="https://www.opera.com/gx"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white text-[11px] font-bold flex items-center gap-1 transition-all shadow cursor-pointer"
-                        >
-                          <span>Opera GX</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href="https://brave.com/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-[11px] font-bold flex items-center gap-1 transition-all shadow cursor-pointer"
-                        >
-                          <span>Brave</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                      </div>
-                    </div>
-
-                    {/* uBlock Origin Extension for Current Browser */}
-                    <div className="space-y-1.5 pt-0.5">
-                      <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider block">
-                        Or Install Free uBlock Origin Extension:
-                      </span>
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <a
-                          href="https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-all border border-slate-700 cursor-pointer"
-                        >
-                          <span>Chrome Store (uBlock Lite)</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href="https://microsoftedge.microsoft.com/addons/detail/ublock-origin/odfafepnkmbhccpbejgmiehpchacaeak"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-all border border-slate-700 cursor-pointer"
-                        >
-                          <span>Edge Add-ons</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                        <a
-                          href="https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-all border border-slate-700 cursor-pointer"
-                        >
-                          <span>Firefox Add-ons</span>
-                          <ExternalLink className="w-2.5 h-2.5" />
-                        </a>
-                      </div>
-                    </div>
-                  </div>
-                )
-              ) : protectionReport?.protectionStatus === 'protected' ? (
-                /* Case 3: Adblock IS detected active */
-                <div className="space-y-1 text-xs">
-                  <p className="text-emerald-400 font-medium flex items-center gap-1.5">
-                    <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                    <span>Ad Protection Active ({protectionReport?.browserDisplayName || 'Browser'})</span>
-                  </p>
-                  <p className="text-slate-300 leading-relaxed text-[11px]">
-                    Your browser ad &amp; content protection is confirmed active. {providerName} appears to be experiencing host server maintenance or rate limiting. Switching to {nextFallbackDef.name} or another provider above will restore playback immediately.
-                  </p>
+              {/* Honest Browser & Compatibility Advisory (never claims ad blocker active/inactive) */}
+              <div className="space-y-2 text-xs">
+                <p className="text-slate-200 font-medium">
+                  <strong>Browser Guidance ({protectionReport?.browserDisplayName || 'Browser'}):</strong>
+                </p>
+                <p className="text-slate-300 leading-relaxed text-[11px]">
+                  {providerName} or other external hosts can occasionally fail to load due to host outages, network filtering, or pop-up scripts. Websites cannot verify installed extensions or built-in blocker settings. If this stream is interrupted, try switching to <strong>{nextFallbackDef.name}</strong> or review your browser&apos;s protection settings.
+                </p>
+                <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                  <a
+                    href="https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-all border border-slate-700 cursor-pointer"
+                  >
+                    <span>Chrome (uBlock Origin Lite)</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                  <a
+                    href="https://microsoftedge.microsoft.com/addons/detail/ublock-origin-lite/cimighlppcgcoapaliogpjjdehbnofhn"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-all border border-slate-700 cursor-pointer"
+                  >
+                    <span>Edge (uBlock Origin Lite)</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
+                  <a
+                    href="https://addons.mozilla.org/en-US/firefox/addon/ublock-origin/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-medium flex items-center gap-1 transition-all border border-slate-700 cursor-pointer"
+                  >
+                    <span>Firefox (uBlock Origin)</span>
+                    <ExternalLink className="w-2.5 h-2.5" />
+                  </a>
                 </div>
-              ) : (
-                /* Case 4: Protection status unknown / inconclusive */
-                <div className="space-y-1 text-xs">
-                  <p className="text-slate-300 text-[11px] leading-relaxed">
-                    If this stream source continues failing to connect, try switching to <strong>{nextFallbackDef.name}</strong> or another available alternative provider above.
-                  </p>
-                </div>
-              )}
+              </div>
             </div>
 
             {/* Action Bar */}
@@ -1352,7 +1268,7 @@ export const VidCorePlayer: React.FC<VidCorePlayerProps> = ({
           src={embedUrl}
           title={`${title} - ${normalizedProvider.toUpperCase()} Player`}
           {...(isSandboxed ? { sandbox: sandboxTokens } : {})}
-          allow="autoplay; fullscreen; picture-in-picture; encrypted-media; accelerometer; gyroscope"
+          allow={currentProviderDef.permissionsPolicy || STANDARD_PERMISSIONS_POLICY}
           allowFullScreen
           scrolling="no"
           referrerPolicy="no-referrer"

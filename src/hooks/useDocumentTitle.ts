@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { seoService, PageSEOConfig, BreadcrumbItem } from '../services/seoService';
 
 export type { PageSEOConfig, BreadcrumbItem };
@@ -10,8 +10,11 @@ export function useDocumentTitle(title: string) {
 }
 
 export function usePageSEO(config: PageSEOConfig) {
+  const configRef = useRef(config);
+  configRef.current = config;
+
   useEffect(() => {
-    seoService.update(config);
+    seoService.update(configRef.current);
   }, [
     config.title,
     config.description,
@@ -19,7 +22,7 @@ export function usePageSEO(config: PageSEOConfig) {
     config.image,
     config.type,
     config.isPrivate,
-    JSON.stringify(config.breadcrumbs || null),
-    JSON.stringify(config.structuredData || null)
+    config.breadcrumbs,
+    config.structuredData
   ]);
 }

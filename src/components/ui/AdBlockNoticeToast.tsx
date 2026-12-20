@@ -23,7 +23,7 @@ export const AdBlockNoticeToast: React.FC = () => {
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 15, scale: 0.95 }}
         transition={{ duration: 0.3, ease: 'easeOut' }}
-        className="fixed bottom-6 right-6 z-50 max-w-sm w-[calc(100vw-3rem)] p-4 rounded-2xl bg-slate-900/95 border border-white/30 shadow-2xl shadow-white/50 backdrop-blur-xl overflow-hidden gpu-render"
+        className="fixed bottom-6 right-6 z-50 max-w-sm w-[calc(100vw-3rem)] p-4 rounded-2xl bg-slate-900/95 border border-white/30 shadow-2xl shadow-white/50 backdrop-blur-xl overflow-hidden"
       >
         <div className="flex items-start gap-3">
           <div className="p-2 rounded-xl bg-gradient-to-br from-white/20 to-white/20 border border-white/30 text-white shrink-0">
