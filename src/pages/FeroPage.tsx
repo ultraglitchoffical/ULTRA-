@@ -1323,7 +1323,7 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
 
   return (
     <div
-      className="h-[calc(100dvh-4rem)] mt-16 md:h-[calc((100dvh/var(--ultra-zoom,1))-4.5rem)] md:mt-[4.5rem] w-full max-w-full bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] flex overflow-hidden relative"
+      className="h-[calc(100dvh-5rem)] mt-20 md:h-[calc((100dvh/var(--ultra-zoom,1))-5.25rem)] md:mt-[5.25rem] w-full max-w-full bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] flex overflow-hidden relative"
     >
       {/* Desktop Collapsible Sidebar */}
       {sidebarOpen && (

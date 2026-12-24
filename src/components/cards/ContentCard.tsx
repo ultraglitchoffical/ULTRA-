@@ -3,7 +3,7 @@ import { Play, Plus, Check, Heart, Film, Tv, X, ListOrdered, Sparkles, Star } fr
 import { ContentItem, WatchProgress } from '../../types/index';
 import { useUserData } from '../../context/UserDataContext';
 import { CertificationBadge } from '../ui/CertificationBadge';
-import { usePerformanceProfile, useBackdropQuality, getOptimizedImageUrl, recordBackdropLoadMetric } from '../../utils/performance';
+import { useBackdropQuality, getOptimizedImageUrl, recordBackdropLoadMetric } from '../../utils/performance';
 import { useTmdbScore } from '../../hooks/useTmdbScore';
 import { useClassification } from '../../hooks/useCertification';
 import { useAuth } from '../../context/AuthContext';
@@ -44,8 +44,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
     removeFromWatchQueue
   } = useUserData();
   const { activeAgePolicy } = useAuth();
-  const { effectiveProfile, snapshot } = usePerformanceProfile();
-  const { resolvedQuality } = useBackdropQuality();
+  const { resolvedQuality, effectiveProfile, snapshot } = useBackdropQuality();
   const isDesktop = snapshot.isDesktop;
   const reducedMotion = snapshot.reducedMotion;
   const { themeMode } = useTheme();
@@ -125,6 +124,30 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       clearInteractionAtmosphere(interactionKey);
     };
   }, [interactionKey, clearInteractionAtmosphere]);
+
+  const handlePointerEnter = React.useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') {
+      activateCardAtmosphere();
+    }
+  }, [activateCardAtmosphere]);
+
+  const handlePointerLeave = React.useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType !== 'touch') {
+      clearInteractionAtmosphere(interactionKey);
+    }
+  }, [clearInteractionAtmosphere, interactionKey]);
+
+  const handlePointerDown = React.useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.pointerType === 'touch') {
+      activateCardAtmosphere();
+    }
+  }, [activateCardAtmosphere]);
+
+  const handleBlur = React.useCallback((e: React.FocusEvent<HTMLDivElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      clearInteractionAtmosphere(interactionKey);
+    }
+  }, [clearInteractionAtmosphere, interactionKey]);
 
   const innerButtonTabIndex = isTvMode || tabIndex === -1 ? -1 : 0;
 
@@ -272,27 +295,11 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
     <div
       onClick={handleCardClick}
       onKeyDown={handleCardKeyDown}
-      onPointerEnter={(e) => {
-        if (e.pointerType !== 'touch') {
-          activateCardAtmosphere();
-        }
-      }}
-      onPointerLeave={(e) => {
-        if (e.pointerType !== 'touch') {
-          clearInteractionAtmosphere(interactionKey);
-        }
-      }}
-      onPointerDown={(e) => {
-        if (e.pointerType === 'touch') {
-          activateCardAtmosphere();
-        }
-      }}
+      onPointerEnter={handlePointerEnter}
+      onPointerLeave={handlePointerLeave}
+      onPointerDown={handlePointerDown}
       onFocus={activateCardAtmosphere}
-      onBlur={(e) => {
-        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-          clearInteractionAtmosphere(interactionKey);
-        }
-      }}
+      onBlur={handleBlur}
       data-arrow-item="true"
       data-tv-card="true"
       data-tv-content-id={String(item.tmdbId || item.id)}
@@ -335,12 +342,12 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
           <div className={`w-12 h-12 rounded-2xl border flex items-center justify-center mb-2 ${
             isLight
               ? 'bg-white border-black/10 text-black shadow-sm'
-              : 'bg-white/15 border-white/25 text-white shadow-[0_0_15px_rgba(255,255,255,0.15)]'
+              : 'bg-white/10 border-white/15 text-white'
           }`}>
             {item.type === 'tv' ? <Tv className="w-6 h-6" /> : <Film className="w-6 h-6" />}
           </div>
-          <span className={`text-xs font-bold line-clamp-2 ${isLight ? 'text-black' : 'text-slate-200'}`}>{item.title}</span>
-          <span className={`text-[10px] mt-1 ${isLight ? 'text-black/65' : 'text-slate-400'}`}>{item.year}</span>
+          <span className={`text-xs font-bold line-clamp-2 ${isLight ? 'text-black' : 'text-slate-100'}`}>{item.title}</span>
+          <span className={`text-[11px] mt-1 ${isLight ? 'text-black/70' : 'text-slate-300'}`}>{item.year}</span>
         </div>
       )}
 
@@ -425,7 +432,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
 
           <div className={`absolute bottom-0 inset-x-0 h-1.5 z-30 ${isLight ? 'bg-black/15' : 'bg-black/80'}`}>
             <div
-              className={`h-full ${isLight ? 'bg-black' : 'bg-white shadow-[0_0_6px_rgba(255,255,255,0.8)]'}`}
+              className={`h-full ${isLight ? 'bg-black' : 'bg-white'}`}
               style={{ width: `${Math.min(100, Math.max(0, progress.percentage))}%` }}
             />
           </div>
@@ -502,10 +509,10 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
             data-tv-skip="true"
             onClick={handlePlayClick}
             data-keep-white={isLight ? 'true' : undefined}
-            className={`px-4 py-1.5 rounded-full active:scale-[0.96] font-extrabold text-xs flex items-center gap-1.5 transition-all cursor-pointer ${
+            className={`px-4 py-1.5 rounded-full active:scale-[0.96] font-bold text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${
               isLight
-                ? 'bg-black hover:bg-neutral-800 text-white shadow-md'
-                : 'bg-white hover:bg-slate-100 text-black shadow-[0_0_15px_rgba(255,255,255,0.4)]'
+                ? 'bg-black hover:bg-neutral-800 text-white'
+                : 'bg-white hover:bg-neutral-200 text-black'
             }`}
             title="Watch Now"
           >
@@ -519,14 +526,14 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
             data-tv-skip="true"
             onClick={handleListToggle}
             data-keep-white={isLight && inList ? 'true' : undefined}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-all cursor-pointer ${
+            className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-colors cursor-pointer ${
               isLight
                 ? inList
-                  ? 'bg-black border-black text-white shadow-sm'
+                  ? 'bg-black border-black text-white'
                   : 'bg-white hover:bg-black/5 border-black/15 text-black'
                 : inList
-                ? 'bg-white/30 border-white/80 text-white shadow-[0_0_10px_rgba(255,255,255,0.4)]'
-                : 'bg-black/70 hover:bg-white/20 border-white/20 text-white'
+                ? 'bg-white border-white text-black'
+                : 'bg-black/75 hover:bg-white/20 border-white/25 text-white'
             }`}
             title={inList ? 'Remove from My List' : 'Add to My List'}
           >
@@ -539,14 +546,14 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
             data-tv-skip="true"
             onClick={handleQueueToggle}
             data-keep-white={isLight && inQueue ? 'true' : undefined}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-all cursor-pointer ${
+            className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-colors cursor-pointer ${
               isLight
                 ? inQueue
-                  ? 'bg-black border-black text-white shadow-sm'
+                  ? 'bg-black border-black text-white'
                   : 'bg-white hover:bg-black/5 border-black/15 text-black'
                 : inQueue
-                ? 'bg-white/30 border-white/80 text-white shadow-[0_0_10px_rgba(255,255,255,0.4)]'
-                : 'bg-black/70 hover:bg-white/20 border-white/20 text-white'
+                ? 'bg-white border-white text-black'
+                : 'bg-black/75 hover:bg-white/20 border-white/25 text-white'
             }`}
             title={inQueue ? 'In Watch Queue' : 'Add to Watch Queue'}
           >
@@ -559,14 +566,14 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
             data-tv-skip="true"
             onClick={handleFavToggle}
             data-keep-white={isLight && fav ? 'true' : undefined}
-            className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-all cursor-pointer ${
+            className={`w-8 h-8 rounded-full border flex items-center justify-center text-xs active:scale-90 transition-colors cursor-pointer ${
               isLight
                 ? fav
-                  ? 'bg-black border-black text-white shadow-sm'
+                  ? 'bg-black border-black text-white'
                   : 'bg-white hover:bg-black/5 border-black/15 text-black'
                 : fav
-                ? 'bg-white/30 border-white/80 text-white shadow-[0_0_10px_rgba(255,255,255,0.4)]'
-                : 'bg-black/70 hover:bg-white/20 border-white/20 text-white'
+                ? 'bg-white border-white text-black'
+                : 'bg-black/75 hover:bg-white/20 border-white/25 text-white'
             }`}
             title={fav ? 'Favorited' : 'Favorite'}
           >

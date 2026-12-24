@@ -190,9 +190,9 @@ export const BLACK_THEME_SURFACES: SurfaceTokens = {
   surfaceOverlay: 'rgba(0, 0, 0, 0.78)',
   surfaceModal: '#121318',
   textPrimary: '#FFFFFF',
-  textSecondary: '#94A3B8',
-  textTertiary: '#64748B',
-  textDisabled: '#334155',
+  textSecondary: '#AAB5C5',
+  textTertiary: '#8F9BAC',
+  textDisabled: '#526071',
   textInverse: '#000000',
   borderSubtle: 'rgba(255, 255, 255, 0.08)',
   borderDefault: 'rgba(255, 255, 255, 0.14)',
@@ -348,7 +348,7 @@ export function generateThemeStylesheet(
       background: var(--ultra-accent) !important;
     }
 
-    /* Glossy Utilities */
+    /* Elevated Surface Utilities */
     .glossy-panel {
       background: var(--ultra-surface-primary) !important;
       border: 1px solid var(--ultra-border-subtle) !important;
@@ -361,15 +361,15 @@ export function generateThemeStylesheet(
       color: var(--ultra-text-primary) !important;
     }
     .glossy-card:hover {
-      border-color: var(--ultra-accent) !important;
-      box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.2), 0 0 16px var(--ultra-accent-glow) !important;
+      border-color: var(--ultra-border-strong) !important;
+      box-shadow: 0 12px 28px -8px rgba(0, 0, 0, 0.45) !important;
     }
 
     .ultra-plus-glow {
-      text-shadow: 0 0 12px var(--ultra-accent-glow), 0 0 28px var(--ultra-accent-glow) !important;
+      text-shadow: none !important;
     }
     .glow-pill {
-      box-shadow: 0 0 12px -2px var(--ultra-accent-glow) !important;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.28) !important;
     }
 
     /* ULTRA+ Light Mode (White & Pearl) Architectural Polish & Black Typography */
@@ -405,7 +405,7 @@ export function generateThemeStylesheet(
 
     html.light .glossy-card:hover {
       border-color: rgba(0, 0, 0, 0.25) !important;
-      box-shadow: 0 14px 32px -6px rgba(0, 0, 0, 0.12), 0 0 18px var(--ultra-accent-glow) !important;
+      box-shadow: 0 12px 28px -6px rgba(0, 0, 0, 0.12) !important;
     }
 
     html.light .glossy-button-primary {

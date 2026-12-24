@@ -401,10 +401,10 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                   }
                 }}
                 placeholder={isListening ? "Listening... Speak movie, TV title or actor now..." : "Search movies, TV shows, actors, directors, genres..."}
-                className={`w-full pl-12 pr-20 py-3.5 rounded-full bg-white/[0.06] border text-white placeholder:text-slate-500 text-sm sm:text-base outline-none shadow-inner transition-all ${
+                className={`w-full pl-12 pr-20 py-3.5 rounded-full bg-white/[0.06] border text-white placeholder:text-slate-400 text-sm sm:text-base outline-none shadow-inner transition-colors ${
                   isListening
-                    ? 'border-rose-500/60 bg-rose-950/20 shadow-[0_0_25px_rgba(244,63,94,0.25)]'
-                    : 'border-white/10 focus:border-white/40 focus:bg-white/[0.09] focus:shadow-[0_0_25px_rgba(255,255,255,0.15)]'
+                    ? 'border-rose-400/70 bg-rose-950/20'
+                    : 'border-white/15 focus:border-white/45 focus:bg-white/[0.09]'
                 }`}
               />
               <div className="absolute right-3 flex items-center gap-1.5">
@@ -427,16 +427,16 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                   id="search-voice-trigger"
                   type="button"
                   onClick={toggleVoiceSearch}
-                  className={`p-2 rounded-full transition-all cursor-pointer flex items-center justify-center ${
+                  className={`p-2 rounded-full transition-colors cursor-pointer flex items-center justify-center ${
                     isListening
-                      ? 'bg-rose-500 text-white shadow-[0_0_16px_rgba(244,63,94,0.6)] animate-pulse ring-2 ring-rose-400/40'
+                      ? 'bg-rose-500 text-white ring-2 ring-rose-400/50'
                       : 'text-slate-400 hover:text-white hover:bg-white/10'
                   }`}
                   title={isListening ? "Stop listening (or press Esc)" : "Search by voice (Microphone)"}
                   aria-label={isListening ? "Stop listening" : "Search by voice"}
                   aria-pressed={isListening}
                 >
-                  <Mic className={`w-4 h-4 ${isListening ? 'animate-bounce text-white' : ''}`} />
+                  <Mic className={`w-4 h-4 ${isListening ? 'text-white' : ''}`} />
                 </button>
               </div>
             </div>
@@ -444,10 +444,10 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
             {/* Filter Panel Toggle */}
             <button
               onClick={() => setShowFilters((prev) => !prev)}
-              className={`px-4 py-3.5 rounded-full border text-xs font-bold flex items-center gap-2 transition-all cursor-pointer active:scale-[0.97] ${
+              className={`px-4 py-3.5 rounded-full border text-xs font-bold flex items-center gap-2 transition-colors cursor-pointer active:scale-[0.97] ${
                 showFilters || selectedGenre || activeTypeTab !== 'all'
-                  ? 'bg-white text-black border-white shadow-[0_0_15px_rgba(255,255,255,0.3)]'
-                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-200'
+                  ? 'bg-white text-black border-white'
+                  : 'bg-white/10 hover:bg-white/20 border-white/15 text-slate-100'
               }`}
               title="Toggle Filter Panel"
             >
@@ -593,7 +593,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = ({ isOpen, onClose, o
                       onClick={() => setSelectedGenre(selectedGenre === g.id ? null : g.id)}
                       className={`px-3.5 py-1.5 rounded-full text-xs font-bold shrink-0 transition-all cursor-pointer ${
                         selectedGenre === g.id
-                          ? 'bg-white text-black border border-white shadow-[0_0_12px_rgba(255,255,255,0.4)]'
+                          ? 'bg-white text-black border border-white'
                           : 'bg-black/40 border border-white/10 text-slate-400 hover:text-white'
                       }`}
                     >

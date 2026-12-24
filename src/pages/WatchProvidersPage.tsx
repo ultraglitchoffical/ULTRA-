@@ -30,6 +30,7 @@ import { ContentCard } from '../components/cards/ContentCard';
 import { CardSkeleton, EmptyState } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
 import { ScrollToTop } from '../components/ui/ScrollToTop';
+import { TemporaryAdSlot } from '../components/ads/TemporaryAdSlot';
 import { ProviderLogo } from '../components/ui/ProviderLogo';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
@@ -483,7 +484,7 @@ export const WatchProvidersPage: React.FC<{
   const selectOptionClass = isLight ? 'bg-white text-black' : 'bg-[#0f131c] text-white';
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-7">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-7">
       {/* Page Header & Country Selector */}
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-1.5">
@@ -671,7 +672,7 @@ export const WatchProvidersPage: React.FC<{
                         ? 'bg-black text-white border-black shadow-md focus-visible:ring-black'
                         : 'bg-black/[0.03] hover:bg-black/[0.07] border-black/10 text-black focus-visible:ring-black'
                       : isSelected
-                      ? 'bg-white text-black border-white shadow-[0_0_24px_rgba(255,255,255,0.22)] focus-visible:ring-white'
+                      ? 'bg-white text-black border-white shadow-md focus-visible:ring-white'
                       : 'bg-white/[0.04] hover:bg-white/[0.1] border-white/[0.08] text-white/85 focus-visible:ring-white'
                   }`}
                 >
@@ -973,6 +974,11 @@ export const WatchProvidersPage: React.FC<{
             />
           ))}
         </div>
+      )}
+
+      {/* Subtle Temporary Advertising Slot (non-playback, isolated sandbox) */}
+      {!isLoadingCatalog && !catalogError && filteredItems.length > 0 && (
+        <TemporaryAdSlot placement="providers_after_results" className="px-0 sm:px-0 md:px-0" />
       )}
 
       {/* Full Pagination Sentinel (Infinite Scroll + Load More) */}

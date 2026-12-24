@@ -107,7 +107,7 @@ export const PersonPage: React.FC<{ id: number; onNavigate: (path: string) => vo
 
   if (isLoading || !person) {
     return (
-      <div className="min-h-screen pb-20 px-4 sm:px-8 max-w-7xl mx-auto pt-10 space-y-6">
+      <div className="min-h-screen pb-20 px-4 sm:px-8 max-w-7xl mx-auto pt-24 sm:pt-28 space-y-6">
         <div className="flex gap-6 items-center">
           <div className="w-36 h-36 rounded-2xl bg-slate-800 animate-pulse shrink-0" />
           <div className="space-y-3 flex-1">
@@ -122,7 +122,7 @@ export const PersonPage: React.FC<{ id: number; onNavigate: (path: string) => vo
   // castCredits resolved fail-closed above via usePolicyFilteredItems
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-8 max-w-7xl mx-auto space-y-10">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-10">
       <div data-tv-zone="person-nav" className="flex items-center">
         <button
           type="button"

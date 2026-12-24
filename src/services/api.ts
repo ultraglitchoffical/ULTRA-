@@ -408,31 +408,31 @@ export const api = {
     ),
 
   getTrending: (mediaType: 'all' | 'movie' | 'tv' = 'all', timeWindow: 'day' | 'week' = 'day', page = 1) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/trending?mediaType=${mediaType}&timeWindow=${timeWindow}&page=${page}`),
+    fetchJson<ContentItem[]>(`/api/tmdb/trending?mediaType=${mediaType}&timeWindow=${timeWindow}&page=${page}`, {}, 2, 10 * 60 * 1000),
 
   getPopular: (type: 'movie' | 'tv', page = 1) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/popular?type=${type}&page=${page}`),
+    fetchJson<ContentItem[]>(`/api/tmdb/popular?type=${type}&page=${page}`, {}, 2, 10 * 60 * 1000),
 
   getTopRated: (type: 'movie' | 'tv', page = 1) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/top_rated?type=${type}&page=${page}`),
+    fetchJson<ContentItem[]>(`/api/tmdb/top_rated?type=${type}&page=${page}`, {}, 2, 10 * 60 * 1000),
 
   getUpcomingMovies: (page = 1) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/upcoming?page=${page}`),
+    fetchJson<ContentItem[]>(`/api/tmdb/upcoming?page=${page}`, {}, 2, 10 * 60 * 1000),
 
   getAiringTV: (page = 1) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/airing_tv?page=${page}`),
+    fetchJson<ContentItem[]>(`/api/tmdb/airing_tv?page=${page}`, {}, 2, 10 * 60 * 1000),
 
   searchMulti: (query: string, page = 1, signal?: AbortSignal) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/search?q=${encodeURIComponent(query)}&page=${page}`, { signal }),
+    fetchJson<ContentItem[]>(`/api/tmdb/search?q=${encodeURIComponent(query)}&page=${page}`, { signal }, 2, 5 * 60 * 1000),
 
   searchContent: (query: string, page = 1, signal?: AbortSignal) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/search?q=${encodeURIComponent(query)}&page=${page}`, { signal }),
+    fetchJson<ContentItem[]>(`/api/tmdb/search?q=${encodeURIComponent(query)}&page=${page}`, { signal }, 2, 5 * 60 * 1000),
 
   clearClientCache: invalidateClientCache,
 
   discover: (filters: Partial<FilterOptions>, page = 1) => {
     const qs = buildDiscoverParams(filters, page);
-    return fetchJson<ContentItem[]>(`/api/tmdb/discover?${qs}`);
+    return fetchJson<ContentItem[]>(`/api/tmdb/discover?${qs}`, {}, 2, 10 * 60 * 1000);
   },
 
   discoverPaginated: async (
@@ -488,20 +488,22 @@ export const api = {
   },
 
   getRecommendations: (type: 'movie' | 'tv', id: number, page = 1) =>
-    fetchJson<ContentItem[]>(`/api/tmdb/recommendations?type=${type}&id=${id}&page=${page}`),
+    fetchJson<ContentItem[]>(`/api/tmdb/recommendations?type=${type}&id=${id}&page=${page}`, {}, 2, 10 * 60 * 1000),
 
   getMovieDetails: (id: number, region = 'US') =>
-    fetchJson<MovieDetails>(`/api/tmdb/movie/${id}?region=${encodeURIComponent(region)}`),
+    fetchJson<MovieDetails>(`/api/tmdb/movie/${id}?region=${encodeURIComponent(region)}`, {}, 2, 15 * 60 * 1000),
 
   getTVDetails: (id: number, region = 'US') =>
-    fetchJson<TVShowDetails>(`/api/tmdb/tv/${id}?region=${encodeURIComponent(region)}`),
+    fetchJson<TVShowDetails>(`/api/tmdb/tv/${id}?region=${encodeURIComponent(region)}`, {}, 2, 15 * 60 * 1000),
 
   getSeasonDetails: (tvId: number, season: number) =>
-    fetchJson<SeasonDetails>(`/api/tmdb/tv/${tvId}/season/${season}`),
+    fetchJson<SeasonDetails>(`/api/tmdb/tv/${tvId}/season/${season}`, {}, 2, 15 * 60 * 1000),
 
-  getPersonDetails: (id: number) => fetchJson<PersonDetails>(`/api/tmdb/person/${id}`),
+  getPersonDetails: (id: number) =>
+    fetchJson<PersonDetails>(`/api/tmdb/person/${id}`, {}, 2, 15 * 60 * 1000),
 
-  getCollection: (id: number) => fetchJson<CollectionDetails>(`/api/tmdb/collection/${id}`),
+  getCollection: (id: number) =>
+    fetchJson<CollectionDetails>(`/api/tmdb/collection/${id}`, {}, 2, 15 * 60 * 1000),
 
   getCertification: (type: 'movie' | 'tv', id: number, region = 'US') =>
     fetchJson<{ certification: string | null; classification?: ClassificationResult }>(
@@ -671,7 +673,7 @@ export const api = {
 
   // TMDB Community Reviews
   getReviews: (type: 'movie' | 'tv', id: number) =>
-    fetchJson<Array<{ id: string; author: string; avatarUrl: string | null; rating: number | null; content: string; createdAt: string; url: string }>>(`/api/tmdb/${type}/${id}/reviews`),
+    fetchJson<Array<{ id: string; author: string; avatarUrl: string | null; rating: number | null; content: string; createdAt: string; url: string }>>(`/api/tmdb/${type}/${id}/reviews`, {}, 2, 15 * 60 * 1000),
 
   // Preferences
   getPreferences: (profileId?: string) =>
@@ -978,6 +980,38 @@ export const api = {
 
   // Admin Audit Logs
   getAdminAuditLogs: () => fetchJson<AdminAuditLog[]>('/api/admin/audit-logs'),
+
+  // Admin Temporary Advertising Campaign Controls
+  getAdminAdCampaign: () => fetchJson<any>('/api/admin/ads/campaign'),
+  updateAdminAdCampaign: (enabled: boolean) =>
+    fetchJson<any>('/api/admin/ads/campaign', {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled })
+    }),
+  updateAdminAdUnit: (unitId: 'rect_300x250' | 'mobile_320x50' | 'leaderboard_728x90', enabled: boolean) =>
+    fetchJson<any>(`/api/admin/ads/campaign/units/${encodeURIComponent(unitId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ enabled })
+    }),
+  setAdminAdInternalTestLive: (allow: boolean) =>
+    fetchJson<any>('/api/admin/ads/campaign/internal-test-live', {
+      method: 'PATCH',
+      body: JSON.stringify({ allow })
+    }),
+  suspendAdminAdCampaignCompliance: (reason: string) =>
+    fetchJson<any>('/api/admin/ads/campaign/compliance-suspend', {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    }),
+  resumeAdminAdCampaignCompliance: (payload: {
+    writtenPermissionConfirmed: boolean;
+    confirmationNote: string;
+    enableImmediately?: boolean;
+  }) =>
+    fetchJson<any>('/api/admin/ads/campaign/compliance-resume', {
+      method: 'POST',
+      body: JSON.stringify(payload)
+    }),
 
   // User Notifications
   getUserNotifications: (userId?: string) =>

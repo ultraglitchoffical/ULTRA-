@@ -20,10 +20,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
 
   return (
     <footer
-      className={`w-full border-t mt-auto relative z-10 text-[var(--ultra-text-primary)] backdrop-blur-md ${
+      className={`w-full border-t mt-auto relative text-[var(--ultra-text-primary)] ${
         isLight
-          ? 'border-black/[0.08] bg-gradient-to-b from-transparent via-white/45 to-white/75'
-          : 'border-white/[0.06] bg-gradient-to-b from-transparent via-black/20 to-black/45'
+          ? 'border-black/10 bg-white/96'
+          : 'border-white/[0.08] bg-[#060709]/94'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-12 md:py-16">
@@ -39,7 +39,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
 
             {/* Developed & Operated by ULTRAGLITCH */}
             <div className="pt-1">
-              <span className="text-[9px] uppercase tracking-wider text-[var(--ultra-text-tertiary)] block mb-1 font-semibold">
+              <span className="text-[11px] uppercase tracking-wider text-[var(--ultra-text-secondary)] block mb-1 font-semibold">
                 Developed &amp; operated by
               </span>
               <UltraglitchLogo size="xs" />
@@ -89,7 +89,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               <li><button onClick={() => onNavigate('/legal?tab=terms')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Terms &amp; Conditions (Dec 2026)</button></li>
               <li><button onClick={() => onNavigate('/legal?tab=privacy')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Privacy & Data Rights</button></li>
               <li><button onClick={() => onNavigate('/legal?tab=cookies')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Cookies & Local Storage</button></li>
-              <li><button onClick={() => onNavigate('/legal?tab=copyright')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors flex items-center gap-1.5"><span>Copyright & Takedown</span><span className="text-[10px] px-1.5 py-0.2 rounded bg-rose-500/20 text-rose-400 font-bold">Intake</span></button></li>
+              <li><button onClick={() => onNavigate('/legal?tab=copyright')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Copyright &amp; Takedown</button></li>
               <li><button onClick={() => onNavigate('/legal?tab=transparency')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Transparency Center</button></li>
               <li><button onClick={() => onNavigate('/legal?tab=acceptable-use')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Acceptable Use</button></li>
               <li><button onClick={() => onNavigate('/legal?tab=review-register')} className="text-sm text-[var(--ultra-text-secondary)] hover:text-[var(--ultra-text-primary)] transition-colors">Legal Review Register</button></li>
@@ -149,8 +149,8 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                 />
               </a>
             </div>
-            <p className="text-[10px] text-[var(--ultra-text-tertiary)] max-w-lg leading-relaxed">
-              This product uses the TMDB & IMDb API data but is not endorsed or certified by TMDB or IMDb. 
+            <p className="text-xs text-[var(--ultra-text-secondary)] max-w-lg leading-relaxed">
+              This product uses TMDB &amp; IMDb API data but is not endorsed or certified by TMDB or IMDb.
               ULTRA+ integrates multi-source metadata, artwork archives, and verified ratings intelligence.
             </p>
           </div>
@@ -158,7 +158,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
             <p className="text-xs text-[var(--ultra-text-secondary)] font-medium">
               ULTRA+ is developed and operated by <span className="font-ultraglitch font-bold text-[var(--ultra-text-primary)] tracking-wider">ULTRAGLITCH</span>.
             </p>
-            <p className="text-[11px] text-[var(--ultra-text-tertiary)] mt-0.5">
+            <p className="text-xs text-[var(--ultra-text-tertiary)] mt-1">
               © 2026 ULTRAGLITCH. All rights reserved.
             </p>
           </div>

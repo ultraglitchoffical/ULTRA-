@@ -4,11 +4,14 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { NotificationProvider } from './context/NotificationContext';
+import { NotificationProvider, useNotifications } from './context/NotificationContext';
 import { UserDataProvider, useUserData } from './context/UserDataContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ModalProvider } from './context/ModalContext';
+import { AfkProvider, useAfk } from './context/AfkContext';
 import { HeroAtmosphereProvider, useAtmosphereActions } from './context/HeroAtmosphereContext';
+import { AfkOverlay } from './components/afk/AfkOverlay';
+import { AfkGalleryModal } from './components/afk/AfkGalleryModal';
 import { HeroAtmosphereBackground } from './components/atmosphere/HeroAtmosphereBackground';
 import { Header } from './components/layout/Header';
 import { Footer } from './components/layout/Footer';
@@ -23,6 +26,13 @@ import { attachGlobalCapabilityListeners } from './utils/performance';
 import { OfflineIndicator } from './components/ui/OfflineIndicator';
 import { UltraLoadingScreen } from './components/ui/UltraLoadingScreen';
 import { GuestProgressMigrationModal } from './components/auth/GuestProgressMigrationModal';
+import { AnnouncementModal } from './components/notifications/AnnouncementModal';
+import {
+  TEMPORARY_AD_ANNOUNCEMENT,
+  TEMPORARY_AD_SCHEDULE,
+  isBlockedAdRoute,
+  toUtcDateString
+} from './config/temporaryAdCampaign';
 import {
   useSmartTvNavigation,
   saveFocusMemoryForRoute,
@@ -30,22 +40,24 @@ import {
   normalizeTvRoute
 } from './hooks/useSmartTvNavigation';
 
-// Primary Core Pages (Loaded synchronously for zero delay on startup)
+// Primary Core Route (Loaded synchronously for instant startup)
 import { HomePage } from './pages/HomePage';
-import { MoviesPage } from './pages/MoviesPage';
-import { TVShowsPage } from './pages/TVShowsPage';
-import { TrendingPage } from './pages/TrendingPage';
-import { ContentDetailPage } from './pages/ContentDetailPage';
-import { ReviewsPage } from './pages/ReviewsPage';
-import { WatchPage } from './pages/WatchPage';
-import { MyListPage } from './pages/MyListPage';
-import { FavoritesPage } from './pages/FavoritesPage';
-import { HistoryPage } from './pages/HistoryPage';
-import { ProfilePage } from './pages/ProfilePage';
-import { SettingsPage } from './pages/SettingsPage';
-import { SignInPage } from './pages/SignInPage';
-import { FeroPage } from './pages/FeroPage';
-import { WhosWatchingPage } from './pages/WhosWatchingPage';
+
+// Code-Split Core & Feature Routes (Loaded on demand to minimize initial bundle & parse time)
+const MoviesPage = lazy(() => import('./pages/MoviesPage').then(m => ({ default: m.MoviesPage })));
+const TVShowsPage = lazy(() => import('./pages/TVShowsPage').then(m => ({ default: m.TVShowsPage })));
+const TrendingPage = lazy(() => import('./pages/TrendingPage').then(m => ({ default: m.TrendingPage })));
+const ContentDetailPage = lazy(() => import('./pages/ContentDetailPage').then(m => ({ default: m.ContentDetailPage })));
+const ReviewsPage = lazy(() => import('./pages/ReviewsPage').then(m => ({ default: m.ReviewsPage })));
+const WatchPage = lazy(() => import('./pages/WatchPage').then(m => ({ default: m.WatchPage })));
+const MyListPage = lazy(() => import('./pages/MyListPage').then(m => ({ default: m.MyListPage })));
+const FavoritesPage = lazy(() => import('./pages/FavoritesPage').then(m => ({ default: m.FavoritesPage })));
+const HistoryPage = lazy(() => import('./pages/HistoryPage').then(m => ({ default: m.HistoryPage })));
+const ProfilePage = lazy(() => import('./pages/ProfilePage').then(m => ({ default: m.ProfilePage })));
+const SettingsPage = lazy(() => import('./pages/SettingsPage').then(m => ({ default: m.SettingsPage })));
+const SignInPage = lazy(() => import('./pages/SignInPage').then(m => ({ default: m.SignInPage })));
+const FeroPage = lazy(() => import('./pages/FeroPage').then(m => ({ default: m.FeroPage })));
+const WhosWatchingPage = lazy(() => import('./pages/WhosWatchingPage').then(m => ({ default: m.WhosWatchingPage })));
 
 // Code-Split Heavy & Secondary Pages
 const AnimePage = lazy(() => import('./pages/AnimePage').then(m => ({ default: m.AnimePage })));
@@ -137,13 +149,82 @@ export function AppContent() {
     isLoading: userDataLoading
   } = useUserData();
   const { resetRouteAtmosphere } = useAtmosphereActions();
+  const { setCurrentRoute: setAfkCurrentRoute } = useAfk();
   const [currentRoute, setCurrentRoute] = useState<string>(() => resolveInitialRoute());
   const prevPathRef = useRef<string>(parseHashRoute(currentRoute).path);
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
   const [isQuickWatchOpen, setIsQuickWatchOpen] = useState(false);
   const [isAutoOnboardingOpen, setIsAutoOnboardingOpen] = useState(false);
+  const { markAsRead } = useNotifications();
+  const [isAnnouncementOpen, setIsAnnouncementOpen] = useState(false);
   const [backRestoreTrigger, setBackRestoreTrigger] = useState(0);
+  const hasAttemptedAutoAnnouncementRef = useRef(false);
+
+  const handleCloseAnnouncement = useCallback(() => {
+    setIsAnnouncementOpen(false);
+    try {
+      window.localStorage.setItem(`${TEMPORARY_AD_ANNOUNCEMENT.id}_seen`, 'true');
+    } catch {
+      // Ignore restricted storage errors
+    }
+    void markAsRead(TEMPORARY_AD_ANNOUNCEMENT.id);
+  }, [markAsRead]);
+
+  useEffect(() => {
+    const handleOpenAnnouncement = () => setIsAnnouncementOpen(true);
+    window.addEventListener('ultra:open-temp-ad-announcement', handleOpenAnnouncement);
+    const { params } = parseHashRoute(currentRoute);
+    if (params.announcement === 'temporary-ads') {
+      setIsAnnouncementOpen(true);
+    }
+    return () => window.removeEventListener('ultra:open-temp-ad-announcement', handleOpenAnnouncement);
+  }, [currentRoute]);
+
+  // Show the official campaign announcement once automatically when opening the app
+  // (never during playback, Watch Party, screensaver, sign-in, profile picker, or after Mar 27, 2027)
+  useEffect(() => {
+    if (isLoading || hasAttemptedAutoAnnouncementRef.current) return;
+    if (user && !isProfileSelected) return;
+
+    const todayUtc = toUtcDateString(new Date());
+    if (todayUtc < TEMPORARY_AD_SCHEDULE.internalTestDate || todayUtc >= TEMPORARY_AD_SCHEDULE.endDate) {
+      hasAttemptedAutoAnnouncementRef.current = true;
+      return;
+    }
+
+    const { path } = parseHashRoute(currentRoute);
+    const isProfileOrAuth =
+      path === '/profiles' ||
+      path === '/whos-watching' ||
+      path === '/signin' ||
+      path === '/signup' ||
+      path === '/forgot' ||
+      path === '/reset-password';
+
+    if (isBlockedAdRoute(path) || isProfileOrAuth) {
+      return;
+    }
+
+    let alreadySeen = false;
+    try {
+      alreadySeen = window.localStorage.getItem(`${TEMPORARY_AD_ANNOUNCEMENT.id}_seen`) === 'true';
+    } catch {
+      alreadySeen = true;
+    }
+
+    if (alreadySeen) {
+      hasAttemptedAutoAnnouncementRef.current = true;
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      hasAttemptedAutoAnnouncementRef.current = true;
+      setIsAnnouncementOpen(true);
+    }, 600);
+
+    return () => window.clearTimeout(timer);
+  }, [isLoading, user, isProfileSelected, currentRoute]);
 
   const currentRouteRef = useRef(currentRoute);
   currentRouteRef.current = currentRoute;
@@ -275,11 +356,12 @@ export function AppContent() {
   // Reset stale interaction/default artwork cleanly when navigating to a new route path
   useEffect(() => {
     const { path } = parseHashRoute(currentRoute);
+    setAfkCurrentRoute(path);
     if (prevPathRef.current !== path) {
       prevPathRef.current = path;
       resetRouteAtmosphere();
     }
-  }, [currentRoute, resetRouteAtmosphere]);
+  }, [currentRoute, resetRouteAtmosphere, setAfkCurrentRoute]);
 
   // Initialize silent auto-diagnostics, responsive resource listeners, and dev performance monitor once
   useEffect(() => {
@@ -719,7 +801,7 @@ export function AppContent() {
       )}
 
       {/* Main Viewport */}
-      <main className={`flex-1 w-full relative z-10 ${isWatching || isFero ? '' : 'pb-24 md:pb-0'}`}>
+      <main className={`flex-1 w-full relative ${isWatching || isFero ? '' : 'pb-24 md:pb-0'}`}>
         <SafeBoundary componentName={`Route:${currentRoute}`}>
           <Suspense fallback={<RouteFallback />}>
             {renderRoute()}
@@ -776,6 +858,12 @@ export function AppContent() {
       <SafeBoundary isolateOnly componentName="PinModal">
         <PinModal />
       </SafeBoundary>
+      <SafeBoundary isolateOnly componentName="AnnouncementModal">
+        <AnnouncementModal
+          isOpen={isAnnouncementOpen}
+          onClose={handleCloseAnnouncement}
+        />
+      </SafeBoundary>
 
       {/* Guest-to-Account Watch Progress Migration Prompt */}
       <SafeBoundary isolateOnly componentName="GuestProgressMigrationModal">
@@ -795,10 +883,20 @@ export function AppContent() {
       {/* Offline Connectivity Notification Indicator */}
       <OfflineIndicator />
 
+      {/* AFK Mode Full-Viewport Overlay & Screensaver Gallery Modal */}
+      {currentRoute !== '/screensaver' && currentRoute !== '/idle' && (
+        <SafeBoundary isolateOnly componentName="AfkOverlay">
+          <AfkOverlay onNavigate={navigate} />
+        </SafeBoundary>
+      )}
+      <SafeBoundary isolateOnly componentName="AfkGalleryModal">
+        <AfkGalleryModal />
+      </SafeBoundary>
+
       {/* Footer & Mobile Bottom Navigation */}
       {!isWatching && !isFero && (
         <>
-          <div className="relative z-10">
+          <div className="relative">
             <Footer onNavigate={navigate} />
           </div>
           <MobileNav
@@ -821,9 +919,11 @@ export function App() {
         <UserDataProvider>
           <ThemeProvider>
             <ModalProvider>
-              <HeroAtmosphereProvider>
-                <AppContent />
-              </HeroAtmosphereProvider>
+              <AfkProvider>
+                <HeroAtmosphereProvider>
+                  <AppContent />
+                </HeroAtmosphereProvider>
+              </AfkProvider>
             </ModalProvider>
           </ThemeProvider>
         </UserDataProvider>

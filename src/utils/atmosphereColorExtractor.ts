@@ -208,8 +208,11 @@ export async function extractAtmospherePalette(imageUrl: string, cacheKey?: stri
     return getFallbackPalette(key);
   }
 
-  if (paletteCache.has(key)) {
-    return paletteCache.get(key)!;
+  const cached = paletteCache.get(key);
+  if (cached) {
+    paletteCache.delete(key);
+    paletteCache.set(key, cached);
+    return cached;
   }
 
   return new Promise((resolve) => {

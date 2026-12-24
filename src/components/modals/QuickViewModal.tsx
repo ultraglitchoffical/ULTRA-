@@ -458,7 +458,7 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
                 onClick={() => (inList ? removeFromMyList(quickViewItem.id) : addToMyList(quickViewItem))}
                 className={`p-2.5 rounded-xl border text-sm transition-all active:scale-[0.95] cursor-pointer ${
                   inList
-                    ? 'bg-white/25 border-white/60 text-white shadow-[0_0_15px_rgba(255,255,255,0.3)]'
+                    ? 'bg-white/25 border-white/60 text-white'
                     : 'glossy-button-secondary text-slate-200'
                 }`}
                 title={inList ? 'In My List' : 'Add to My List'}
@@ -494,7 +494,7 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
                 onClick={handleFavToggle}
                 className={`p-2.5 rounded-xl border text-sm transition-all active:scale-[0.95] cursor-pointer ${
                   fav
-                    ? 'bg-white/25 border-white/60 text-white shadow-[0_0_15px_rgba(255,255,255,0.3)]'
+                    ? 'bg-white/25 border-white/60 text-white'
                     : 'glossy-button-secondary text-slate-200'
                 }`}
                 title={fav ? 'Favorited' : 'Favorite'}
@@ -778,7 +778,7 @@ export const PinModal: React.FC = () => {
         onClick={(e) => e.stopPropagation()}
         className="glossy-panel w-full max-w-sm rounded-3xl p-6 space-y-4 text-center shadow-[0_20px_50px_rgba(0,0,0,0.9)] border border-white/10"
       >
-        <div className="w-13 h-13 rounded-2xl bg-white/15 border border-white/30 text-white flex items-center justify-center mx-auto shadow-[0_0_20px_rgba(255,255,255,0.15)]">
+        <div className="w-13 h-13 rounded-2xl bg-white/12 border border-white/20 text-white flex items-center justify-center mx-auto">
           <Lock className="w-6 h-6" />
         </div>
 
@@ -802,7 +802,7 @@ export const PinModal: React.FC = () => {
             }}
             placeholder="••••"
             className={`w-full text-center text-2xl tracking-[0.5em] py-3 rounded-2xl bg-black/60 border outline-none font-mono text-white transition-all ${
-              errorMessage ? 'border-rose-400 shadow-[0_0_15px_rgba(244,63,94,0.35)]' : 'border-white/15 focus:border-white focus:shadow-[0_0_15px_rgba(255,255,255,0.2)]'
+              errorMessage ? 'border-rose-400' : 'border-white/20 focus:border-white'
             }`}
           />
 

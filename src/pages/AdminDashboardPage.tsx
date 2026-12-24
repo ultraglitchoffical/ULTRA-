@@ -31,10 +31,11 @@ import { AdminIndexNowManager } from '../components/admin/AdminIndexNowManager';
 import { AdminSupportDesk } from '../components/admin/AdminSupportDesk';
 import { AdminPlaybackManager } from '../components/admin/AdminPlaybackManager';
 import { AdminCollectionsManager } from '../components/admin/AdminCollectionsManager';
+import { AdminAdsManager } from '../components/admin/AdminAdsManager';
 import { ClassificationMappingReference } from '../components/profile/ClassificationMappingReference';
 import { SUPPORTED_RATING_REGIONS } from '../services/classification/regionMappings';
 import { ClassificationResult } from '../types/classification';
-import { FileText, Scale, Users, Globe, Headphones, PlaySquare, ShieldCheck, Search, Layers } from 'lucide-react';
+import { FileText, Scale, Users, Globe, Headphones, PlaySquare, ShieldCheck, Search, Layers, Megaphone } from 'lucide-react';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 
 export const AdminDashboardPage: React.FC<{
@@ -63,9 +64,9 @@ export const AdminDashboardPage: React.FC<{
   const [inspectResult, setInspectResult] = useState<ClassificationResult | null>(null);
   const [isInspecting, setIsInspecting] = useState(false);
 
-  const validTabs = ['telemetry', 'support', 'playback', 'collections', 'classification', 'users', 'indexnow', 'audit', 'legal'];
+  const validTabs = ['telemetry', 'support', 'playback', 'collections', 'advertising', 'classification', 'users', 'indexnow', 'audit', 'legal'];
   const defaultTab = initialTab && validTabs.includes(initialTab) ? (initialTab as any) : 'support';
-  const [activeAdminTab, setActiveAdminTab] = useState<'telemetry' | 'support' | 'playback' | 'collections' | 'classification' | 'users' | 'indexnow' | 'audit' | 'legal'>(defaultTab);
+  const [activeAdminTab, setActiveAdminTab] = useState<'telemetry' | 'support' | 'playback' | 'collections' | 'advertising' | 'classification' | 'users' | 'indexnow' | 'audit' | 'legal'>(defaultTab);
 
   useEffect(() => {
     if (initialTab && validTabs.includes(initialTab)) {
@@ -153,7 +154,7 @@ export const AdminDashboardPage: React.FC<{
   }
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-6xl mx-auto space-y-8">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-6xl mx-auto space-y-8">
       {/* Header */}
       <div className="flex items-center justify-between pb-4 border-b border-slate-800 flex-wrap gap-4">
         <div>
@@ -229,6 +230,19 @@ export const AdminDashboardPage: React.FC<{
         >
           <Layers className="w-4 h-4" />
           <span>Editorial Collections (50)</span>
+        </button>
+
+        <button
+          onClick={() => handleTabChange('advertising')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
+            activeAdminTab === 'advertising'
+              ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-lg'
+              : 'text-slate-400 hover:text-white hover:bg-white/5'
+          }`}
+          id="admin-advertising-tab-button"
+        >
+          <Megaphone className="w-4 h-4" />
+          <span>Advertising Campaign</span>
         </button>
 
         <button
@@ -313,6 +327,8 @@ export const AdminDashboardPage: React.FC<{
         <AdminPlaybackManager />
       ) : activeAdminTab === 'collections' ? (
         <AdminCollectionsManager />
+      ) : activeAdminTab === 'advertising' ? (
+        <AdminAdsManager />
       ) : activeAdminTab === 'classification' ? (
         <div className="space-y-6">
           <div className="p-6 rounded-2xl bg-slate-900/60 border border-slate-800 space-y-4">

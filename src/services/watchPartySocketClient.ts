@@ -114,6 +114,16 @@ export class WatchPartySocketClient {
     this.stateListeners.forEach((cb) => cb(next));
   }
 
+  private teardownSocket(): void {
+    if (!this.socket) return;
+    this.socket.removeAllListeners();
+    this.socket.io.off('reconnect_attempt');
+    this.socket.io.off('reconnect');
+    this.socket.io.off('reconnect_failed');
+    this.socket.disconnect();
+    this.socket = null;
+  }
+
   ensureConnected(authToken?: string | null): Socket | null {
     const { url } = resolveWatchPartyServerUrl();
     if (!url) {
@@ -134,9 +144,7 @@ export class WatchPartySocketClient {
     }
 
     if (this.socket) {
-      this.socket.removeAllListeners();
-      this.socket.disconnect();
-      this.socket = null;
+      this.teardownSocket();
     }
 
     this.activeUrl = url;
@@ -218,11 +226,7 @@ export class WatchPartySocketClient {
       });
     }
 
-    if (
-      this.connectionState === 'connection_failed' ||
-      this.connectionState === 'auth_rejected' ||
-      this.connectionState === 'room_unavailable'
-    ) {
+    if (this.connectionState === 'connection_failed') {
       socket.connect();
     }
 
@@ -254,14 +258,7 @@ export class WatchPartySocketClient {
   }
 
   disconnect(): void {
-    if (this.socket) {
-      this.socket.removeAllListeners();
-      this.socket.io.off('reconnect_attempt');
-      this.socket.io.off('reconnect');
-      this.socket.io.off('reconnect_failed');
-      this.socket.disconnect();
-      this.socket = null;
-    }
+    this.teardownSocket();
     this.activeUrl = null;
     this.hasConnectedOnce = false;
     this.failedAttempts = 0;

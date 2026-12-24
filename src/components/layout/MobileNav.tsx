@@ -73,12 +73,12 @@ export const MobileNav: React.FC<MobileNavProps> = ({
       aria-label="Mobile Navigation Dock"
       data-tv-group="bottom-dock"
     >
-      {/* Floating Glassmorphic Capsule */}
+      {/* Mobile Bottom Dock Capsule */}
       <div
-        className={`pointer-events-auto flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-2xl transition-all shadow-[0_12px_40px_rgba(0,0,0,0.6)] ${
+        className={`pointer-events-auto flex items-center justify-center gap-1 sm:gap-2 px-2 sm:px-2.5 py-1.5 rounded-full border backdrop-blur-md transition-colors shadow-[0_10px_30px_rgba(0,0,0,0.65)] ${
           isLight
-            ? 'bg-white/85 border-black/15 shadow-[0_8px_32px_rgba(0,0,0,0.12)] text-black'
-            : 'bg-[#060709]/75 border-white/20 shadow-[0_16px_48px_rgba(0,0,0,0.7)] text-white'
+            ? 'bg-white/95 border-black/12 shadow-[0_8px_24px_rgba(0,0,0,0.14)] text-black'
+            : 'bg-[#090B10]/94 border-white/14 text-white'
         }`}
       >
         {items.map((item) => {
@@ -96,33 +96,33 @@ export const MobileNav: React.FC<MobileNavProps> = ({
                   onNavigate(item.path);
                 }
               }}
-              className={`flex flex-col items-center justify-center rounded-full transition-all duration-200 cursor-pointer active:scale-95 touch-manipulation min-h-[44px] ${
+              className={`flex flex-col items-center justify-center rounded-full transition-colors duration-150 cursor-pointer active:scale-95 touch-manipulation min-h-[44px] ${
                 isActive
                   ? isLight
-                    ? 'px-3.5 sm:px-4 py-1 text-black font-extrabold bg-black/[0.08] border border-black/20 shadow-xs'
-                    : 'px-3.5 sm:px-4 py-1 text-white font-extrabold bg-white/20 border border-white/35 shadow-[0_0_14px_rgba(255,255,255,0.25)] backdrop-blur-md'
+                    ? 'px-3.5 sm:px-4 py-1 text-black font-bold bg-black/[0.09] border border-black/15'
+                    : 'px-3.5 sm:px-4 py-1 text-white font-bold bg-white/[0.15] border border-white/22'
                   : isLight
-                  ? 'px-2.5 sm:px-3 py-1 text-black/65 hover:text-black hover:bg-black/[0.04]'
-                  : 'px-2.5 sm:px-3 py-1 text-slate-400 hover:text-white hover:bg-white/[0.06]'
+                  ? 'px-2.5 sm:px-3 py-1 text-black/75 hover:text-black hover:bg-black/[0.05]'
+                  : 'px-2.5 sm:px-3 py-1 text-slate-300 hover:text-white hover:bg-white/[0.08]'
               }`}
               title={item.name}
               aria-label={item.name}
               aria-current={isActive ? 'page' : undefined}
             >
               {item.name === 'Profile' && activeProfile ? (
-                <div className={`p-0.5 rounded-full transition-all ${isActive ? 'ring-2 ring-white/60' : ''}`}>
+                <div className={`p-0.5 rounded-full ${isActive ? (isLight ? 'ring-2 ring-black/40' : 'ring-2 ring-white/50') : ''}`}>
                   <ProfileAvatar profile={activeProfile} size="sm" showFrame={false} className="w-5 h-5" />
                 </div>
               ) : (
                 <Icon
-                  className={`w-4.5 h-4.5 transition-transform ${
-                    isActive ? 'stroke-[2.5] scale-105' : 'stroke-[1.8]'
+                  className={`w-4.5 h-4.5 ${
+                    isActive ? 'stroke-[2.25]' : 'stroke-[1.8]'
                   }`}
                 />
               )}
               <span
-                className={`text-[10px] tracking-tight mt-0.5 whitespace-nowrap ${
-                  isActive ? 'font-black' : 'font-medium'
+                className={`text-[11px] leading-tight tracking-tight mt-0.5 whitespace-nowrap ${
+                  isActive ? 'font-bold' : 'font-medium'
                 }`}
               >
                 {item.name}

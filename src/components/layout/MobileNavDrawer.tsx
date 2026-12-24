@@ -245,12 +245,12 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
 
                     <div className="flex items-center gap-1.5">
                       {isKidsMode && (
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-400 text-black">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-400 text-black">
                           KIDS
                         </span>
                       )}
                       <span
-                        className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
                           isLight ? 'bg-black/10 text-black' : 'bg-white/15 text-white'
                         }`}
                       >
@@ -344,8 +344,8 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
               {/* 12 Primary Navigation Destinations */}
               <div className="space-y-1">
                 <p
-                  className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${
-                    isLight ? 'text-black/60' : 'text-slate-500'
+                  className={`px-3 text-[11px] font-bold uppercase tracking-wider mb-2 ${
+                    isLight ? 'text-black/70' : 'text-slate-300'
                   }`}
                 >
                   Explore Catalog
@@ -382,7 +382,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                         />
                         <span className="text-sm">{link.name}</span>
                       </div>
-                      <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
+                      <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/55' : 'text-slate-400'}`} />
                     </button>
                   );
                 })}
@@ -391,8 +391,8 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
               {/* Intelligence & Curation Section */}
               <div className="space-y-1 pt-2">
                 <p
-                  className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${
-                    isLight ? 'text-black/60' : 'text-slate-500'
+                  className={`px-3 text-[11px] font-bold uppercase tracking-wider mb-2 ${
+                    isLight ? 'text-black/70' : 'text-slate-300'
                   }`}
                 >
                   Intelligence & Discovery
@@ -430,11 +430,11 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                         <span className="text-sm">{link.name}</span>
                       </div>
                       {link.isFero ? (
-                        <span className="px-2 py-0.5 rounded-full text-[9px] font-black uppercase bg-amber-400 text-black">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-400 text-black">
                           AI
                         </span>
                       ) : (
-                        <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
+                        <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/55' : 'text-slate-400'}`} />
                       )}
                     </button>
                   );
@@ -444,8 +444,8 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
               {/* Preferences & Utilities */}
               <div className="space-y-1 pt-2">
                 <p
-                  className={`px-3 text-[10px] font-black uppercase tracking-widest mb-2 ${
-                    isLight ? 'text-black/60' : 'text-slate-500'
+                  className={`px-3 text-[11px] font-bold uppercase tracking-wider mb-2 ${
+                    isLight ? 'text-black/70' : 'text-slate-300'
                   }`}
                 >
                   App & Support
@@ -463,7 +463,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                       <User className={`w-4.5 h-4.5 ${isLight ? 'text-black/70' : 'text-slate-400'}`} />
                       <span className="text-sm">Profile Customization</span>
                     </div>
-                    <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/40' : 'text-slate-600'}`} />
+                    <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/55' : 'text-slate-400'}`} />
                   </button>
                 )}
 
@@ -492,7 +492,7 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                   <span>Sign Out</span>
                 </button>
               ) : (
-                <div className={`text-center text-[11px] ${isLight ? 'text-black/60' : 'text-slate-500'}`}>
+                <div className={`text-center text-xs ${isLight ? 'text-black/70' : 'text-slate-400'}`}>
                   <span>ULTRA+ Universal Cinema Experience</span>
                 </div>
               )}

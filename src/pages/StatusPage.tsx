@@ -38,16 +38,16 @@ export const StatusPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
   }, []);
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-10 max-w-4xl mx-auto space-y-8">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-4xl mx-auto space-y-8">
       {/* Overall Status Banner */}
-      <div className="p-8 rounded-3xl bg-gradient-to-br from-white/40 via-slate-900 to-slate-950 border border-white/30 text-center space-y-3 shadow-2xl">
-        <div className="w-16 h-16 rounded-full bg-white/20 text-white flex items-center justify-center mx-auto shadow-lg shadow-white/20">
-          <ShieldCheck className="w-8 h-8" />
+      <div className="p-8 rounded-2xl bg-[#0D1017] border border-white/12 text-center space-y-3 shadow-xl">
+        <div className="w-14 h-14 rounded-full bg-white/10 border border-white/15 text-white flex items-center justify-center mx-auto">
+          <ShieldCheck className="w-7 h-7" />
         </div>
-        <h1 className="text-3xl font-extrabold text-white tracking-tight">
+        <h1 className="text-3xl font-bold text-white tracking-tight">
           All ULTRA+ Systems Operational
         </h1>
-        <p className="text-xs sm:text-sm text-slate-300 max-w-md mx-auto">
+        <p className="text-sm text-slate-300 max-w-md mx-auto leading-relaxed">
           Global entertainment discovery, metadata catalogs, playback gateways, and user states are running smoothly.
         </p>
       </div>

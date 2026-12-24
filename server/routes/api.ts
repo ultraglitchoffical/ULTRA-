@@ -2,6 +2,7 @@
 // Clean RESTful endpoints with consistent data/error envelopes
 
 import { Router, Request, Response } from 'express';
+import crypto from 'crypto';
 import { tmdbService } from '../services/tmdbService';
 import {
   playbackService,
@@ -27,6 +28,8 @@ import { gmailIngestionService } from '../services/gmailIngestionService';
 import { knowledgeBaseStore } from '../services/knowledgeBaseStore';
 import { parentalSecurityService } from '../services/parentalSecurityService';
 import { curatedCollectionsService } from '../services/curatedCollectionsService';
+import { temporaryAdCampaignStore } from '../services/temporaryAdCampaignStore';
+import { TEMPORARY_AD_SCRIPT_ORIGIN, getAdUnitById } from '../../src/config/temporaryAdCampaign';
 import { commentService, resolveAuthenticatedCaller } from '../services/commentService';
 import { canProfileAccessContent, DEFAULT_ADULT_POLICY } from '../../src/services/classification/classificationEngine';
 import { getMappingReferenceSnapshot } from '../../src/services/classification/regionMappings';
@@ -1559,6 +1562,259 @@ apiRouter.get('/admin/audit-logs', (req: Request, res: Response) => {
   }
   const logs = adminMessageStore.getAuditLogs();
   return sendSuccess(res, logs);
+});
+
+// -------------------------------------------------------------
+// TEMPORARY ADVERTISING CAMPAIGN ENDPOINTS
+// -------------------------------------------------------------
+
+apiRouter.get('/ads/campaign-status', (_req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  const status = temporaryAdCampaignStore.getPublicStatus(new Date());
+  return sendSuccess(res, status);
+});
+
+/**
+ * Isolated third-party ad sandbox document served inside <iframe sandbox="allow-scripts">.
+ * Enforces server-side schedule/compliance/unit gating and a per-request CSP nonce.
+ * Never exposes parent DOM, auth tokens, cookies, or top-level navigation.
+ */
+apiRouter.get('/ads/sandbox/:unitId', (req: Request, res: Response) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  res.setHeader('Referrer-Policy', 'strict-origin');
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+
+  const unitId = String(req.params.unitId || '');
+  const unit = getAdUnitById(unitId);
+  if (!unit) {
+    return res.status(404).end();
+  }
+
+  // Strict server-side compliance, schedule, holiday, and unit-toggle gate
+  if (!temporaryAdCampaignStore.canServeSandboxUnit(unit.id, new Date())) {
+    return res.status(204).end();
+  }
+
+  const nonce = crypto.randomBytes(16).toString('base64');
+  const csp = [
+    "default-src 'none'",
+    `script-src 'nonce-${nonce}' ${TEMPORARY_AD_SCRIPT_ORIGIN}`,
+    'style-src \'unsafe-inline\'',
+    'img-src https: data:',
+    'frame-src https:',
+    'connect-src https:',
+    "base-uri 'none'",
+    "form-action 'none'",
+    "object-src 'none'",
+    "frame-ancestors 'self'"
+  ].join('; ');
+
+  res.setHeader('Content-Security-Policy', csp);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+
+  const safeConfigJson = JSON.stringify({
+    key: unit.key,
+    format: unit.format,
+    height: unit.height,
+    width: unit.width,
+    params: {}
+  }).replace(/</g, '\\u003c');
+
+  const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="referrer" content="strict-origin" />
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: ${unit.width}px;
+    height: ${unit.height}px;
+    overflow: hidden;
+    background: transparent;
+  }
+</style>
+</head>
+<body>
+<script nonce="${nonce}">
+  window.atOptions = ${safeConfigJson};
+</script>
+<script nonce="${nonce}" data-cfasync="false" src="${unit.scriptUrl}"></script>
+</body>
+</html>`;
+
+  return res.status(200).send(html);
+});
+
+apiRouter.get('/admin/ads/campaign', (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  res.setHeader('Cache-Control', 'no-store');
+  const status = temporaryAdCampaignStore.getAdminStatus(new Date());
+  return sendSuccess(res, status);
+});
+
+apiRouter.patch('/admin/ads/campaign', (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    return sendError(res, 400, 'INVALID_PAYLOAD', 'Field "enabled" must be a boolean.');
+  }
+  const adminHeader = String(req.headers['authorization'] || 'admin');
+  const adminEmail = adminHeader.replace(/^Bearer\s+/i, '').trim() || 'admin';
+  const result = temporaryAdCampaignStore.setEnabled(enabled, adminEmail, new Date());
+  if (result.rejectedReason) {
+    return sendError(res, 409, result.rejectedCode || 'CAMPAIGN_ENDED', result.rejectedReason);
+  }
+  adminMessageStore.logAudit({
+    adminEmail,
+    action: enabled ? 'TEMP_AD_CAMPAIGN_ENABLED' : 'TEMP_AD_CAMPAIGN_DISABLED',
+    targetType: 'system',
+    details: `Temporary advertising campaign set to ${enabled ? 'enabled' : 'disabled'}`,
+    severity: 'medium'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return sendSuccess(res, {
+    evaluation: result.evaluation,
+    config: result.config,
+    providerConfigurationRequired: !result.evaluation.providerConfigured
+  });
+});
+
+apiRouter.patch('/admin/ads/campaign/units/:unitId', (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  const unit = getAdUnitById(String(req.params.unitId || ''));
+  if (!unit) {
+    return sendError(res, 404, 'UNIT_NOT_FOUND', 'Unknown advertising unit ID.');
+  }
+  const enabled = req.body?.enabled;
+  if (typeof enabled !== 'boolean') {
+    return sendError(res, 400, 'INVALID_PAYLOAD', 'Field "enabled" must be a boolean.');
+  }
+  const adminHeader = String(req.headers['authorization'] || 'admin');
+  const adminEmail = adminHeader.replace(/^Bearer\s+/i, '').trim() || 'admin';
+  const result = temporaryAdCampaignStore.setUnitEnabled(unit.id, enabled, adminEmail, new Date());
+
+  adminMessageStore.logAudit({
+    adminEmail,
+    action: 'TEMP_AD_UNIT_UPDATED',
+    targetType: 'system',
+    details: `Ad unit ${unit.id} (${unit.shortLabel}) set to ${enabled ? 'enabled' : 'disabled'}`,
+    severity: 'medium'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return sendSuccess(res, {
+    evaluation: result.evaluation,
+    config: result.config,
+    providerConfigurationRequired: !result.evaluation.providerConfigured
+  });
+});
+
+apiRouter.patch('/admin/ads/campaign/internal-test-live', (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  const allow = req.body?.allow;
+  if (typeof allow !== 'boolean') {
+    return sendError(res, 400, 'INVALID_PAYLOAD', 'Field "allow" must be a boolean.');
+  }
+  const adminHeader = String(req.headers['authorization'] || 'admin');
+  const adminEmail = adminHeader.replace(/^Bearer\s+/i, '').trim() || 'admin';
+  const result = temporaryAdCampaignStore.setAllowLiveDuringInternalTest(allow, adminEmail, new Date());
+  if (result.rejectedReason) {
+    return sendError(res, 409, result.rejectedCode || 'COMPLIANCE_SUSPENDED', result.rejectedReason);
+  }
+  adminMessageStore.logAudit({
+    adminEmail,
+    action: 'TEMP_AD_INTERNAL_TEST_LIVE_TOGGLED',
+    targetType: 'system',
+    details: `Dec 21 live test serving set to ${allow ? 'enabled' : 'disabled'}`,
+    severity: 'medium'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return sendSuccess(res, {
+    evaluation: result.evaluation,
+    config: result.config,
+    providerConfigurationRequired: !result.evaluation.providerConfigured
+  });
+});
+
+apiRouter.post('/admin/ads/campaign/compliance-suspend', (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  const rawReason = typeof req.body?.reason === 'string' ? req.body.reason.trim() : '';
+  if (rawReason.length < 5) {
+    return sendError(
+      res,
+      400,
+      'INVALID_REASON',
+      'Please provide a suspension reason (minimum 5 characters) for the compliance audit record.'
+    );
+  }
+  const adminHeader = String(req.headers['authorization'] || 'admin');
+  const adminEmail = adminHeader.replace(/^Bearer\s+/i, '').trim() || 'admin';
+  const result = temporaryAdCampaignStore.activateComplianceSuspension(rawReason, adminEmail, new Date());
+
+  adminMessageStore.logAudit({
+    adminEmail,
+    action: 'TEMP_AD_COMPLIANCE_EMERGENCY_SUSPEND',
+    targetType: 'system',
+    details: `Emergency compliance kill switch activated across all 3 ad units. Reason: ${result.config.complianceSuspensionReason}`,
+    severity: 'critical'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return sendSuccess(res, {
+    evaluation: result.evaluation,
+    config: result.config,
+    providerConfigurationRequired: !result.evaluation.providerConfigured
+  });
+});
+
+apiRouter.post('/admin/ads/campaign/compliance-resume', (req: Request, res: Response) => {
+  if (!isAuthorizedAdmin(req)) {
+    return sendError(res, 403, 'FORBIDDEN', 'Admin privileges required. Access denied.');
+  }
+  const writtenPermissionConfirmed = Boolean(req.body?.writtenPermissionConfirmed);
+  const confirmationNote = typeof req.body?.confirmationNote === 'string' ? req.body.confirmationNote : '';
+  const enableImmediately = Boolean(req.body?.enableImmediately);
+  const adminHeader = String(req.headers['authorization'] || 'admin');
+  const adminEmail = adminHeader.replace(/^Bearer\s+/i, '').trim() || 'admin';
+
+  const result = temporaryAdCampaignStore.authorizeComplianceResume(
+    { writtenPermissionConfirmed, confirmationNote, enableImmediately },
+    adminEmail,
+    new Date()
+  );
+
+  if (result.rejectedReason) {
+    const status = result.rejectedCode === 'INVALID_AUTHORIZATION' ? 400 : 409;
+    return sendError(res, status, result.rejectedCode || 'COMPLIANCE_RESUME_REJECTED', result.rejectedReason);
+  }
+
+  adminMessageStore.logAudit({
+    adminEmail,
+    action: 'TEMP_AD_COMPLIANCE_SUSPENSION_LIFTED',
+    targetType: 'system',
+    details: `Compliance hold lifted after explicit authorization (enableImmediately=${enableImmediately}). Note: ${result.config.lastComplianceResolution?.confirmationNote || ''}`,
+    severity: 'high'
+  });
+  res.setHeader('Cache-Control', 'no-store');
+  return sendSuccess(res, {
+    evaluation: result.evaluation,
+    config: result.config,
+    providerConfigurationRequired: !result.evaluation.providerConfigured
+  });
 });
 
 // -------------------------------------------------------------

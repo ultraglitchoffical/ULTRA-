@@ -1,6 +1,7 @@
 // ULTRA+ Operational Notification & Admin Audit Log Store
 
 import { AdminAuditLog, SystemNotification } from '../../src/types/index';
+import { TEMPORARY_AD_ANNOUNCEMENT } from '../../src/config/temporaryAdCampaign';
 
 class AdminMessageStore {
   private auditLogs: AdminAuditLog[] = [];
@@ -14,6 +15,26 @@ class AdminMessageStore {
       details: 'ULTRA+ Operational Notification & Security Audit System initialized',
       severity: 'low'
     });
+    this.seedOfficialAnnouncements();
+  }
+
+  private seedOfficialAnnouncements(): void {
+    const existing = this.userNotifications.get('global') || [];
+    if (existing.some((n) => n.id === TEMPORARY_AD_ANNOUNCEMENT.id)) return;
+    const entry: SystemNotification = {
+      id: TEMPORARY_AD_ANNOUNCEMENT.id,
+      type: 'info',
+      category: 'important',
+      title: TEMPORARY_AD_ANNOUNCEMENT.title,
+      message: TEMPORARY_AD_ANNOUNCEMENT.summary,
+      isRead: false,
+      timestamp: TEMPORARY_AD_ANNOUNCEMENT.publishedAt,
+      actionLabel: TEMPORARY_AD_ANNOUNCEMENT.actionLabel,
+      actionLink: TEMPORARY_AD_ANNOUNCEMENT.actionLink,
+      priority: 'high',
+      expiresAt: TEMPORARY_AD_ANNOUNCEMENT.expiresAt
+    };
+    this.userNotifications.set('global', [entry, ...existing]);
   }
 
   // USER NOTIFICATIONS QUERY & MANAGEMENT

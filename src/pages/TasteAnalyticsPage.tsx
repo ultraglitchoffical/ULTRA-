@@ -173,7 +173,7 @@ export const TasteAnalyticsPage: React.FC<{ onNavigate: (path: string) => void }
     Boolean(tasteProfile.onboardingPreferences?.genreIds?.length);
 
   return (
-    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8 animate-fadeIn">
+    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-8 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[var(--ultra-border-subtle)]">
         <div>

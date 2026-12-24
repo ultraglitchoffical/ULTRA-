@@ -282,42 +282,43 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
 
   return (
     <>
-      {/* Kids Mode Safe Zone Notice */}
-      {isKidsMode && (
-        <div className="bg-gradient-to-r from-white via-white to-white text-black text-xs font-black py-1.5 px-4 text-center flex items-center justify-center gap-2 shadow-lg shadow-white/20 border-b border-white/30">
-          <Shield className="w-3.5 h-3.5" />
-          <span className="tracking-wide">
-            KIDS SAFE ZONE ACTIVE — Max Age Band {activeAgePolicy.maxAgeBand} ({activeAgePolicy.ratingRegion})
-          </span>
-          <button
-            onClick={handleExitKidsMode}
-            className="underline ml-2 hover:text-neutral-700 cursor-pointer font-extrabold"
-          >
-            Exit Kids Mode
-          </button>
-        </div>
-      )}
+      <header className="fixed top-0 inset-x-0 z-40 w-full transition-colors duration-200 ease-out">
+        {/* Kids Mode Safe Zone Notice — docked cleanly inside fixed topbar stack so header never overlaps it */}
+        {isKidsMode && (
+          <div className="w-full bg-white text-black text-xs font-bold py-1.5 px-4 text-center flex items-center justify-center gap-2 border-b border-black/15">
+            <Shield className="w-3.5 h-3.5 shrink-0" />
+            <span className="tracking-wide">
+              Kids Safe Zone Active · Max Age Band {activeAgePolicy.maxAgeBand} ({activeAgePolicy.ratingRegion})
+            </span>
+            <button
+              onClick={handleExitKidsMode}
+              className="underline ml-2 hover:text-neutral-700 cursor-pointer font-extrabold whitespace-nowrap"
+            >
+              Exit Kids Mode
+            </button>
+          </div>
+        )}
 
-      <header
-        className={`fixed top-0 inset-x-0 z-40 w-full transition-all duration-300 ease-in-out px-3 sm:px-6 lg:px-8 py-2.5 sm:py-3 ${
-          isScrolled ? 'pt-2' : 'pt-3 sm:pt-4'
-        }`}
-      >
-        <div className="max-w-7xl mx-auto">
-          {/* Glossy Oval Topbar Container */}
+        <div
+          className={`w-full px-4 sm:px-6 lg:px-8 transition-[padding] duration-200 pointer-events-none ${
+            isScrolled ? 'pt-2.5 pb-1' : 'pt-3.5 pb-1'
+          }`}
+        >
+        <div className="max-w-[1480px] mx-auto pointer-events-auto">
+          {/* Header Navigation Surface */}
           <div
-            className={`w-full rounded-full transition-all duration-300 px-2 sm:px-5 py-1.5 sm:py-2.5 flex items-center justify-between gap-1 sm:gap-4 border ${
+            className={`w-full min-h-[52px] rounded-full transition-colors duration-200 px-3 sm:px-4 lg:px-5 py-1.5 flex items-center justify-between gap-3 lg:gap-6 border backdrop-blur-md ${
               isLight
                 ? isScrolled
-                  ? 'bg-white/90 border-black/12 backdrop-blur-xl shadow-[0_8px_32px_rgba(0,0,0,0.08)]'
-                  : 'bg-white/75 border-black/8 backdrop-blur-md shadow-[0_4px_20px_rgba(0,0,0,0.05)]'
+                  ? 'bg-white/96 border-black/12 shadow-[0_6px_24px_rgba(0,0,0,0.08)]'
+                  : 'bg-white/90 border-black/10 shadow-[0_4px_16px_rgba(0,0,0,0.06)]'
                 : isScrolled
-                ? 'bg-[#060709]/75 border-white/10 backdrop-blur-md shadow-[0_4px_30px_rgba(0,0,0,0.4)]'
-                : 'bg-transparent border-transparent'
+                ? 'bg-[#090B10]/94 border-white/12 shadow-[0_8px_28px_rgba(0,0,0,0.45)]'
+                : 'bg-[#090B10]/84 border-white/12 shadow-[0_4px_18px_rgba(0,0,0,0.28)]'
             }`}
           >
             {/* Logo & Primary Nav */}
-            <div className="flex items-center gap-1.5 sm:gap-3 lg:gap-6 min-w-0 shrink-0">
+            <div className="flex items-center gap-3 md:gap-4 lg:gap-7 min-w-0 shrink-0">
               {/* ULTRA+ Brand Wordmark */}
               <button
                 data-tv-group="top-nav"
@@ -334,7 +335,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                 ref={primaryNavArrow.containerRef}
                 {...primaryNavArrow.containerProps}
                 aria-label="Primary navigation"
-                className="hidden md:flex items-center gap-0.5 sm:gap-1 shrink-0 relative"
+                className="hidden md:flex items-center gap-1 lg:gap-1.5 shrink-0 relative"
               >
                 {primaryNavLinks.map((link, index) => {
                   const isActive =
@@ -354,14 +355,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                       }}
                       title={link.name}
                       aria-label={link.name}
-                      className={`relative px-2 sm:px-4 py-1 sm:py-1.5 rounded-full transition-all duration-200 select-none cursor-pointer active:scale-[0.97] text-[10px] sm:text-xs font-bold ${
+                      className={`relative h-9 inline-flex items-center px-2.5 lg:px-3.5 rounded-full transition-colors duration-150 select-none whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] text-[13px] ${
                         isLight
                           ? isActive
-                            ? 'text-black font-extrabold'
-                            : 'text-black/75 hover:text-black hover:bg-black/5'
+                            ? 'text-black font-bold'
+                            : 'text-black/80 font-medium hover:text-black hover:bg-black/[0.06]'
                           : isActive
-                          ? 'text-white font-extrabold'
-                          : 'text-slate-300/90 hover:text-white hover:bg-white/5'
+                          ? 'text-white font-bold'
+                          : 'text-slate-200 font-medium hover:text-white hover:bg-white/[0.08]'
                       }`}
                     >
                       {isActive && (
@@ -369,11 +370,11 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                           layoutId="header-nav-indicator"
                           className={`absolute inset-0 rounded-full ${
                             isLight
-                              ? 'bg-black/[0.08] border border-black/15 shadow-xs'
-                              : 'bg-white/15 border border-white/20 shadow-[0_0_8px_rgba(255,255,255,0.15)]'
+                              ? 'bg-black/[0.09] border border-black/15'
+                              : 'bg-white/[0.14] border border-white/18'
                           }`}
                           initial={false}
-                          transition={{ type: 'spring', stiffness: 380, damping: 30 }}
+                          transition={{ type: 'spring', stiffness: 420, damping: 34 }}
                         />
                       )}
                       <span className="relative z-10">{link.name}</span>
@@ -389,14 +390,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                   onClick={onOpenSearch}
                   title="Search movies & TV shows (/)"
                   aria-label="Search"
-                  className={`flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1 sm:py-1.5 rounded-full transition-all duration-200 select-none cursor-pointer active:scale-[0.97] text-[10px] sm:text-xs font-bold ${
+                  className={`inline-flex items-center justify-center gap-1.5 h-9 w-9 xl:w-auto xl:px-3.5 rounded-full transition-colors duration-150 select-none whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] text-[13px] font-medium ${
                     isLight
-                      ? 'text-black/75 hover:text-black hover:bg-black/5'
-                      : 'text-slate-300/90 hover:text-white hover:bg-white/5'
+                      ? 'text-black/80 hover:text-black hover:bg-black/[0.06]'
+                      : 'text-slate-200 hover:text-white hover:bg-white/[0.08]'
                   }`}
                 >
-                  <Search className="w-3.5 h-3.5" />
-                  <span>Search</span>
+                  <Search className="w-3.5 h-3.5 shrink-0" />
+                  <span className="hidden xl:inline">Search</span>
                 </button>
 
                 {/* Secondary Navigation Dropdown */}
@@ -406,20 +407,20 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                     data-tv-order="6"
                     {...(!isTvMode ? primaryNavArrow.getItemProps(5) : {})}
                     onClick={() => setMoreDropdownOpen((prev) => !prev)}
-                    className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all duration-200 select-none whitespace-nowrap cursor-pointer active:scale-[0.97] ${
+                    className={`inline-flex items-center gap-1.5 h-9 px-2.5 lg:px-3.5 rounded-full text-[13px] font-medium transition-colors duration-150 select-none whitespace-nowrap shrink-0 cursor-pointer active:scale-[0.98] ${
                       isLight
                         ? activeSecondaryLink
-                          ? 'text-black bg-black/10 border border-black/15 shadow-xs'
-                          : 'text-black/80 hover:text-black hover:bg-black/5'
+                          ? 'text-black font-bold bg-black/[0.09] border border-black/15'
+                          : 'text-black/80 hover:text-black hover:bg-black/[0.06]'
                         : activeSecondaryLink
-                        ? 'text-white bg-white/20 border border-white/30 shadow-[0_0_12px_rgba(255,255,255,0.2)]'
-                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                        ? 'text-white font-bold bg-white/[0.14] border border-white/20'
+                        : 'text-slate-200 hover:text-white hover:bg-white/[0.08]'
                     }`}
                     aria-expanded={moreDropdownOpen}
                     aria-haspopup="menu"
                   >
                     <span>{activeSecondaryLink ? activeSecondaryLink.name : 'More'}</span>
-                    <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${moreDropdownOpen ? 'rotate-180' : ''}`} />
+                    <ChevronDown className={`w-3.5 h-3.5 shrink-0 transition-transform duration-150 ${moreDropdownOpen ? 'rotate-180' : ''}`} />
                   </button>
 
                   {moreDropdownOpen && (
@@ -428,10 +429,10 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                       {...moreMenuArrow.containerProps}
                       role="menu"
                       aria-label="More pages"
-                      className={`glossy-panel absolute left-0 mt-3 w-52 rounded-2xl p-1.5 z-50 border shadow-2xl backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-150 ${
+                      className={`absolute left-0 mt-2.5 w-56 rounded-xl p-1.5 z-50 border shadow-xl animate-in fade-in slide-in-from-top-1 duration-150 ${
                         isLight
-                          ? 'bg-white/95 border-black/10 text-black shadow-[0_20px_50px_rgba(0,0,0,0.12)]'
-                          : 'bg-[#0A0D14]/95 border-white/15 text-white'
+                          ? 'bg-white border-black/12 text-black shadow-[0_14px_36px_rgba(0,0,0,0.12)]'
+                          : 'bg-[#0C0E13] border-white/12 text-white shadow-[0_16px_40px_rgba(0,0,0,0.75)]'
                       }`}
                       onMouseLeave={() => setMoreDropdownOpen(false)}
                     >
@@ -448,14 +449,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                               setMoreDropdownOpen(false);
                               onNavigate(link.path);
                             }}
-                            className={`w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs font-bold transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
+                            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
                               isLight
                                 ? isActive
-                                  ? 'bg-black/10 text-black border border-black/15 focus-visible:ring-black'
-                                  : 'text-black/80 hover:text-black hover:bg-black/5 focus-visible:ring-black'
+                                  ? 'bg-black/10 text-black font-bold focus-visible:ring-black'
+                                  : 'text-black/85 hover:text-black hover:bg-black/[0.06] focus-visible:ring-black'
                                 : isActive
-                                ? 'bg-white/20 text-white border border-white/30 focus-visible:ring-white'
-                                : 'text-slate-300 hover:text-white hover:bg-white/10 focus-visible:ring-white'
+                                ? 'bg-white/15 text-white font-bold focus-visible:ring-white'
+                                : 'text-slate-200 hover:text-white hover:bg-white/10 focus-visible:ring-white'
                             }`}
                           >
                             <div className="flex items-center gap-2.5">
@@ -472,15 +473,15 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
             </div>
 
             {/* Right Navigation Controls */}
-            <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <div className="flex items-center gap-2 shrink-0">
               {/* Dedicated Mobile Header Controls (Visible on mobile screens < md) */}
               <div className="flex md:hidden items-center gap-2 shrink-0">
                 <button
                   onClick={onOpenSearch}
-                  className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-10 h-10 rounded-full active:scale-95 border flex items-center justify-center transition-colors cursor-pointer ${
                     isLight
                       ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
-                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
+                      : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-slate-200 hover:text-white'
                   }`}
                   aria-label="Search catalog"
                   title="Search movies & TV shows"
@@ -490,10 +491,10 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
 
                 <button
                   onClick={() => setIsMobileDrawerOpen(true)}
-                  className={`w-11 h-11 rounded-full active:scale-95 border flex items-center justify-center transition-all cursor-pointer ${
+                  className={`w-10 h-10 rounded-full active:scale-95 border flex items-center justify-center transition-colors cursor-pointer ${
                     isLight
                       ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/10 text-black'
-                      : 'bg-white/5 hover:bg-white/15 border-white/10 text-slate-200 hover:text-white'
+                      : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-slate-200 hover:text-white'
                   }`}
                   aria-label="Open Navigation Menu"
                   title="Open Menu"
@@ -503,7 +504,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               </div>
 
               {/* Right Action Icons & Profile Dropdown (Desktop Only - hidden on mobile) */}
-              <div className="hidden md:flex items-center gap-1.5 sm:gap-2 shrink-0">
+              <div className="hidden md:flex items-center gap-1.5 lg:gap-2 shrink-0">
                 {/* Watch Party Desktop Button */}
                 {(() => {
                   const isWatchPartyActive =
@@ -521,14 +522,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                       title="Watch Party"
                       aria-current={isWatchPartyActive ? 'page' : undefined}
                       data-keep-white={isLight && isWatchPartyActive ? 'true' : undefined}
-                      className={`relative w-9 h-9 rounded-full active:scale-95 border flex items-center justify-center transition-all shadow-sm backdrop-blur-md cursor-pointer group shrink-0 ${
+                      className={`relative w-9 h-9 rounded-full active:scale-95 border flex items-center justify-center transition-colors cursor-pointer group shrink-0 ${
                         isLight
                           ? isWatchPartyActive
-                            ? 'bg-black text-white border-black shadow-sm'
-                            : 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                            ? 'bg-black text-white border-black'
+                            : 'bg-black/[0.05] hover:bg-black/[0.1] border-black/10 text-black'
                           : isWatchPartyActive
-                          ? 'bg-white/25 border-white/50 text-white shadow-[0_0_12px_rgba(255,255,255,0.3)]'
-                          : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                          ? 'bg-white/20 border-white/35 text-white'
+                          : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-slate-200 hover:text-white'
                       }`}
                     >
                       <Popcorn className="w-4 h-4 text-inherit" />
@@ -550,18 +551,18 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                   data-tv-group="top-nav"
                   data-tv-order="8"
                   onClick={onOpenCommandPalette}
-                  className={`hidden lg:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full active:scale-[0.95] border transition-all shadow-sm text-xs font-semibold cursor-pointer ${
+                  className={`hidden 2xl:inline-flex items-center gap-1.5 h-9 px-2.5 rounded-full active:scale-[0.95] border transition-colors text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
                     isLight
-                      ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
-                      : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                      ? 'bg-black/[0.05] hover:bg-black/[0.1] border-black/10 text-black'
+                      : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 hover:border-white/25 text-slate-200 hover:text-white'
                   }`}
                   title="Command Center (Ctrl+K / ⌘K)"
                 >
-                  <Command className={`w-3 h-3 shrink-0 ${isLight ? 'text-black' : 'text-white'}`} />
+                  <Command className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-black' : 'text-white'}`} />
                   <span className={`font-mono text-[10px] px-1.5 py-0.5 rounded-full border ${
                     isLight
                       ? 'bg-white border-black/15 text-black'
-                      : 'bg-black/40 border-white/10 text-slate-400'
+                      : 'bg-black/40 border-white/12 text-slate-300'
                   }`}>
                     ⌘K
                   </span>
@@ -573,15 +574,16 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                 data-tv-group="top-nav"
                 data-tv-order="9"
                 onClick={() => onNavigate('/fero')}
-                className={`hidden sm:flex px-3 py-1.5 rounded-full active:scale-[0.95] border text-xs font-bold transition-all shadow-sm cursor-pointer items-center gap-1.5 ${
+                className={`hidden lg:inline-flex items-center justify-center gap-1.5 h-9 w-9 xl:w-auto xl:px-3 rounded-full active:scale-[0.95] border text-xs font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
                   isLight
-                    ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
-                    : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-200 hover:text-white'
+                    ? 'bg-black/[0.05] hover:bg-black/[0.1] border-black/10 text-black'
+                    : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 hover:border-white/25 text-slate-200 hover:text-white'
                 }`}
                 title="Fero AI Assistant"
+                aria-label="Fero AI Assistant"
               >
-                <Sparkles className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
-                <span>Fero</span>
+                <Sparkles className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-amber-600' : 'text-amber-300'}`} />
+                <span className="hidden xl:inline">Fero</span>
               </button>
 
               {/* Notification Center */}
@@ -596,14 +598,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                 data-tv-group="top-nav"
                 data-tv-order="11"
                 onClick={() => onNavigate('/settings')}
-                className={`p-2 rounded-full border transition-all active:scale-[0.95] cursor-pointer ${
+                className={`w-9 h-9 rounded-full border flex items-center justify-center transition-colors active:scale-[0.95] shrink-0 cursor-pointer ${
                   isLight
                     ? currentPath === '/settings'
-                      ? 'bg-black text-white border-black shadow-sm'
-                      : 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
+                      ? 'bg-black text-white border-black'
+                      : 'bg-black/[0.05] hover:bg-black/[0.1] border-black/10 text-black'
                     : currentPath === '/settings'
-                    ? 'bg-white/25 border-white/50 text-white shadow-[0_0_12px_rgba(255,255,255,0.3)]'
-                    : 'bg-white/5 hover:bg-white/15 border-white/10 hover:border-white/25 text-slate-300 hover:text-white'
+                    ? 'bg-white/20 border-white/35 text-white'
+                    : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 text-slate-200 hover:text-white'
                 }`}
                 data-keep-white={isLight && currentPath === '/settings' ? 'true' : undefined}
                 aria-label="Settings"
@@ -613,12 +615,12 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               </button>
 
               {/* Voluntary Support via Patreon */}
-              <div data-tv-skip="true">
+              <div data-tv-skip="true" className="hidden lg:flex items-center shrink-0">
                 <PatreonSupportButton variant="header" />
               </div>
 
               {/* PWA Dedicated Install Page Trigger */}
-              <div data-tv-skip="true">
+              <div data-tv-skip="true" className="hidden lg:flex items-center shrink-0">
                 <PWAInstallButton variant="header" onNavigate={onNavigate} />
               </div>
 
@@ -652,14 +654,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                       {...profileMenuArrow.containerProps}
                       role="menu"
                       aria-label="Profile options"
-                      className={`glossy-panel absolute right-0 mt-3 w-64 rounded-3xl p-2 z-50 border shadow-2xl backdrop-blur-2xl animate-in fade-in slide-in-from-top-2 duration-150 ${
+                      className={`absolute right-0 mt-2.5 w-64 rounded-2xl p-2 z-50 border shadow-xl animate-in fade-in slide-in-from-top-1 duration-150 ${
                         isLight
-                          ? 'bg-white/95 border-black/10 text-black shadow-[0_24px_60px_rgba(0,0,0,0.14)]'
-                          : 'bg-[#060709]/95 border-white/15 text-white'
+                          ? 'bg-white border-black/12 text-black shadow-[0_18px_48px_rgba(0,0,0,0.14)]'
+                          : 'bg-[#0C0E13] border-white/12 text-white shadow-[0_18px_48px_rgba(0,0,0,0.75)]'
                       }`}
                     >
                       {/* Active Profile Info Header */}
-                      <div className={`px-3 py-2.5 border-b mb-2 flex items-center gap-2.5 rounded-2xl ${
+                      <div className={`px-3 py-2.5 border-b mb-2 flex items-center gap-2.5 rounded-xl ${
                         isLight ? 'border-black/10 bg-black/[0.03]' : 'border-white/10 bg-white/[0.04]'
                       }`}>
                         <ProfileAvatar profile={activeProfile} size="sm" showFrame={false} />
@@ -667,14 +669,14 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                           <p className={`text-xs font-bold truncate ${isLight ? 'text-black' : 'text-white'}`}>
                             {activeProfile?.displayName || activeProfile?.name || 'Profile'}
                           </p>
-                          <p className={`text-[10px] truncate ${isLight ? 'text-black/70' : 'text-slate-400'}`}>
+                          <p className={`text-[11px] truncate ${isLight ? 'text-black/75' : 'text-slate-300'}`}>
                             {user.email || 'ULTRA+ Member'}
                           </p>
                         </div>
                       </div>
 
                       <div className="px-3 py-1 mb-1 flex items-center justify-between">
-                        <p className={`text-[10px] font-bold uppercase tracking-wider ${isLight ? 'text-black/70' : 'text-slate-400'}`}>Switch Profile</p>
+                        <p className={`text-[11px] font-semibold uppercase tracking-wider ${isLight ? 'text-black/75' : 'text-slate-300'}`}>Switch Profile</p>
                         <button
                           role="menuitem"
                           data-arrow-item="true"
@@ -682,8 +684,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                             setProfileDropdownOpen(false);
                             returnToProfilePicker();
                           }}
-                          className={`text-[10px] font-extrabold flex items-center gap-1 cursor-pointer ${
-                            isLight ? 'text-black hover:opacity-70' : 'text-white hover:text-slate-300'
+                          className={`text-[11px] font-bold flex items-center gap-1 cursor-pointer ${
+                            isLight ? 'text-black hover:opacity-70' : 'text-white hover:text-slate-200'
                           }`}
                           title="Open Who's Watching Screen"
                         >
@@ -802,25 +804,26 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                   )}
                 </div>
               ) : (
-                <div className="flex items-center">
+                <div className="flex items-center ml-0.5 shrink-0">
                   <button
                     data-tv-group="top-nav"
                     data-tv-order="12"
                     onClick={() => onNavigate('/signin')}
                     data-keep-white={isLight ? 'true' : undefined}
-                    className={`px-4 py-1.5 text-xs font-extrabold rounded-full transition-all cursor-pointer ${
+                    className={`h-9 inline-flex items-center px-4 text-xs font-bold whitespace-nowrap shrink-0 rounded-full transition-colors cursor-pointer ${
                       isLight
-                        ? 'bg-black text-white hover:bg-neutral-800 shadow-[0_4px_14px_rgba(0,0,0,0.2)]'
-                        : 'bg-white text-black hover:bg-slate-200 shadow-[0_0_15px_rgba(255,255,255,0.4)]'
+                        ? 'bg-black text-white hover:bg-neutral-800'
+                        : 'bg-white text-black hover:bg-neutral-200'
                     }`}
                   >
-                    SIGN IN
+                    Sign In
                   </button>
                 </div>
               )}
               </div>
             </div>
           </div>
+        </div>
         </div>
       </header>
 

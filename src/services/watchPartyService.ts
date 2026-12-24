@@ -27,6 +27,18 @@ const GUEST_ID_KEY = 'ultra_wp_guest_id';
 const GUEST_NAME_KEY = 'ultra_wp_guest_name';
 const GUEST_AVATAR_KEY = 'ultra_wp_guest_avatar';
 const ROOM_TOKEN_STORAGE_PREFIX = 'ultra_wp_room_session_v1:';
+const RECENT_ROOMS_KEY = 'ultra_wp_recent_rooms_v1';
+
+export interface RecentWatchPartyRecord {
+  roomCode: string;
+  partyName: string;
+  title: string;
+  mediaType: 'movie' | 'tv';
+  posterPath?: string | null;
+  backdropPath?: string | null;
+  hostName?: string;
+  joinedAt: number;
+}
 
 function sanitizeAvatarClient(candidate?: string | null): string | undefined {
   if (!candidate || typeof candidate !== 'string') return undefined;
@@ -742,12 +754,14 @@ export class WatchPartyService {
       if (cmd?.roomId === roomId) callbacks.onPlaybackSync(cmd);
     };
     const onChat = (msg: WatchPartyChatMessage) => {
+      if ((msg as any)?.roomId && (msg as any).roomId !== roomId) return;
       callbacks.onChatMessage(msg);
     };
     const onReaction = (react: QuickReactionEvent) => {
       if (!react?.roomId || react.roomId === roomId) callbacks.onReaction(react);
     };
     const onPerms = (perm: WatchPartyPermissions) => {
+      if ((perm as any)?.roomId && (perm as any).roomId !== roomId) return;
       callbacks.onHostPermissionChange(perm);
     };
     const onHostChanged = (payload: any) => {
@@ -914,8 +928,70 @@ export class WatchPartyService {
   }
 
   async leaveParty(roomId: string, roomCode?: string): Promise<void> {
-    await watchPartySocketClient.emitWithAck('room:leave', { roomId });
-    this.clearRoomSession(roomId, roomCode);
+    try {
+      const socket = watchPartySocketClient.getSocket();
+      if (socket && socket.connected) {
+        await watchPartySocketClient.emitWithAck('room:leave', { roomId }, 2500);
+      }
+    } catch {
+      // Proceed to clear local session regardless of server ack
+    } finally {
+      this.clearRoomSession(roomId, roomCode);
+    }
+  }
+
+  getRecentRooms(): RecentWatchPartyRecord[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(RECENT_ROOMS_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      return parsed
+        .filter((item): item is RecentWatchPartyRecord => Boolean(item && typeof item.roomCode === 'string' && item.roomCode.trim()))
+        .sort((a, b) => Number(b.joinedAt || 0) - Number(a.joinedAt || 0))
+        .slice(0, 8);
+    } catch {
+      return [];
+    }
+  }
+
+  recordRecentRoom(record: Omit<RecentWatchPartyRecord, 'joinedAt'>): void {
+    if (typeof window === 'undefined' || !record.roomCode?.trim()) return;
+    try {
+      const code = record.roomCode.trim().toUpperCase();
+      const existing = this.getRecentRooms().filter((r) => r.roomCode.toUpperCase() !== code);
+      const next: RecentWatchPartyRecord[] = [
+        {
+          roomCode: record.roomCode.trim(),
+          partyName: String(record.partyName || record.title || 'Watch Party').slice(0, 80),
+          title: String(record.title || record.partyName || 'Watch Party').slice(0, 80),
+          mediaType: (record.mediaType === 'tv' ? 'tv' : 'movie') as 'movie' | 'tv',
+          posterPath: record.posterPath ?? null,
+          backdropPath: record.backdropPath ?? null,
+          hostName: record.hostName ? String(record.hostName).slice(0, 48) : undefined,
+          joinedAt: Date.now()
+        },
+        ...existing
+      ].slice(0, 8);
+      localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  removeRecentRoom(roomCode: string): void {
+    if (typeof window === 'undefined' || !roomCode?.trim()) return;
+    try {
+      const target = roomCode.trim().toUpperCase();
+      const filtered = this.getRecentRooms().filter((r) => r.roomCode.toUpperCase() !== target);
+      localStorage.setItem(RECENT_ROOMS_KEY, JSON.stringify(filtered));
+    } catch {}
+  }
+
+  clearRecentRooms(): void {
+    if (typeof window === 'undefined') return;
+    try {
+      localStorage.removeItem(RECENT_ROOMS_KEY);
+    } catch {}
   }
 
   async addToQueue(roomId: string, item: ContentItem): Promise<{ ok: boolean; error?: string }> {
@@ -1038,7 +1114,10 @@ export class WatchPartyService {
       if (!pick) return false;
       const addRes = await this.addToQueue(roomId, pick);
       if (addRes.ok) {
-        await this.sendChatMessage(roomId, `Fero recommendation added to queue: ${pick.title} (${pick.year || ''}).`);
+        await this.sendChatMessage(
+          roomId,
+          `Added trending pick to queue: ${pick.title}${pick.year ? ` (${pick.year})` : ''}.`
+        );
       }
       return addRes.ok;
     } catch {

@@ -172,6 +172,7 @@ export const CinematicBackdropStage: React.FC<CinematicBackdropStageProps> = ({
           alt={alt}
           loading="eager"
           decoding="async"
+          fetchPriority="high"
           referrerPolicy="no-referrer"
           onLoad={handleImageLoad}
           onError={handleImageError}
@@ -225,23 +226,13 @@ export const CinematicBackdropStage: React.FC<CinematicBackdropStageProps> = ({
         {/* Optional Trailer Layer (Inherits the exact edgeless mask so bottom melts cleanly) */}
         {mediaOverlay}
 
-        {/* Top Header Protection Scrim */}
-        <div
-          className="absolute inset-x-0 top-0 h-28 sm:h-32 pointer-events-none"
-          style={{
-            background: isLight
-              ? 'linear-gradient(to bottom, rgba(255,255,255,0.68) 0%, transparent 100%)'
-              : 'linear-gradient(to bottom, rgba(6,7,9,0.62) 0%, transparent 100%)'
-          }}
-        />
-
         {/* Directional Left Text Contrast Scrim (Center-right artwork stays luminous & unobstructed) */}
         <div
-          className="absolute inset-y-0 left-0 w-full sm:w-[74%] lg:w-[62%] pointer-events-none"
+          className="absolute inset-y-0 left-0 w-full sm:w-[76%] lg:w-[64%] pointer-events-none"
           style={{
             background: isLight
-              ? 'linear-gradient(90deg, rgba(255,255,255,0.94) 0%, rgba(255,255,255,0.78) 38%, rgba(255,255,255,0.32) 66%, transparent 100%)'
-              : 'linear-gradient(90deg, rgba(6,7,9,0.90) 0%, rgba(6,7,9,0.68) 36%, rgba(6,7,9,0.30) 64%, transparent 96%)'
+              ? 'linear-gradient(90deg, rgba(255,255,255,0.96) 0%, rgba(255,255,255,0.82) 40%, rgba(255,255,255,0.36) 68%, transparent 100%)'
+              : 'linear-gradient(90deg, rgba(6,7,9,0.94) 0%, rgba(6,7,9,0.74) 38%, rgba(6,7,9,0.34) 66%, transparent 96%)'
           }}
         />
 
@@ -250,8 +241,8 @@ export const CinematicBackdropStage: React.FC<CinematicBackdropStageProps> = ({
           className="absolute inset-x-0 bottom-0 h-64 sm:h-52 pointer-events-none"
           style={{
             background: isLight
-              ? 'linear-gradient(to top, rgba(255,255,255,0.82) 0%, rgba(255,255,255,0.28) 54%, transparent 100%)'
-              : 'linear-gradient(to top, rgba(6,7,9,0.72) 0%, rgba(6,7,9,0.22) 54%, transparent 100%)'
+              ? 'linear-gradient(to top, rgba(255,255,255,0.86) 0%, rgba(255,255,255,0.32) 54%, transparent 100%)'
+              : 'linear-gradient(to top, rgba(6,7,9,0.78) 0%, rgba(6,7,9,0.28) 54%, transparent 100%)'
           }}
         />
       </div>

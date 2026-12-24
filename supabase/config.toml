@@ -1,0 +1,6 @@
+# Supabase Edge Function Configuration (ULTRA+ Recombee Phase 1)
+# Authentication is enforced inside recombee-sync via constant-time
+# verification of SYNC_JOB_SECRET or SUPABASE_SERVICE_ROLE_KEY.
+
+[functions.recombee-sync]
+verify_jwt = false

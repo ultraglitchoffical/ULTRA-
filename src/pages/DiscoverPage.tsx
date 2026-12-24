@@ -23,6 +23,7 @@ import {
 } from 'lucide-react';
 import { ContentItem, Genre, FilterOptions, WatchProvider } from '../types/index';
 import { api } from '../services/api';
+import { TemporaryAdSlot } from '../components/ads/TemporaryAdSlot';
 import { ContentCard } from '../components/cards/ContentCard';
 import { CardSkeleton, EmptyState } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
@@ -363,7 +364,7 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   const years = Array.from({ length: 40 }, (_, i) => currentYear - i);
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8 relative">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-8 relative">
       {/* Header & Mode Switcher */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -713,6 +714,9 @@ export const DiscoverPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 ))}
               </div>
             )}
+
+            {/* Subtle Temporary Advertising Slot (non-playback) */}
+            <TemporaryAdSlot placement="discover_footer_strip" className="px-0 sm:px-0 md:px-0" />
 
             {/* Infinite Scroll Sentinel */}
             {!isLoading && hasMore && (

@@ -1005,7 +1005,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 className={`min-h-[44px] px-6 sm:px-8 py-2.5 sm:py-3 rounded-full font-black text-xs sm:text-sm md:text-base flex items-center gap-2.5 border cursor-pointer active:scale-95 transition-all ${
                   isLight
                     ? 'bg-red-600 text-white border-red-700 hover:bg-red-700 shadow-lg'
-                    : 'bg-red-500/20 text-red-200 border-red-500/40 hover:bg-red-500/30 backdrop-blur-md shadow-[0_0_24px_rgba(239,68,68,0.2)]'
+                    : 'bg-red-500/20 text-red-200 border-red-500/40 hover:bg-red-500/30 backdrop-blur-md'
                 }`}
               >
                 <Lock className="w-4 h-4 sm:w-5 sm:h-5" />
@@ -1021,7 +1021,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                   className={`min-h-[44px] px-6 sm:px-8 py-2.5 sm:py-3 rounded-full font-black text-xs sm:text-sm md:text-base flex items-center gap-2.5 cursor-pointer active:scale-95 transition-all ${
                     isLight
                       ? 'bg-black text-white hover:bg-neutral-800 shadow-[0_8px_24px_rgba(0,0,0,0.22)]'
-                      : 'bg-white text-black hover:bg-slate-200 shadow-[0_0_24px_rgba(255,255,255,0.4)]'
+                      : 'bg-white text-black hover:bg-slate-200 shadow-lg'
                   }`}
                 >
                   <Play className="w-4 h-4 sm:w-5 sm:h-5 fill-current" />
@@ -1113,7 +1113,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 onClick={() => (inList ? removeFromMyList(item.id) : addToMyList(contentItem))}
                 className={`min-h-[42px] px-4 sm:px-5 py-2 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0 ${
                   inList
-                    ? 'bg-white text-black border-white shadow-[0_0_16px_rgba(255,255,255,0.4)]'
+                    ? 'bg-white text-black border-white'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/10 text-white'
                 }`}
               >
@@ -1133,7 +1133,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 }}
                 className={`min-h-[42px] px-4 sm:px-5 py-2 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0 ${
                   inQueue
-                    ? 'bg-white text-black border-white shadow-[0_0_16px_rgba(255,255,255,0.4)]'
+                    ? 'bg-white text-black border-white'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/10 text-white'
                 }`}
               >
@@ -1145,7 +1145,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                 onClick={() => toggleFavorite(contentItem)}
                 className={`min-h-[42px] px-4 sm:px-5 py-2 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0 ${
                   fav
-                    ? 'bg-white text-black border-white shadow-[0_0_16px_rgba(255,255,255,0.4)]'
+                    ? 'bg-white text-black border-white'
                     : 'bg-white/[0.05] hover:bg-white/[0.1] border-white/10 text-white'
                 }`}
               >
@@ -1300,7 +1300,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
                     <div
                       role="menu"
                       aria-label="Select season"
-                      className="absolute right-0 top-full mt-2 w-48 py-1.5 rounded-2xl bg-[#1c1a17]/95 backdrop-blur-xl border border-white/10 shadow-2xl z-50 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
+                      className="absolute right-0 top-full mt-2 w-48 py-1.5 rounded-2xl bg-[#14161b]/96 backdrop-blur-md border border-white/12 shadow-2xl z-30 overflow-hidden animate-in fade-in zoom-in-95 duration-150"
                     >
                       <div className="max-h-60 overflow-y-auto no-scrollbar py-1">
                         {sortedSeasons.map((season) => {

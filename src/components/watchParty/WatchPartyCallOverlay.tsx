@@ -215,25 +215,27 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
   return (
     <div className="flex flex-col w-full h-full min-h-0 bg-[#0A0C12] overflow-hidden">
       {/* Discord-Style Top Call Header */}
-      <div data-tv-zone="wp-call-header" className="px-3 sm:px-4 py-2.5 bg-[#0D1017] border-b border-white/10 flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          <Users className="w-4 h-4 text-slate-300 shrink-0" />
-          <span className="text-xs sm:text-sm font-bold text-white truncate max-w-[260px] sm:max-w-[380px]">
+      <div data-tv-zone="wp-call-header" className="px-4 py-3 bg-[#0B0D12] border-b border-white/[0.08] flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2.5 min-w-0 flex-1 text-xs">
+          <Users className="w-4 h-4 text-slate-400 shrink-0" />
+          <span className="text-sm font-semibold text-white truncate max-w-[260px] sm:max-w-[380px]">
             {participantSummaryText}
           </span>
-          <span className="inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 tabular-nums shrink-0">
+          <span className="text-slate-600 hidden sm:inline">·</span>
+          <span className="inline-flex items-center gap-1 text-xs font-mono text-emerald-400 tabular-nums shrink-0">
             <Signal className="w-3.5 h-3.5" />
             <span>{formatCallDuration(elapsedSeconds)}</span>
           </span>
-          <span className="px-2 py-0.5 rounded-md bg-white/[0.06] border border-white/10 text-[11px] font-mono text-slate-200 tabular-nums shrink-0">
+          <span className="text-slate-600">·</span>
+          <span className="text-xs text-slate-400 tabular-nums shrink-0">
             {participants.length.toLocaleString()} / {Math.max(maxParticipants, participants.length).toLocaleString()}
           </span>
           {exceedsMesh && (
             <span
-              className="hidden xl:inline-block text-[10px] font-mono text-amber-300 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded shrink-0"
+              className="hidden xl:inline-block text-[11px] text-amber-300/90 shrink-0"
               title={`Browser mesh connects up to ${maxRecommendedMeshPeers} active camera/speaker peers (${hasTurn ? 'STUN+TURN' : 'STUN'})`}
             >
-              Active-Peer Window ({maxRecommendedMeshPeers})
+              · Active-peer window ({maxRecommendedMeshPeers})
             </span>
           )}
         </div>
@@ -261,7 +263,7 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
               onClick={onOpenInvite}
               title="Copy Invite Link"
               aria-label="Copy Invite Link"
-              className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-200 cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               <UserPlus className="w-4 h-4" />
             </button>
@@ -273,7 +275,7 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
               onClick={onToggleExpand}
               title={expanded ? 'Compact Call View' : 'Expand Call Grid'}
               aria-label={expanded ? 'Compact Call View' : 'Expand Call Grid'}
-              className="p-1.5 rounded-lg bg-white/[0.05] hover:bg-white/[0.12] text-slate-200 cursor-pointer shrink-0"
+              className="p-1.5 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.08] cursor-pointer shrink-0"
             >
               {expanded ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
             </button>

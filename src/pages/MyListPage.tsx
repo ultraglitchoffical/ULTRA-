@@ -66,7 +66,7 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
   usePageDefaultAtmosphere(items[0], 'collection');
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-6">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-slate-800">
         <div>

@@ -596,6 +596,7 @@ export function useBackdropQuality() {
 
   return {
     ...state,
+    effectiveProfile: sharedEffectiveProfile,
     snapshot: sharedSnapshot,
     setPreference
   };

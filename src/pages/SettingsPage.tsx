@@ -63,6 +63,7 @@ import { usePageSEO } from '../hooks/useDocumentTitle';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import { ParentalControlsEditor } from '../components/profile/ParentalControlsEditor';
 import { ClassificationMappingReference } from '../components/profile/ClassificationMappingReference';
+import { AfkSettingsSection } from '../components/afk/AfkSettingsSection';
 import {
   usePerformanceProfile,
   PerformancePreference,
@@ -226,7 +227,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   const tabs: { id: SettingsTab; label: string; icon: React.ElementType }[] = [
     { id: 'account', label: 'Account', icon: User },
     { id: 'profile', label: 'Profile', icon: User },
-    { id: 'appearance', label: 'Appearance', icon: Palette },
+    { id: 'appearance', label: 'Appearance & Experience', icon: Palette },
     { id: 'playback', label: 'Playback', icon: PlaySquare },
     { id: 'language', label: 'Language & Translation', icon: Languages },
     { id: 'notifications', label: 'Notifications', icon: Activity },
@@ -239,7 +240,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
   ];
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-8">
       {/* Header */}
       <div className="pb-4 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 text-[var(--accent)] text-xs font-bold uppercase tracking-wider mb-1 ultra-plus-glow">
@@ -761,6 +762,9 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   })}
                 </div>
               </div>
+
+              {/* 6. AFK Mode & Smart Screensaver */}
+              <AfkSettingsSection onNavigate={onNavigate} />
             </div>
           )}
 

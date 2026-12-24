@@ -10,6 +10,7 @@ import { ContentRow } from '../components/carousels/ContentRow';
 import { RowSkeleton } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
 import { ScrollToTop } from '../components/ui/ScrollToTop';
+import { TemporaryAdSlot } from '../components/ads/TemporaryAdSlot';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useAuth } from '../context/AuthContext';
 import { useUserData } from '../context/UserDataContext';
@@ -290,6 +291,9 @@ export const TVShowsPage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
           onNavigate={onNavigate}
         />
       )}
+
+      {/* Subtle Temporary Advertising Slot (non-playback) */}
+      <TemporaryAdSlot placement="tv_between_rails" />
 
       {/* Tier 2 Rails */}
       {streamTier >= 2 && (

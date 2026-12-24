@@ -338,7 +338,7 @@ export const BingePlannerPage: React.FC<{ onNavigate: (path: string) => void }> 
   );
 
   return (
-    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8 animate-fadeIn">
+    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-8 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-6 border-b border-[var(--ultra-border-subtle)]">
         <div>
@@ -372,7 +372,7 @@ export const BingePlannerPage: React.FC<{ onNavigate: (path: string) => void }> 
               {isSearching && <span className="text-[10px] text-[var(--ultra-text-tertiary)]">...</span>}
             </div>
             {searchPolicy.filteredItems.length > 0 && (
-              <div className="absolute top-full mt-2 left-0 right-0 z-50 rounded-xl bg-[var(--ultra-surface-modal)] border border-[var(--ultra-border-default)] shadow-2xl p-1 space-y-1 max-h-60 overflow-y-auto">
+              <div className="absolute top-full mt-2 left-0 right-0 z-30 rounded-xl bg-[var(--ultra-surface-modal)] border border-[var(--ultra-border-default)] shadow-2xl p-1 space-y-1 max-h-60 overflow-y-auto">
                 {searchPolicy.filteredItems.map((res) => (
                   <button
                     key={`bp_search_${res.type}_${res.id}`}

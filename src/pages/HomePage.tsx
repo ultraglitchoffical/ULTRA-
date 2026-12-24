@@ -14,6 +14,7 @@ import { ProviderShowcaseRow } from '../components/carousels/ProviderShowcaseRow
 import { RowSkeleton } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
 import { ScrollToTop } from '../components/ui/ScrollToTop';
+import { TemporaryAdSlot } from '../components/ads/TemporaryAdSlot';
 import { SafeBoundary } from '../components/maintenance/SafeBoundary';
 import { Sparkles, Compass, Flame, Film, Tv, Award, Clock, Layers, ArrowRight } from 'lucide-react';
 import { usePageSEO } from '../hooks/useDocumentTitle';
@@ -186,11 +187,42 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
     return rotated;
   }, [recommendationMode]);
 
-  const renderDiscoveryRow = (rowKey: string) => {
+  const discoveryRowLists = useMemo(() => {
     const isPersonalized = recommendationMode === 'PERSONALIZED';
-    const filterList = (list: ContentItem[]) =>
-      filterCatalogForPolicy(list, activeAgePolicy, classificationLookup);
+    const prepare = (list: ContentItem[], seed: number) =>
+      filterCatalogForPolicy(
+        isPersonalized ? list : getCuratedDiscoveryList(list, seed),
+        activeAgePolicy,
+        classificationLookup
+      );
 
+    return {
+      airingTV: prepare(airingTV, 60),
+      onTheAir: prepare(onTheAir, 70),
+      nowPlaying: prepare(nowPlaying, 80),
+      topRatedTV: prepare(topRatedTV, 90),
+      action: prepare(actionMovies, 100),
+      comedy: prepare(comedyTV, 110),
+      scifi: prepare(sciFiMovies, 120),
+      animation: prepare(animationMovies, 130),
+      awards: prepare(awardWinning, 140)
+    };
+  }, [
+    recommendationMode,
+    activeAgePolicy,
+    classificationLookup,
+    airingTV,
+    onTheAir,
+    nowPlaying,
+    topRatedTV,
+    actionMovies,
+    comedyTV,
+    sciFiMovies,
+    animationMovies,
+    awardWinning
+  ]);
+
+  const renderDiscoveryRow = (rowKey: string) => {
     switch (rowKey) {
       case 'popularMovies':
         return deduplicatedRails.popularMoviesRail.length > 0 ? (
@@ -245,7 +277,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_airing_tv"
             title="Airing Today"
             subtitle="New episodes of your favorite TV shows premiering today"
-            items={filterList(isPersonalized ? airingTV : getCuratedDiscoveryList(airingTV, 60))}
+            items={discoveryRowLists.airingTV}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -256,7 +288,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_on_the_air"
             title="On The Air"
             subtitle="Shows currently airing new episodes this week"
-            items={filterList(isPersonalized ? onTheAir : getCuratedDiscoveryList(onTheAir, 70))}
+            items={discoveryRowLists.onTheAir}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -267,7 +299,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_now_playing"
             title="Now Playing in Theaters"
             subtitle="Current theatrical releases"
-            items={filterList(isPersonalized ? nowPlaying : getCuratedDiscoveryList(nowPlaying, 80))}
+            items={discoveryRowLists.nowPlaying}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -278,7 +310,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_top_rated_tv"
             title="Top Rated TV Shows"
             subtitle="Critically acclaimed television masterpieces"
-            items={filterList(isPersonalized ? topRatedTV : getCuratedDiscoveryList(topRatedTV, 90))}
+            items={discoveryRowLists.topRatedTV}
             variant="landscape"
             onNavigate={onNavigate}
           />
@@ -289,7 +321,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_action"
             title="Top-Rated Action"
             subtitle="High-octane blockbusters, thrillers, and adventures"
-            items={filterList(isPersonalized ? actionMovies : getCuratedDiscoveryList(actionMovies, 100))}
+            items={discoveryRowLists.action}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -300,7 +332,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_comedy"
             title="Popular Comedy Series"
             subtitle="Laugh-out-loud sitcoms and comedy specials"
-            items={filterList(isPersonalized ? comedyTV : getCuratedDiscoveryList(comedyTV, 110))}
+            items={discoveryRowLists.comedy}
             variant="landscape"
             onNavigate={onNavigate}
           />
@@ -311,7 +343,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_scifi"
             title="Sci-Fi & Cyberpunk Epics"
             subtitle="Futuristic worlds, space exploration, and mind-bending tech"
-            items={filterList(isPersonalized ? sciFiMovies : getCuratedDiscoveryList(sciFiMovies, 120))}
+            items={discoveryRowLists.scifi}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -322,7 +354,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_animation"
             title="Animation & Family Masterpieces"
             subtitle="Stunning visual artistry and timeless animated stories"
-            items={filterList(isPersonalized ? animationMovies : getCuratedDiscoveryList(animationMovies, 130))}
+            items={discoveryRowLists.animation}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -333,7 +365,7 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
             key="row_awards"
             title="Award Winning & Festival Contenders"
             subtitle="Critically acclaimed masterpieces and prestigious award winners"
-            items={filterList(isPersonalized ? awardWinning : getCuratedDiscoveryList(awardWinning, 140))}
+            items={discoveryRowLists.awards}
             variant="poster"
             onNavigate={onNavigate}
           />
@@ -1123,6 +1155,9 @@ export const HomePage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
           </SafeBoundary>
         );
       })}
+
+      {/* Subtle Temporary Advertising Slot (non-playback, hidden on holidays & ended Mar 27, 2027) */}
+      <TemporaryAdSlot placement="home_between_rails" />
 
       {/* Rotating / Fero-Aligned Subset from the 50 Curated Discovery Collections */}
       {streamTier >= 2 && homeCuratedRails.length > 0 && (

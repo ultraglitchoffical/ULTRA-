@@ -180,11 +180,12 @@ export const HeroAtmosphereBackground: React.FC = () => {
     ? 0.9
     : 0.86;
 
+  const isEfficiency = effectiveProfile === 'efficiency';
   const photoFilter = isLight
-    ? 'blur(18px) saturate(1.26) brightness(1.06)'
+    ? `blur(${isEfficiency ? 10 : 14}px) saturate(1.26) brightness(1.06)`
     : isTrailerOrInteraction || isDetail
-    ? 'blur(16px) saturate(1.40) brightness(0.76) contrast(1.06)'
-    : 'blur(18px) saturate(1.34) brightness(0.68) contrast(1.04)';
+    ? `blur(${isEfficiency ? 9 : 13}px) saturate(1.40) brightness(0.76) contrast(1.06)`
+    : `blur(${isEfficiency ? 10 : 14}px) saturate(1.34) brightness(0.68) contrast(1.04)`;
 
   const transitionCss = snapshot.reducedMotion
     ? 'none'
@@ -197,7 +198,7 @@ export const HeroAtmosphereBackground: React.FC = () => {
       data-atmosphere-id={currentAtmosphere?.id !== undefined ? String(currentAtmosphere.id) : 'none'}
       data-atmosphere-title={currentAtmosphere?.title || ''}
       data-background-appearance={preferences?.backgroundAppearance || 'charcoal'}
-      className="pointer-events-none fixed inset-0 z-0 overflow-hidden select-none"
+      className="pointer-events-none fixed inset-0 -z-10 overflow-hidden select-none"
       style={{
         contain: 'strict',
         backgroundColor: baseAppearanceStyle.backgroundColor,
@@ -216,12 +217,12 @@ export const HeroAtmosphereBackground: React.FC = () => {
         />
       )}
 
-      {/* 2. Dual-Buffer Quarter-Resolution Blurred Photographic Curtain */}
+      {/* 2. Dual-Buffer Half-Resolution Blurred Photographic Curtain (120% overscan at clean 2.4x scale) */}
       {canRenderPhotos && (
         <div
-          className="absolute left-1/2 top-1/2 w-[25%] h-[25%] transform-gpu"
+          className="absolute left-1/2 top-1/2 w-1/2 h-1/2"
           style={{
-            transform: 'translate3d(-50%, -50%, 0) scale(4.72)'
+            transform: 'translate(-50%, -50%) scale(2.4)'
           }}
         >
           {slots.slotA && (
@@ -230,12 +231,11 @@ export const HeroAtmosphereBackground: React.FC = () => {
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover object-[56%_24%] transform-gpu"
+              className="absolute inset-0 w-full h-full object-cover object-[56%_24%]"
               style={{
                 filter: photoFilter,
                 opacity: hasDynamicTitlePhoto && slots.activeSlot === 'A' ? photoOpacity : 0,
-                transition: transitionCss,
-                willChange: 'opacity'
+                transition: transitionCss
               }}
             />
           )}
@@ -245,12 +245,11 @@ export const HeroAtmosphereBackground: React.FC = () => {
               alt=""
               decoding="async"
               referrerPolicy="no-referrer"
-              className="absolute inset-0 w-full h-full object-cover object-[56%_24%] transform-gpu"
+              className="absolute inset-0 w-full h-full object-cover object-[56%_24%]"
               style={{
                 filter: photoFilter,
                 opacity: hasDynamicTitlePhoto && slots.activeSlot === 'B' ? photoOpacity : 0,
-                transition: transitionCss,
-                willChange: 'opacity'
+                transition: transitionCss
               }}
             />
           )}

@@ -39,6 +39,7 @@ import { ContentCard } from '../components/cards/ContentCard';
 import { CardSkeleton, EmptyState } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
 import { ScrollToTop } from '../components/ui/ScrollToTop';
+import { TemporaryAdSlot } from '../components/ads/TemporaryAdSlot';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { useArrowNavigation } from '../hooks/useArrowNavigation';
 import { useAuth } from '../context/AuthContext';
@@ -531,7 +532,7 @@ export const GenreHubPage: React.FC<{
   const selectOptionClass = isLight ? 'bg-white text-black' : 'bg-[#0f131c] text-white';
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-8">
       {/* Header + Movies / TV Shows Switcher */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div className="space-y-1.5">
@@ -639,7 +640,7 @@ export const GenreHubPage: React.FC<{
                   isSelected
                     ? isLight
                       ? 'ring-2 ring-black border-black scale-[1.02] shadow-lg'
-                      : 'ring-2 ring-white border-white scale-[1.02] shadow-[0_0_24px_rgba(255,255,255,0.2)]'
+                      : 'ring-2 ring-white border-white scale-[1.02] shadow-lg'
                     : isCombined
                     ? 'ring-1 ring-amber-400/70 border-amber-400/60 opacity-95'
                     : 'border-white/10 opacity-90 hover:opacity-100 hover:scale-[1.01]'
@@ -980,6 +981,11 @@ export const GenreHubPage: React.FC<{
                 />
               ))}
             </div>
+          )}
+
+          {/* Subtle Temporary Advertising Slot (non-playback, isolated sandbox) */}
+          {!isCatalogueLoading && !catalogueError && filteredItems.length > 0 && (
+            <TemporaryAdSlot placement="genres_after_results" className="px-0 sm:px-0 md:px-0" />
           )}
 
           {/* Infinite Scroll Sentinel */}

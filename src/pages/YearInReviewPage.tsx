@@ -143,7 +143,7 @@ export const YearInReviewPage: React.FC<{ onNavigate: (path: string) => void }> 
   };
 
   return (
-    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-6 max-w-5xl mx-auto space-y-8 animate-fadeIn">
+    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-5xl mx-auto space-y-8 animate-fadeIn">
       {/* Header Banner */}
       <div className="text-center space-y-3 py-4">
         <div className="inline-flex items-center gap-2 text-[var(--ultra-accent)] text-xs font-semibold">

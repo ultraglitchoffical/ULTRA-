@@ -25,9 +25,14 @@ import {
   RotateCw,
   Video,
   Film,
-  Tv
+  Tv,
+  PanelRightOpen,
+  PanelRightClose,
+  Bell,
+  BellOff
 } from 'lucide-react';
 import { resolveTmdbImageUrl } from '../utils/mediaUrl';
+import { getPartyInviteLink } from '../utils/watchPartyUtils';
 import {
   WatchPartyData,
   WatchPartyRoomPreview,
@@ -35,6 +40,7 @@ import {
   WatchPartyConnectionState
 } from '../types/watchParty';
 import { watchPartyService } from '../services/watchPartyService';
+import { watchPartySocketClient } from '../services/watchPartySocketClient';
 import { watchPartyWebRTC } from '../services/watchPartyWebRTC';
 import {
   buildMovieUrl,
@@ -113,9 +119,10 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     () => watchPartyService.getStoredGuestAvatar()
   );
 
-  // UI, Page & Sync State (Watch, Call, Chat, Viewers & Queue are completely separate full pages)
   const [connectionState, setConnectionState] = useState<WatchPartyConnectionState>('idle');
   const [activePage, setActivePage] = useState<'watch' | 'call' | 'chat' | 'participants' | 'queue'>('watch');
+  const [isSidePanelOpen, setIsSidePanelOpen] = useState(true);
+  const [sidePanelTab, setSidePanelTab] = useState<'chat' | 'participants' | 'queue'>('chat');
   const [isLargeCallGrid, setIsLargeCallGrid] = useState(true);
   const [isImmersiveAutoFs, setIsImmersiveAutoFs] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
@@ -124,6 +131,13 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const [copiedLink, setCopiedLink] = useState(false);
   const [syncStatus, setSyncStatus] = useState<'synced' | 'seeking' | 'out_of_sync'>('synced');
   const [activeReactions, setActiveReactions] = useState<QuickReactionEvent[]>([]);
+  const [isReactionSfxEnabled, setIsReactionSfxEnabled] = useState(() => {
+    try {
+      return localStorage.getItem('ultra_wp_reaction_sfx') === '1';
+    } catch {
+      return false;
+    }
+  });
 
   // Live Player Progress & Volume State
   const [playbackTime, setPlaybackTime] = useState(0);
@@ -145,6 +159,10 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const lastProcessedRevisionRef = useRef<number>(0);
   const lastHeartbeatSentRef = useRef<number>(0);
   const prevChatLengthRef = useRef<number>(0);
+  const reactionTimeoutsRef = useRef<number[]>([]);
+  const reactionSfxRef = useRef<boolean>(isReactionSfxEnabled);
+  reactionSfxRef.current = isReactionSfxEnabled;
+  const recordedRecentRoomRef = useRef<string | null>(null);
 
   // Extract effective room code/ID and optional invitation token from URL/hash query
   const { targetPartyId, inviteTokenFromUrl } = useMemo(() => {
@@ -412,10 +430,32 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       },
       onReaction: (reaction) => {
         if (!isMounted) return;
-        setActiveReactions((prev) => [...prev.slice(-14), reaction]);
-        setTimeout(() => {
+        setActiveReactions((prev) => [...prev.slice(-12), reaction]);
+        if (reactionSfxRef.current) {
+          try {
+            const Ctx = window.AudioContext || (window as any).webkitAudioContext;
+            if (Ctx) {
+              const ctx = new Ctx();
+              const osc = ctx.createOscillator();
+              const gain = ctx.createGain();
+              osc.type = 'sine';
+              osc.frequency.setValueAtTime(580, ctx.currentTime);
+              osc.frequency.exponentialRampToValueAtTime(860, ctx.currentTime + 0.08);
+              gain.gain.setValueAtTime(0.035, ctx.currentTime);
+              gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.12);
+              osc.connect(gain);
+              gain.connect(ctx.destination);
+              osc.start();
+              osc.stop(ctx.currentTime + 0.13);
+              osc.onended = () => ctx.close().catch(() => {});
+            }
+          } catch {}
+        }
+        const tid = window.setTimeout(() => {
+          reactionTimeoutsRef.current = reactionTimeoutsRef.current.filter((id) => id !== tid);
           setActiveReactions((prev) => prev.filter((r) => r.id !== reaction.id));
-        }, 3200);
+        }, 3000);
+        reactionTimeoutsRef.current.push(tid);
       },
       onHostPermissionChange: (perm) => {
         watchPartyWebRTC.applyHostPermissions(perm.globalMicAllowed, perm.globalCameraAllowed);
@@ -488,9 +528,11 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     };
   }, [subscribedRoomId, sessionToken]);
 
-  // Cleanup WebRTC & player adapter on unmount
+  // Cleanup WebRTC, player adapter & pending reaction timers on unmount
   useEffect(() => {
     return () => {
+      reactionTimeoutsRef.current.forEach((id) => window.clearTimeout(id));
+      reactionTimeoutsRef.current = [];
       if (playerAdapterRef.current) {
         playerAdapterRef.current.dispose();
         playerAdapterRef.current = null;
@@ -498,6 +540,23 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       watchPartyWebRTC.leaveRoom();
     };
   }, []);
+
+  // Record entered room into real localStorage recent rooms history
+  useEffect(() => {
+    if (!hasEnteredRoom || !party) return;
+    const code = party.roomCode || party.customCode || party.id;
+    if (!code || recordedRecentRoomRef.current === code) return;
+    recordedRecentRoomRef.current = code;
+    watchPartyService.recordRecentRoom({
+      roomCode: code,
+      partyName: party.partyName || party.content?.title || 'Watch Party',
+      title: party.content?.title || party.partyName || 'Watch Party',
+      mediaType: party.content?.type === 'tv' ? 'tv' : 'movie',
+      posterPath: party.content?.posterPath ?? null,
+      backdropPath: party.content?.backdropPath ?? null,
+      hostName: party.hostName
+    });
+  }, [hasEnteredRoom, party]);
 
   // Initialize Player Adapter when iframe loads (reads live refs so host transfer & permission updates never go stale)
   const handleIframeLoad = useCallback(() => {
@@ -733,13 +792,28 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     onNavigate('/watch-party');
   };
 
-  const handleCopyLink = () => {
+  const handleCopyLink = async () => {
     const code = party?.roomCode || party?.customCode || preview?.roomCode || targetPartyId;
-    const link = `${window.location.origin}/#/watch-party/${code}`;
-    navigator.clipboard.writeText(link).catch(() => {});
-    setCopiedLink(true);
-    showToast('Room invitation link copied.', 'success');
-    setTimeout(() => setCopiedLink(false), 2500);
+    const link = getPartyInviteLink({ id: party?.id || preview?.id, roomCode: code });
+    try {
+      await navigator.clipboard.writeText(link);
+      setCopiedLink(true);
+      showToast('Room invitation link copied.', 'success');
+      setTimeout(() => setCopiedLink(false), 2500);
+    } catch {
+      showToast('Could not copy link automatically. Share code: ' + code, 'error');
+    }
+  };
+
+  const handleToggleReactionSfx = () => {
+    setIsReactionSfxEnabled((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('ultra_wp_reaction_sfx', next ? '1' : '0');
+      } catch {}
+      showToast(next ? 'Reaction sound effects enabled.' : 'Reaction sound effects muted.', 'info');
+      return next;
+    });
   };
 
   const handleSendReaction = (emoji: string) => {
@@ -797,17 +871,21 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     };
   }, [isImmersiveAutoFs, activePage]);
 
-  // Track unread chat messages whenever user is not on the Chat page
+  // Track unread chat messages whenever user is not actively viewing Chat
   const chatLength = party?.chat?.length || 0;
+  const isChatVisible =
+    activePage === 'chat' ||
+    (activePage === 'watch' && isSidePanelOpen && sidePanelTab === 'chat' && !isImmersiveAutoFs);
+
   useEffect(() => {
     const delta = chatLength - prevChatLengthRef.current;
     prevChatLengthRef.current = chatLength;
     if (delta <= 0) return;
 
-    if (activePage !== 'chat') {
+    if (!isChatVisible) {
       setUnreadChatCount((c) => c + delta);
     }
-  }, [chatLength, activePage]);
+  }, [chatLength, isChatVisible]);
 
   const openChatPanel = useCallback(() => {
     setIsImmersiveAutoFs(false);
@@ -1191,10 +1269,10 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           ))}
         </div>
 
-        {/* Live Sync Status Pill */}
-        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-sm border border-white/10 text-[11px] font-mono text-slate-200 flex items-center gap-2 z-20 pointer-events-none">
+        {/* Live Sync Status Indicator */}
+        <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-sm text-[11px] font-medium text-slate-200 flex items-center gap-2 z-20 pointer-events-none">
           <span
-            className={`w-2 h-2 rounded-full ${
+            className={`w-1.5 h-1.5 rounded-full ${
               syncStatus === 'seeking'
                 ? 'bg-amber-400 animate-pulse'
                 : isPlayingLocal
@@ -1204,7 +1282,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           />
           <span>
             {syncStatus === 'seeking'
-              ? 'Synchronizing...'
+              ? 'Syncing...'
               : `${providerCapability?.name || party.selectedServer} · ${isPlayingLocal ? 'Playing' : 'Paused'}`}
           </span>
         </div>
@@ -1402,12 +1480,25 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 key={emoji}
                 type="button"
                 onClick={() => handleSendReaction(emoji)}
-                className="p-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.12] text-base transition-transform hover:scale-110 shrink-0 cursor-pointer"
+                className="p-1.5 rounded-lg hover:bg-white/[0.1] text-base transition-transform hover:scale-110 shrink-0 cursor-pointer"
                 title={`React ${emoji}`}
               >
                 {emoji}
               </button>
             ))}
+            <button
+              type="button"
+              onClick={handleToggleReactionSfx}
+              title={isReactionSfxEnabled ? 'Mute reaction SFX' : 'Enable reaction SFX'}
+              aria-label={isReactionSfxEnabled ? 'Mute reaction sound effects' : 'Enable reaction sound effects'}
+              className={`ml-1 p-1.5 rounded-lg border shrink-0 cursor-pointer transition-colors ${
+                isReactionSfxEnabled
+                  ? 'bg-white text-black border-white'
+                  : 'border-white/[0.1] text-slate-500 hover:text-white'
+              }`}
+            >
+              {isReactionSfxEnabled ? <Bell className="w-3.5 h-3.5" /> : <BellOff className="w-3.5 h-3.5" />}
+            </button>
           </div>
         </div>
 
@@ -1478,34 +1569,41 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     </section>
   );
 
+  const showReconnectBanner =
+    connectionState === 'reconnecting' ||
+    connectionState === 'disconnected' ||
+    connectionState === 'connection_failed';
+
   return (
     <div className="wp-desktop-screen-lock w-full bg-[#06070A] text-slate-100 flex flex-col overflow-hidden">
-      {/* Compact Room Top Header */}
-      <header data-tv-zone="wp-room-header" className="bg-[#0C0F16] border-b border-white/10 px-3 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-3 shrink-0 z-40">
+      {/* Compact Cinema Room Header */}
+      <header
+        data-tv-zone="wp-room-header"
+        className="bg-[#0B0D12] border-b border-white/[0.08] px-3 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-3 shrink-0 z-40"
+      >
         <div className="flex items-center gap-3 min-w-0">
           <button
             type="button"
             onClick={handleLeaveRoom}
-            className="p-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white transition-colors shrink-0 cursor-pointer"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.08] transition-colors shrink-0 cursor-pointer"
             title="Leave Watch Party"
+            aria-label="Leave Watch Party"
           >
             <ArrowLeft className="w-4 h-4" />
           </button>
 
           <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap text-[11px] font-mono text-slate-400">
-              <span className="text-white font-semibold uppercase tracking-wider">{roomCode}</span>
+            <h1 className="text-sm sm:text-base font-semibold text-white truncate">
+              {safePartyName} <span className="text-slate-500 font-normal">· {safeTitle}</span>
+            </h1>
+            <div className="flex items-center gap-2 text-[11px] text-slate-400 tabular-nums mt-0.5">
+              <span className="font-mono text-slate-300">{roomCode}</span>
               <span>·</span>
-              <span className="text-emerald-400 uppercase">{party.selectedServer || 'vidzen'}</span>
-              <span>·</span>
-              <span className="text-slate-300 tabular-nums">
-                {safeParticipants.length.toLocaleString()}/{maxParticipants.toLocaleString()}
+              <span>{safeParticipants.length.toLocaleString()}/{maxParticipants.toLocaleString()}</span>
+              <span className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline uppercase text-[10px] tracking-wider">
+                {party.selectedServer || 'vidzen'}
               </span>
-              {party.settings?.autoFullscreenOnJoin && (
-                <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-[10px] font-semibold text-emerald-300">
-                  Auto-FS
-                </span>
-              )}
               <CertificationBadge
                 certification={party.content?.certification || party.content?.contentRating}
                 classification={roomClassification}
@@ -1516,14 +1614,11 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 isEpisodeView={party.content?.type === 'tv'}
               />
             </div>
-            <h1 className="text-sm lg:text-base font-bold text-white truncate mt-0.5">
-              {safePartyName} <span className="text-slate-400 font-normal">· {safeTitle}</span>
-            </h1>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden xl:flex items-center gap-1.5 text-[11px] font-mono text-slate-300 px-1.5">
+          <div className="hidden xl:flex items-center gap-1.5 text-[11px] text-slate-400 pr-1">
             {connectionState === 'connected' ? (
               <Wifi className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             ) : (
@@ -1532,10 +1627,28 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
             <span className="capitalize whitespace-nowrap">{connectionState.replace(/_/g, ' ')}</span>
           </div>
 
+          {activePage === 'watch' && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsSidePanelOpen((v) => {
+                  const next = !v;
+                  if (next && sidePanelTab === 'chat') setUnreadChatCount(0);
+                  return next;
+                });
+              }}
+              className="hidden lg:inline-flex items-center gap-1.5 p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.08] shrink-0 cursor-pointer"
+              title={isSidePanelOpen ? 'Hide side panel' : 'Show side panel'}
+              aria-label={isSidePanelOpen ? 'Hide side panel' : 'Show side panel'}
+            >
+              {isSidePanelOpen ? <PanelRightClose className="w-4 h-4" /> : <PanelRightOpen className="w-4 h-4" />}
+            </button>
+          )}
+
           <button
             type="button"
             onClick={handleCopyLink}
-            className="px-3 py-1.5 rounded-lg bg-white text-black hover:bg-slate-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            className="px-3.5 py-1.5 rounded-lg bg-white text-black hover:bg-neutral-200 text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
           >
             {copiedLink ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
             <span className="hidden sm:inline">{copiedLink ? 'Copied' : 'Invite'}</span>
@@ -1544,29 +1657,54 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           <button
             type="button"
             onClick={() => setIsSettingsOpen(true)}
-            className="p-2 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] text-white shrink-0 cursor-pointer"
+            className="p-2 rounded-lg text-slate-300 hover:text-white hover:bg-white/[0.08] shrink-0 cursor-pointer"
             title="Room Settings"
+            aria-label="Room Settings"
           >
             <Settings className="w-4 h-4" />
           </button>
         </div>
       </header>
 
-      {/* Unified Separate Page Switcher across Mobile, Tablet & Desktop (no sidebar!) */}
+      {/* Reconnection Banner */}
+      {showReconnectBanner && (
+        <div
+          data-tv-zone="wp-reconnect-banner"
+          className="px-4 py-2 bg-amber-500/[0.12] border-b border-amber-500/25 flex items-center justify-between gap-3 text-xs text-amber-100 shrink-0 z-30"
+        >
+          <span className="flex items-center gap-2 min-w-0">
+            <WifiOff className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+            <span className="truncate">
+              {connectionState === 'connection_failed'
+                ? 'Connection lost. Unable to reach Watch Party server.'
+                : 'Reconnecting to Watch Party room...'}
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => watchPartySocketClient.ensureConnected()}
+            className="px-2.5 py-1 rounded-md bg-white text-black font-semibold text-[11px] shrink-0 cursor-pointer"
+          >
+            Reconnect
+          </button>
+        </div>
+      )}
+
+      {/* Focused Mode Navigation Bar */}
       <nav
         data-tv-zone="wp-page-switcher"
         role="tablist"
-        aria-label="Watch Party pages"
-        className="shrink-0 grid grid-cols-5 sm:flex sm:items-center sm:gap-1.5 sm:px-5 lg:px-6 border-b border-white/10 bg-[#0C0F16] z-30"
+        aria-label="Watch Party sections"
+        className="shrink-0 grid grid-cols-5 sm:flex sm:items-center sm:gap-1 sm:px-5 lg:px-6 border-b border-white/[0.08] bg-[#0B0D12] z-30"
       >
         <button
           type="button"
           role="tab"
           aria-selected={activePage === 'watch'}
           onClick={() => selectPage('watch')}
-          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activePage === 'watch'
-              ? 'border-white text-white bg-white/[0.06]'
+              ? 'border-white text-white'
               : 'border-transparent text-slate-400 hover:text-white'
           }`}
         >
@@ -1579,14 +1717,14 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           role="tab"
           aria-selected={activePage === 'call'}
           onClick={() => selectPage('call')}
-          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activePage === 'call'
-              ? 'border-white text-white bg-white/[0.06]'
+              ? 'border-white text-white'
               : 'border-transparent text-slate-400 hover:text-white'
           }`}
         >
           <Video className="w-3.5 h-3.5 shrink-0" />
-          <span className="tabular-nums">Call ({safeParticipants.length.toLocaleString()})</span>
+          <span className="tabular-nums">Call</span>
         </button>
 
         <button
@@ -1594,18 +1732,16 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           role="tab"
           aria-selected={activePage === 'chat'}
           onClick={openChatPanel}
-          className={`relative min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+          className={`relative min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activePage === 'chat'
-              ? 'border-white text-white bg-white/[0.06]'
+              ? 'border-white text-white'
               : 'border-transparent text-slate-400 hover:text-white'
           }`}
         >
           <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-          <span className="tabular-nums">
-            Chat<span className="hidden sm:inline"> ({safeChat.length})</span>
-          </span>
-          {unreadChatCount > 0 && activePage !== 'chat' && (
-            <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-bold tabular-nums leading-none">
+          <span>Chat</span>
+          {unreadChatCount > 0 && !isChatVisible && (
+            <span className="px-1.5 py-0.5 rounded-full bg-white text-black text-[10px] font-bold tabular-nums leading-none">
               {unreadChatCount > 99 ? '99+' : unreadChatCount}
             </span>
           )}
@@ -1616,15 +1752,15 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           role="tab"
           aria-selected={activePage === 'participants'}
           onClick={() => selectPage('participants')}
-          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activePage === 'participants'
-              ? 'border-white text-white bg-white/[0.06]'
+              ? 'border-white text-white'
               : 'border-transparent text-slate-400 hover:text-white'
           }`}
         >
           <Users className="w-3.5 h-3.5 shrink-0" />
           <span className="tabular-nums">
-            Viewers<span className="hidden sm:inline"> ({safeParticipants.length.toLocaleString()})</span>
+            Viewers<span className="hidden sm:inline"> ({safeParticipants.length})</span>
           </span>
         </button>
 
@@ -1633,9 +1769,9 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           role="tab"
           aria-selected={activePage === 'queue'}
           onClick={() => selectPage('queue')}
-          className={`min-h-[44px] sm:min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer ${
+          className={`min-h-[42px] sm:px-4 text-[11px] sm:text-xs font-semibold flex items-center justify-center gap-1.5 border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
             activePage === 'queue'
-              ? 'border-white text-white bg-white/[0.06]'
+              ? 'border-white text-white'
               : 'border-transparent text-slate-400 hover:text-white'
           }`}
         >
@@ -1646,14 +1782,107 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         </button>
       </nav>
 
-      {/* Full-Width Separate Room Workspace — Watch Page, Call Page, Chat Page, Viewers Page, or Queue Page */}
-      <main className="relative flex-1 min-w-0 min-h-0 overflow-hidden bg-[#06070A]">
-        {movieSectionElement}
-        {callSectionElement}
+      {/* Main Theater Workspace — Desktop split-panel in Watch mode keeps iframe mounted */}
+      <main className="relative flex-1 min-w-0 min-h-0 flex overflow-hidden bg-[#06070A]">
+        <div className="relative flex-1 min-w-0 min-h-0 overflow-hidden">
+          {movieSectionElement}
+          {callSectionElement}
 
-        {activePage === 'chat' && (
-          <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
-            <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
+          {activePage === 'chat' && (
+            <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
+              <div className="w-full max-w-4xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
+                <WatchPartyChat
+                  partyId={party.id}
+                  currentUser={{
+                    id: effectiveSelfId,
+                    profileId: currentIdentity.profileId,
+                    name: currentIdentity.name,
+                    avatar: currentIdentity.avatar
+                  }}
+                  messages={safeChat}
+                  enabled={party.settings?.chatAvailable !== false}
+                />
+              </div>
+            </div>
+          )}
+
+          {activePage === 'participants' && (
+            <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
+              <div className="w-full max-w-4xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
+                <WatchPartyParticipants
+                  partyId={party.id}
+                  currentUserId={effectiveSelfId}
+                  isHost={isHost}
+                  participants={safeParticipants}
+                  waitingRoom={party.waitingRoom || []}
+                  maxParticipants={maxParticipants}
+                />
+              </div>
+            </div>
+          )}
+
+          {activePage === 'queue' && (
+            <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
+              <div className="w-full max-w-4xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
+                <WatchPartyQueue
+                  partyId={party.id}
+                  currentTitle={safeTitle}
+                  currentUserId={effectiveSelfId}
+                  isHost={isHost}
+                  queue={safeQueue}
+                  roomPolicy={roomPolicy}
+                />
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Collapsible Companion Panel (Live Chat / Viewers / Queue alongside player) */}
+        {activePage === 'watch' && isSidePanelOpen && !isImmersiveAutoFs && (
+          <aside
+            data-tv-zone="wp-side-panel"
+            className="hidden lg:flex w-[340px] xl:w-[376px] shrink-0 flex-col border-l border-white/[0.08] bg-[#080A0F] min-h-0 overflow-hidden z-20"
+          >
+            <div className="grid grid-cols-3 border-b border-white/[0.08] bg-[#0B0D12] shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setSidePanelTab('chat');
+                  setUnreadChatCount(0);
+                }}
+                className={`py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap ${
+                  sidePanelTab === 'chat'
+                    ? 'border-white text-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidePanelTab('participants')}
+                className={`py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  sidePanelTab === 'participants'
+                    ? 'border-white text-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                Viewers ({safeParticipants.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setSidePanelTab('queue')}
+                className={`py-2.5 text-xs font-semibold border-b-2 transition-colors cursor-pointer whitespace-nowrap tabular-nums ${
+                  sidePanelTab === 'queue'
+                    ? 'border-white text-white'
+                    : 'border-transparent text-slate-500 hover:text-slate-200'
+                }`}
+              >
+                Queue ({safeQueue.length})
+              </button>
+            </div>
+
+            {sidePanelTab === 'chat' && (
               <WatchPartyChat
                 partyId={party.id}
                 currentUser={{
@@ -1665,13 +1894,9 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 messages={safeChat}
                 enabled={party.settings?.chatAvailable !== false}
               />
-            </div>
-          </div>
-        )}
+            )}
 
-        {activePage === 'participants' && (
-          <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
-            <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
+            {sidePanelTab === 'participants' && (
               <WatchPartyParticipants
                 partyId={party.id}
                 currentUserId={effectiveSelfId}
@@ -1680,22 +1905,19 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 waitingRoom={party.waitingRoom || []}
                 maxParticipants={maxParticipants}
               />
-            </div>
-          </div>
-        )}
+            )}
 
-        {activePage === 'queue' && (
-          <div className="absolute inset-0 z-20 flex flex-col bg-[#080A0F] overflow-hidden">
-            <div className="w-full max-w-5xl mx-auto flex-1 min-h-0 flex flex-col lg:border-x lg:border-white/[0.08] overflow-hidden">
+            {sidePanelTab === 'queue' && (
               <WatchPartyQueue
                 partyId={party.id}
                 currentTitle={safeTitle}
                 currentUserId={effectiveSelfId}
                 isHost={isHost}
                 queue={safeQueue}
+                roomPolicy={roomPolicy}
               />
-            </div>
-          </div>
+            )}
+          </aside>
         )}
       </main>
 

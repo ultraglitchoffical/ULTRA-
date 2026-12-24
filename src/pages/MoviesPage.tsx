@@ -10,6 +10,7 @@ import { ContentRow } from '../components/carousels/ContentRow';
 import { RowSkeleton } from '../components/ui/RatingBadge';
 import { InfiniteScrollSentinel } from '../components/ui/InfiniteScrollSentinel';
 import { ScrollToTop } from '../components/ui/ScrollToTop';
+import { TemporaryAdSlot } from '../components/ads/TemporaryAdSlot';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 import { qualityClassificationService } from '../services/playback/qualityClassificationService';
 import { useAuth } from '../context/AuthContext';
@@ -339,6 +340,9 @@ export const MoviesPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
           onNavigate={onNavigate}
         />
       )}
+
+      {/* Subtle Temporary Advertising Slot (non-playback) */}
+      <TemporaryAdSlot placement="movies_between_rails" />
 
       {/* Edge of Your Seat Thrillers */}
       {filteredThrillers.length > 0 && (

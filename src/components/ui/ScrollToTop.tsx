@@ -61,7 +61,7 @@ export const ScrollToTop: React.FC = () => {
           <button
             onClick={scrollToTop}
             aria-label="Scroll back to top"
-            className="group relative flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-black/75 hover:bg-black/90 text-slate-200 hover:text-white border border-white/20 hover:border-white/50 backdrop-blur-xl shadow-[0_10px_30px_rgba(0,0,0,0.6)] hover:shadow-[0_0_20px_rgba(255,255,255,0.25)] transition-all cursor-pointer active:scale-95"
+            className="group relative flex items-center justify-center w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-[#0C0E13]/92 hover:bg-[#161922] text-slate-200 hover:text-white border border-white/15 hover:border-white/30 backdrop-blur-md shadow-xl transition-colors cursor-pointer active:scale-95"
             title="Scroll to top"
           >
             {/* Circular Progress Track */}

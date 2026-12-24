@@ -138,7 +138,7 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
       : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3';
 
   return (
-    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-6 max-w-7xl mx-auto space-y-8 animate-fadeIn">
+    <div className="min-h-screen pb-28 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-7xl mx-auto space-y-8 animate-fadeIn">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-[var(--ultra-border-subtle)]">
         <div>
@@ -186,7 +186,7 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
               </div>
 
               {searchPolicy.filteredItems.length > 0 && (
-                <div className="absolute top-full mt-2 left-0 right-0 z-50 rounded-xl bg-[var(--ultra-surface-modal)] border border-[var(--ultra-border-default)] shadow-2xl p-1 space-y-1 max-h-60 overflow-y-auto">
+                <div className="absolute top-full mt-2 left-0 right-0 z-30 rounded-xl bg-[var(--ultra-surface-modal)] border border-[var(--ultra-border-default)] shadow-2xl p-1 space-y-1 max-h-60 overflow-y-auto">
                   {searchPolicy.filteredItems.map((res) => (
                     <button
                       key={`cmp_res_${res.type}_${res.id}`}

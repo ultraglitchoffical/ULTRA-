@@ -23,31 +23,28 @@ export const AdBlockNoticeToast: React.FC = () => {
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 15, scale: 0.95 }}
         transition={{ duration: 0.3, ease: 'easeOut' }}
-        className="fixed bottom-6 right-6 z-50 max-w-sm w-[calc(100vw-3rem)] p-4 rounded-2xl bg-slate-900/95 border border-white/30 shadow-2xl shadow-white/50 backdrop-blur-xl overflow-hidden"
+        className="fixed bottom-6 right-6 z-50 max-w-sm w-[calc(100vw-3rem)] p-4 rounded-xl bg-[#0C0E13]/96 border border-white/14 shadow-2xl overflow-hidden"
       >
         <div className="flex items-start gap-3">
-          <div className="p-2 rounded-xl bg-gradient-to-br from-white/20 to-white/20 border border-white/30 text-white shrink-0">
-            <ShieldAlert className="w-5 h-5 animate-pulse" />
+          <div className="p-2 rounded-lg bg-white/[0.08] border border-white/12 text-white shrink-0">
+            <ShieldAlert className="w-5 h-5" />
           </div>
 
           <div className="flex-1 space-y-1">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold text-white tracking-wide uppercase flex items-center gap-1.5">
-                <span>AdBlock Recommended</span>
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-black bg-white/20 text-white border border-white/30">
-                  Tip
-                </span>
+              <span className="text-xs font-bold text-white tracking-wide">
+                Ad-Blocker Recommended
               </span>
               <button
                 onClick={() => setIsVisible(false)}
-                className="p-1 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors"
+                className="p-1 rounded-lg text-slate-300 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
                 title="Dismiss"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
             </div>
-            <p className="text-[11px] text-slate-300 leading-snug">
-              For a smooth, uninterrupted experience on third-party streams, using an AdBlocker extension is recommended.
+            <p className="text-xs text-slate-300 leading-snug">
+              For a smoother experience on third-party streams, an ad-blocker extension is recommended.
             </p>
           </div>
         </div>
@@ -57,7 +54,7 @@ export const AdBlockNoticeToast: React.FC = () => {
           initial={{ width: '100%' }}
           animate={{ width: '0%' }}
           transition={{ duration: 5, ease: 'linear' }}
-          className="absolute bottom-0 left-0 h-1 bg-gradient-to-r from-white via-white to-white"
+          className="absolute bottom-0 left-0 h-0.5 bg-white/70"
         />
       </motion.div>
     </AnimatePresence>

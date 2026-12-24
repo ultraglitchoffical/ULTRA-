@@ -3,6 +3,7 @@
 // for the 5 eligible unsandboxed secondary providers (VidFast, ULTRAPLAYER/VidCore, VidRock, CinemaOS, Vidy).
 
 import React, { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'motion/react';
 import {
   Shield,
   ExternalLink,
@@ -43,6 +44,7 @@ export const PlayerProtectionScreen: React.FC<PlayerProtectionScreenProps> = ({
   );
   const [dontShowAgain, setDontShowAgain] = useState<boolean>(false);
   const [showSteps, setShowSteps] = useState<boolean>(false);
+  const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
     let active = true;
@@ -131,9 +133,18 @@ export const PlayerProtectionScreen: React.FC<PlayerProtectionScreenProps> = ({
       <div className="relative z-10 w-full max-w-2xl mx-auto flex flex-col gap-4 sm:gap-5 text-white my-auto pt-8 sm:pt-0">
         {/* Header */}
         <div className="flex flex-col sm:flex-row sm:items-start gap-3.5 sm:gap-4 text-center sm:text-left items-center sm:items-start">
-          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-center shrink-0">
+          <motion.div
+            initial={shouldReduceMotion ? { opacity: 1, scale: 1 } : { opacity: 0, scale: 0.72 }}
+            animate={{ opacity: 1, scale: 1 }}
+            transition={
+              shouldReduceMotion
+                ? { duration: 0 }
+                : { duration: 0.45, ease: [0.16, 1, 0.3, 1] }
+            }
+            className="w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-white/[0.06] border border-white/15 flex items-center justify-center shrink-0"
+          >
             <Shield className="w-6 h-6 sm:w-7 sm:h-7 text-white" />
-          </div>
+          </motion.div>
           <div className="space-y-1.5 min-w-0">
             <p className="text-[10px] sm:text-[11px] font-bold tracking-[0.2em] uppercase text-white/60">
               ULTRA+ Player Protection

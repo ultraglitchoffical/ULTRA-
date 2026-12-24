@@ -8,6 +8,7 @@ import { createServer as createViteServer } from 'vite';
 import { apiRouter } from './server/routes/api';
 import { labApiRouter } from './server/routes/labApi';
 import { community4kApiRouter } from './server/routes/community4kApi';
+import { afkApiRouter } from './server/routes/afkApi';
 import { generateSitemapXml, generateSitemapTxt, generateRobotsTxt } from './server/services/sitemapService';
 
 dotenv.config();
@@ -34,6 +35,9 @@ async function startServer() {
 
   // Mount ULTRA+ Community-Powered 4K Discovery API
   app.use('/api/community-4k', community4kApiRouter);
+
+  // Mount ULTRA+ AFK Mode & Community Screensavers API
+  app.use('/api/afk', afkApiRouter);
 
   // Mount ULTRA+ API Routes
   app.use('/api', apiRouter);

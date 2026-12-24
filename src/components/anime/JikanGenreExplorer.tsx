@@ -285,7 +285,7 @@ export const JikanGenreExplorer: React.FC<JikanGenreExplorerProps> = ({ onNaviga
                   active
                     ? isLight
                       ? 'bg-black text-white border-black shadow-sm'
-                      : 'bg-white text-black border-white shadow-[0_0_12px_rgba(255,255,255,0.25)]'
+                      : 'bg-white text-black border-white shadow-sm'
                     : isLight
                     ? 'bg-black/[0.04] hover:bg-black/[0.08] border-black/15 text-black/80'
                     : 'bg-white/[0.05] hover:bg-white/[0.12] border-white/15 text-slate-300'

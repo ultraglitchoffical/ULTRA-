@@ -49,6 +49,7 @@ export class WatchPartyWebRTCService {
   private mediaStates: Map<string, ParticipantMediaState> = new Map();
 
   private audioContext: AudioContext | null = null;
+  private audioSource: MediaStreamAudioSourceNode | null = null;
   private analyser: AnalyserNode | null = null;
   private audioAnimFrame: number | null = null;
 
@@ -484,6 +485,14 @@ export class WatchPartyWebRTCService {
       cancelAnimationFrame(this.audioAnimFrame);
       this.audioAnimFrame = null;
     }
+    try {
+      this.audioSource?.disconnect();
+    } catch {}
+    try {
+      this.analyser?.disconnect();
+    } catch {}
+    this.audioSource = null;
+    this.analyser = null;
     this.updateLocalMediaState(false);
     this.broadcastMediaState(false);
     this.notifyStateChange();
@@ -621,7 +630,19 @@ export class WatchPartyWebRTCService {
         this.audioContext.resume().catch(() => {});
       }
 
+      if (this.audioAnimFrame) {
+        cancelAnimationFrame(this.audioAnimFrame);
+        this.audioAnimFrame = null;
+      }
+      try {
+        this.audioSource?.disconnect();
+      } catch {}
+      try {
+        this.analyser?.disconnect();
+      } catch {}
+
       const source = this.audioContext.createMediaStreamSource(new MediaStream([audioTrack]));
+      this.audioSource = source;
       this.analyser = this.audioContext.createAnalyser();
       this.analyser.fftSize = 64;
       source.connect(this.analyser);
@@ -731,10 +752,18 @@ export class WatchPartyWebRTCService {
       this.audioAnimFrame = null;
     }
 
+    try {
+      this.audioSource?.disconnect();
+    } catch {}
+    try {
+      this.analyser?.disconnect();
+    } catch {}
+    this.audioSource = null;
+    this.analyser = null;
+
     if (this.audioContext) {
       this.audioContext.close().catch(() => {});
       this.audioContext = null;
-      this.analyser = null;
     }
 
     if (this.localStream) {

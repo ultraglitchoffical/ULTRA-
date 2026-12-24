@@ -47,23 +47,36 @@ function readPersistedMemory(): Record<string, TvFocusMemoryEntry> {
   }
 }
 
-function writePersistedMemory(entry: TvFocusMemoryEntry) {
-  if (typeof window === 'undefined') return;
+let pendingPersistTimer: ReturnType<typeof setTimeout> | null = null;
+let pendingPersistSnapshot: Record<string, TvFocusMemoryEntry> | null = null;
+
+function flushPersistedMemory() {
+  pendingPersistTimer = null;
+  if (!pendingPersistSnapshot || typeof window === 'undefined') return;
+  const toSave = pendingPersistSnapshot;
+  pendingPersistSnapshot = null;
   try {
-    const current = readPersistedMemory();
-    current[entry.route] = entry;
-    // Prune oldest entries if exceeding 40 routes
-    const keys = Object.keys(current);
+    const keys = Object.keys(toSave);
     if (keys.length > 40) {
       keys
-        .sort((a, b) => (current[a]?.timestamp || 0) - (current[b]?.timestamp || 0))
+        .sort((a, b) => (toSave[a]?.timestamp || 0) - (toSave[b]?.timestamp || 0))
         .slice(0, keys.length - 40)
-        .forEach((k) => delete current[k]);
+        .forEach((k) => delete toSave[k]);
     }
-    sessionStorage.setItem(FOCUS_MEMORY_STORAGE_KEY, JSON.stringify(current));
+    sessionStorage.setItem(FOCUS_MEMORY_STORAGE_KEY, JSON.stringify(toSave));
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function writePersistedMemory(entry: TvFocusMemoryEntry) {
+  if (typeof window === 'undefined') return;
+  if (!pendingPersistSnapshot) {
+    pendingPersistSnapshot = readPersistedMemory();
+  }
+  pendingPersistSnapshot[entry.route] = entry;
+  if (pendingPersistTimer !== null) return;
+  pendingPersistTimer = setTimeout(flushPersistedMemory, 250);
 }
 
 export function getSavedFocusMemory(route: string): TvFocusMemoryEntry | null {
@@ -223,6 +236,17 @@ function isElementVisibleAndEnabled(el: HTMLElement): boolean {
     Boolean(el.closest('[data-tv-skip="true"]'))
   ) {
     return false;
+  }
+  // Use native checkVisibility when supported to avoid unnecessary getComputedStyle reflows
+  const checkVis = (el as HTMLElement & {
+    checkVisibility?: (opts?: { checkOpacity?: boolean; checkVisibilityCSS?: boolean }) => boolean;
+  }).checkVisibility;
+  if (typeof checkVis === 'function') {
+    if (!checkVis.call(el, { checkOpacity: true, checkVisibilityCSS: true })) {
+      return false;
+    }
+    const rects = el.getClientRects();
+    return rects.length > 0 && rects[0].width > 0 && rects[0].height > 0;
   }
   const rects = el.getClientRects();
   if (rects.length === 0 || rects[0].width === 0 || rects[0].height === 0) {

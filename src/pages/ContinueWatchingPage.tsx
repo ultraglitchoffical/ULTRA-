@@ -174,7 +174,7 @@ export const ContinueWatchingPage: React.FC<{ onNavigate: (path: string) => void
   const isAuthenticatedSync = Boolean(user?.id && activeProfile?.id);
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-6 max-w-6xl mx-auto space-y-6">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-6xl mx-auto space-y-6">
       {/* Header */}
       <header className="flex flex-col md:flex-row md:items-end justify-between gap-4 pb-5 border-b border-white/[0.08]">
         <div className="space-y-1.5">

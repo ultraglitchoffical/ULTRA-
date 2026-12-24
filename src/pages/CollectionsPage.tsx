@@ -294,7 +294,7 @@ export const CollectionsPage: React.FC<CollectionsPageProps> = ({
       : [];
 
     return (
-      <div className="min-h-screen pt-20 pb-24 px-4 sm:px-8 md:px-12 max-w-[1600px] mx-auto space-y-8">
+      <div className="min-h-screen pt-24 sm:pt-28 pb-24 px-4 sm:px-8 md:px-12 max-w-[1600px] mx-auto space-y-8">
         <div data-tv-zone="collections-spotlight-back">
           <button
             type="button"
@@ -395,7 +395,7 @@ export const CollectionsPage: React.FC<CollectionsPageProps> = ({
 
   // Overview Mode (/collections, /explore)
   return (
-    <div className="min-h-screen pt-20 pb-24 bg-transparent overflow-x-hidden">
+    <div className="min-h-screen pt-24 sm:pt-28 pb-24 bg-transparent overflow-x-hidden">
       {/* Editorial Intro Header */}
       <section className="px-4 sm:px-8 md:px-12 max-w-[1600px] mx-auto pt-4 pb-6 space-y-6">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">

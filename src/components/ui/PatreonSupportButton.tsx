@@ -132,15 +132,15 @@ export const PatreonSupportButton: React.FC<PatreonSupportButtonProps> = ({
       onClick={onAfterClick}
       title={`${SUPPORT_COPY.buttonLabel} on Patreon`}
       aria-label={`${SUPPORT_COPY.buttonLabel} on Patreon (opens in a new tab)`}
-      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 transition-all duration-200 motion-reduce:transition-none active:scale-[0.96] motion-reduce:active:scale-100 cursor-pointer backdrop-blur-md shadow-sm focus-visible:outline-none focus-visible:ring-2 ${
+      className={`inline-flex items-center justify-center gap-1.5 h-9 w-9 xl:w-auto xl:px-3 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 transition-colors duration-200 motion-reduce:transition-none active:scale-[0.96] motion-reduce:active:scale-100 cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
         isLight
-          ? 'bg-black/[0.04] hover:bg-black/[0.09] active:bg-black/[0.13] border-black/10 hover:border-black/25 text-black focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-white'
-          : 'bg-white/[0.07] hover:bg-white/[0.15] active:bg-white/[0.2] border-white/15 hover:border-white/30 text-slate-200 hover:text-white focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#060709]'
+          ? 'bg-black/[0.05] hover:bg-black/[0.1] active:bg-black/[0.13] border-black/10 hover:border-black/25 text-black focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-white'
+          : 'bg-white/[0.06] hover:bg-white/[0.14] active:bg-white/[0.2] border-white/10 hover:border-white/25 text-slate-200 hover:text-white focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-[#060709]'
       } ${className}`}
     >
       <PatreonIcon isLight={isLight} className="w-3.5 h-3.5" />
-      <span className="hidden lg:inline">{SUPPORT_COPY.buttonLabel}</span>
-      <span className="lg:hidden">{SUPPORT_COPY.shortButtonLabel}</span>
+      <span className="hidden 2xl:inline">{SUPPORT_COPY.buttonLabel}</span>
+      <span className="hidden xl:inline 2xl:hidden">{SUPPORT_COPY.shortButtonLabel}</span>
     </a>
   );
 };

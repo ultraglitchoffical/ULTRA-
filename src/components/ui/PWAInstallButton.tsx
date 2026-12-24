@@ -144,16 +144,17 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
   return (
     <button
       onClick={openInstallPage}
-      className={`hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs font-bold transition-all shadow-sm active:scale-95 cursor-pointer backdrop-blur-md ${
+      className={`hidden lg:inline-flex items-center justify-center gap-1.5 h-9 w-9 xl:w-auto xl:px-3 rounded-full border text-xs font-bold whitespace-nowrap shrink-0 transition-colors active:scale-95 cursor-pointer ${
         isLight
-          ? 'bg-black/[0.04] hover:bg-black/[0.09] border-black/10 text-black'
-          : 'bg-white/[0.07] hover:bg-white/[0.15] border-white/15 hover:border-white/30 text-slate-200 hover:text-white'
+          ? 'bg-black/[0.05] hover:bg-black/[0.1] border-black/10 text-black'
+          : 'bg-white/[0.06] hover:bg-white/[0.14] border-white/10 hover:border-white/25 text-slate-200 hover:text-white'
       } ${className}`}
       title="Install ULTRA+ App"
       aria-label="Install ULTRA+ App"
     >
-      <Download className={`w-3.5 h-3.5 ${isLight ? 'text-black' : 'text-slate-200'}`} />
-      <span>Install App</span>
+      <Download className={`w-3.5 h-3.5 shrink-0 ${isLight ? 'text-black' : 'text-slate-200'}`} />
+      <span className="hidden xl:inline 2xl:hidden">Install</span>
+      <span className="hidden 2xl:inline">Install App</span>
     </button>
   );
 };

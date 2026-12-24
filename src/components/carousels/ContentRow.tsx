@@ -9,7 +9,7 @@ import { ContinueWatchingCard } from '../cards/ContinueWatchingCard';
 import { useTheme } from '../../context/ThemeContext';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
 import { useAtmosphereActions } from '../../context/HeroAtmosphereContext';
-import { getOptimizedImageUrl } from '../../utils/performance';
+import { getOptimizedImageUrl, useBackdropQuality } from '../../utils/performance';
 
 interface ContentRowProps {
   title: string;
@@ -43,8 +43,21 @@ const ContentRowComponent: React.FC<ContentRowProps> = ({
   isLoadingMore
 }) => {
   const { themeMode } = useTheme();
+  const { resolvedQuality, effectiveProfile, snapshot } = useBackdropQuality();
   const isLight = themeMode === 'white' || themeMode === 'pearl';
-  const validItems = (items || []).filter((item) => Boolean(item && item.id));
+  const validItems = React.useMemo(
+    () => (items || []).filter((item) => Boolean(item && item.id)),
+    [items]
+  );
+
+  const progressListLookup = React.useMemo(() => {
+    if (!progressList || progressList.length === 0) return null;
+    const map = new Map<string, WatchProgress>();
+    for (const p of progressList) {
+      map.set(`${p.type}_${p.tmdbId}`, p);
+    }
+    return map;
+  }, [progressList]);
 
   const {
     containerRef: rowRef,
@@ -56,7 +69,7 @@ const ContentRowComponent: React.FC<ContentRowProps> = ({
     rovingTabIndex: false
   });
 
-  const handleScroll = (direction: 'left' | 'right') => {
+  const handleScroll = React.useCallback((direction: 'left' | 'right') => {
     if (!rowRef.current) return;
     const { scrollLeft, clientWidth } = rowRef.current;
     const scrollAmount = clientWidth * 0.75;
@@ -64,19 +77,20 @@ const ContentRowComponent: React.FC<ContentRowProps> = ({
       left: direction === 'left' ? scrollLeft - scrollAmount : scrollLeft + scrollAmount,
       behavior: 'smooth'
     });
-  };
+  }, [rowRef]);
 
   const { preloadHeroImage } = useAtmosphereActions();
   const hasPreloadedRowRef = React.useRef(false);
 
   const preloadLeadBackdrops = React.useCallback(() => {
     if (hasPreloadedRowRef.current) return;
+    if (effectiveProfile === 'low-resource' || snapshot.saveData) return;
     hasPreloadedRowRef.current = true;
     validItems.slice(0, 4).forEach((item) => {
-      const url = getOptimizedImageUrl(item.backdropPath || item.posterPath || '', 'ambient');
+      const url = getOptimizedImageUrl(item.backdropPath || item.posterPath || '', 'ambient', resolvedQuality);
       if (url) preloadHeroImage(url, 'ambient');
     });
-  }, [validItems, preloadHeroImage]);
+  }, [validItems, preloadHeroImage, resolvedQuality, effectiveProfile, snapshot.saveData]);
 
   if (validItems.length === 0) return null;
 
@@ -124,21 +138,14 @@ const ContentRowComponent: React.FC<ContentRowProps> = ({
       ) : (
         <div className="flex items-end justify-between gap-3 mb-3.5 sm:mb-4">
           <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className={`w-1.5 h-4.5 rounded-full shrink-0 ${
-                isLight
-                  ? 'bg-black'
-                  : 'bg-gradient-to-b from-white to-white shadow-[0_0_8px_rgba(255,255,255,0.6)]'
-              }`} />
-              <h3 className={`text-lg sm:text-xl md:text-2xl font-black tracking-tight truncate ${
-                isLight ? 'text-black' : 'text-white'
-              }`}>
-                {title}
-              </h3>
-            </div>
+            <h3 className={`text-lg sm:text-xl md:text-2xl font-bold tracking-tight truncate ${
+              isLight ? 'text-black' : 'text-white'
+            }`}>
+              {title}
+            </h3>
             {subtitle && (
-              <p className={`text-xs sm:text-sm mt-0.5 ml-3.5 font-normal truncate ${
-                isLight ? 'text-black/75' : 'text-slate-400'
+              <p className={`text-xs sm:text-sm mt-0.5 font-normal truncate ${
+                isLight ? 'text-black/75' : 'text-slate-300'
               }`}>
                 {subtitle}
               </p>
@@ -219,7 +226,7 @@ const ContentRowComponent: React.FC<ContentRowProps> = ({
       >
         {validItems.map((item, index) => {
           const progress =
-            progressList?.find((p) => p.tmdbId === item.id && p.type === item.type) ||
+            progressListLookup?.get(`${item.type}_${item.id}`) ||
             progressMap?.get(item.id);
           return (
             <div

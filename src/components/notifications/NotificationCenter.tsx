@@ -4,6 +4,8 @@ import { Bell, Check, Trash2, X, Info, AlertTriangle, ShieldAlert, Sparkles, Fil
 import { useNotifications } from '../../context/NotificationContext';
 import { SystemNotification } from '../../types/index';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
+import { openTemporaryAdAnnouncement } from '../../hooks/useTemporaryAdCampaign';
+import { TEMPORARY_AD_ANNOUNCEMENT } from '../../config/temporaryAdCampaign';
 
 export const NotificationCenter: React.FC<{
   onNavigate?: (path: string) => void;
@@ -68,6 +70,14 @@ export const NotificationCenter: React.FC<{
 
   const handleActionClick = (notif: SystemNotification) => {
     markAsRead(notif.id);
+    if (
+      notif.id === TEMPORARY_AD_ANNOUNCEMENT.id ||
+      notif.actionLink === TEMPORARY_AD_ANNOUNCEMENT.actionLink
+    ) {
+      openTemporaryAdAnnouncement();
+      setIsOpen(false);
+      return;
+    }
     if (notif.actionLink) {
       if (notif.actionLink.startsWith('/') && onNavigate) {
         onNavigate(notif.actionLink);
@@ -84,12 +94,12 @@ export const NotificationCenter: React.FC<{
         data-tv-group={dataTvGroup}
         data-tv-order={dataTvOrder}
         onClick={() => setIsOpen(!isOpen)}
-        className="relative p-2 rounded-full bg-black/[0.04] hover:bg-black/[0.08] border border-black/10 text-black dark:bg-white/5 dark:hover:bg-white/15 dark:border-white/10 dark:hover:border-white/25 dark:text-slate-300 dark:hover:text-white transition-all cursor-pointer flex items-center justify-center"
+        className="relative w-9 h-9 rounded-full bg-black/[0.05] hover:bg-black/[0.1] border border-black/10 text-black dark:bg-white/[0.06] dark:hover:bg-white/[0.14] dark:border-white/10 dark:hover:border-white/25 dark:text-slate-200 dark:hover:text-white transition-colors shrink-0 cursor-pointer flex items-center justify-center"
         aria-label="Notifications"
       >
         <Bell className="w-4 h-4 text-inherit" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-rose-500 text-[8px] font-extrabold text-white shadow-lg border border-black animate-pulse" data-keep-white="true">
+          <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-4 px-1 items-center justify-center rounded-full bg-rose-600 text-[10px] font-bold text-white border border-black/80" data-keep-white="true">
             {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
@@ -106,7 +116,7 @@ export const NotificationCenter: React.FC<{
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 10, scale: 0.95 }}
             transition={{ duration: 0.2 }}
-            className="absolute right-0 mt-3 w-80 sm:w-96 rounded-2xl bg-white border border-black/10 text-black shadow-2xl dark:bg-[#0B0F17]/95 dark:border-white/15 dark:text-white dark:shadow-black/80 backdrop-blur-2xl overflow-hidden z-50 flex flex-col max-h-[85vh]"
+            className="absolute right-0 mt-2.5 w-80 sm:w-96 rounded-2xl bg-white border border-black/12 text-black shadow-2xl dark:bg-[#0C0E13] dark:border-white/12 dark:text-white dark:shadow-black/80 overflow-hidden z-50 flex flex-col max-h-[85vh]"
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3 border-b border-black/10 bg-black/[0.02] dark:border-white/10 dark:bg-white/[0.02]">
@@ -125,13 +135,13 @@ export const NotificationCenter: React.FC<{
                   <>
                     <button
                       onClick={markAllAsRead}
-                      className="text-[10px] font-bold text-slate-400 hover:text-white uppercase transition-colors cursor-pointer"
+                      className="text-[11px] font-semibold text-slate-300 hover:text-white transition-colors cursor-pointer"
                     >
                       Mark Read
                     </button>
                     <button
                       onClick={clearNotifications}
-                      className="text-[10px] font-bold text-rose-400 hover:text-rose-300 uppercase transition-colors cursor-pointer"
+                      className="text-[11px] font-semibold text-rose-400 hover:text-rose-300 transition-colors cursor-pointer"
                     >
                       Clear
                     </button>
@@ -212,19 +222,19 @@ export const NotificationCenter: React.FC<{
 
                       <div className="flex-1 min-w-0 pr-6">
                         <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-white/10 text-slate-300">
+                          <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">
                             {notif.category || 'system'}
                           </span>
-                          <span className="text-[10px] text-slate-500 font-mono">
-                            {new Date(notif.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <span className="text-[10px] text-slate-400 font-mono">
+                            · {new Date(notif.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                           </span>
                         </div>
 
-                        <h4 className={`text-xs font-bold leading-snug ${!notif.isRead ? 'text-white' : 'text-slate-300'}`}>
+                        <h4 className={`text-xs font-semibold leading-snug ${!notif.isRead ? 'text-white' : 'text-slate-200'}`}>
                           {notif.title}
                         </h4>
 
-                        <p className={`text-[11px] leading-relaxed mt-1 ${!notif.isRead ? 'text-slate-200' : 'text-slate-400'}`}>
+                        <p className={`text-xs leading-relaxed mt-1 ${!notif.isRead ? 'text-slate-200' : 'text-slate-300'}`}>
                           {notif.message}
                         </p>
 

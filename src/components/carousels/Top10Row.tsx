@@ -3,7 +3,7 @@
 
 import React, { useState } from 'react';
 import { motion } from 'motion/react';
-import { ChevronLeft, ChevronRight, Trophy, ArrowRight, Calendar } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Trophy, ArrowRight } from 'lucide-react';
 import { ContentItem } from '../../types/index';
 import { ContentCard } from '../cards/ContentCard';
 import { EASINGS, MOTION_DURATIONS } from '../../utils/motion';
@@ -92,34 +92,27 @@ const Top10RowComponent: React.FC<Top10RowProps> = ({
       {/* Row Header */}
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-3 mb-4">
         <div>
-          {/* Badge & Title */}
-          <div className="flex items-center gap-2.5 mb-1.5 flex-wrap">
-            <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-xs font-black uppercase tracking-wider shadow-sm ${
-              isLight
-                ? 'bg-amber-500/15 border-amber-500/35 text-black'
-                : 'bg-gradient-to-r from-amber-500/20 via-orange-500/20 to-red-500/20 border-amber-500/40 text-amber-400'
+          {/* Unboxed Editorial Kicker */}
+          <div className={`flex items-center gap-2 mb-1 text-xs font-semibold tracking-wide ${
+            isLight ? 'text-black/75' : 'text-slate-300'
+          }`}>
+            <span className={`inline-flex items-center gap-1.5 uppercase tracking-wider font-bold ${
+              isLight ? 'text-amber-700' : 'text-amber-400'
             }`}>
-              <Trophy className={`w-3.5 h-3.5 ${isLight ? 'text-amber-600' : 'text-amber-400'}`} />
+              <Trophy className="w-3.5 h-3.5" />
               <span>Top 10 Today</span>
             </span>
-
-            <span className={`inline-flex items-center gap-1 text-[10px] sm:text-xs font-semibold px-2 py-0.5 rounded-md border ${
-              isLight
-                ? 'text-black bg-black/[0.04] border-black/10'
-                : 'text-slate-400 bg-slate-900/80 border-slate-800'
-            }`}>
-              <Calendar className={`w-3 h-3 ${isLight ? 'text-emerald-700' : 'text-emerald-400'}`} />
-              <span>Updates Every Day</span>
-            </span>
+            <span aria-hidden="true">·</span>
+            <span>Updated daily</span>
           </div>
 
-          <h3 className={`text-xl sm:text-2xl md:text-3xl font-black tracking-tight flex items-center gap-2 ${
+          <h3 className={`text-xl sm:text-2xl md:text-3xl font-bold tracking-tight flex items-center gap-2 ${
             isLight ? 'text-black' : 'text-white'
           }`}>
             Most Watched Across ULTRA+
           </h3>
-          <p className={`text-xs sm:text-sm mt-1 font-normal ${isLight ? 'text-black/75' : 'text-slate-400'}`}>
-            Daily official rankings calculated from global audience plays and trending momentum.
+          <p className={`text-xs sm:text-sm mt-1 font-normal ${isLight ? 'text-black/75' : 'text-slate-300'}`}>
+            Daily rankings based on global audience plays and trending momentum.
           </p>
         </div>
 

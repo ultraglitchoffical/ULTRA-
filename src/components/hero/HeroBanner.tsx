@@ -29,6 +29,9 @@ interface HeroBannerProps {
 export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onActiveChange }) => {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
+  const [isAfkPaused, setIsAfkPaused] = useState<boolean>(() =>
+    typeof document !== 'undefined' && document.documentElement.classList.contains('ultra-afk-active')
+  );
   const autoplayTimer = useRef<ReturnType<typeof setInterval> | null>(null);
   const onActiveChangeRef = useRef(onActiveChange);
   onActiveChangeRef.current = onActiveChange;
@@ -137,7 +140,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
     if (currentItem) {
       const backdropUrl = getOptimizedImageUrl(
         currentItem.backdropPath || currentItem.posterPath || '',
-        'hero',
+        'ambient',
         resolvedQuality
       );
       const posterUrl = getOptimizedImageUrl(currentItem.posterPath || '', 'poster', resolvedQuality);
@@ -182,9 +185,19 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
     preloadHeroImage
   ]);
 
-  // Auto-play interval (paused when hovered, tab hidden, or reducedMotion)
+  // Pause hero autoplay when AFK Mode is active
   useEffect(() => {
-    if (!featured.length || isPaused || isTabHidden || snapshot.reducedMotion) {
+    const onAfkChange = (e: Event) => {
+      const detail = (e as CustomEvent<{ active?: boolean }>).detail;
+      setIsAfkPaused(Boolean(detail?.active));
+    };
+    window.addEventListener('ultra:afk-state-change', onAfkChange);
+    return () => window.removeEventListener('ultra:afk-state-change', onAfkChange);
+  }, []);
+
+  // Auto-play interval (paused when hovered, tab hidden, AFK active, or reducedMotion)
+  useEffect(() => {
+    if (!featured.length || isPaused || isAfkPaused || isTabHidden || snapshot.reducedMotion) {
       if (autoplayTimer.current) {
         clearInterval(autoplayTimer.current);
         autoplayTimer.current = null;
@@ -202,7 +215,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
         autoplayTimer.current = null;
       }
     };
-  }, [featured.length, isPaused, isTabHidden, snapshot.reducedMotion, currentIndex]);
+  }, [featured.length, isPaused, isAfkPaused, isTabHidden, snapshot.reducedMotion]);
 
   if (!currentItem) return null;
 
@@ -306,50 +319,35 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
             transition={{ duration: snapshot.reducedMotion ? 0.08 : 0.24, ease: [0.22, 1, 0.36, 1] }}
             className="max-w-2xl space-y-3 sm:space-y-4"
           >
-            {/* Row: Badges */}
-            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-              {currentItem.personalizedLabel ? (
-                <span className="px-2.5 py-1 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg bg-[var(--accent)] text-[var(--accent-contrast)] shadow-lg">
-                  {currentItem.personalizedLabel}
-                </span>
-              ) : (
-                <span className={`hidden sm:inline-block px-2.5 py-1 text-[10px] sm:text-xs font-bold uppercase tracking-wider rounded-lg backdrop-blur-md border shadow-sm ${
-                  isLight
-                    ? 'bg-white/85 text-black border-black/15'
-                    : 'bg-white/15 text-white border-white/15'
-                }`}>
-                  Featured Spotlight
-                </span>
-              )}
-
-              {/* Type Badge */}
-              <span className={`px-2.5 py-1 text-[10px] sm:text-xs font-extrabold uppercase tracking-widest rounded-lg border backdrop-blur-md shadow-sm ${
-                isLight
-                  ? 'bg-white/85 text-black border-black/15'
-                  : 'bg-black/60 text-slate-200 border-white/15'
-              }`}>
-                {currentItem.type === 'movie' ? 'Movie' : 'TV Series'}
+            {/* Row: Unboxed Editorial Metadata */}
+            <div className={`flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-semibold tracking-wide ${
+              isLight ? 'text-black/80' : 'text-slate-200'
+            }`}>
+              <span className="uppercase tracking-wider font-bold">
+                {currentItem.personalizedLabel || (currentItem.type === 'movie' ? 'Movie' : 'TV Series')}
               </span>
 
-              {/* Certification Badge */}
               {(heroClassification || heroCert) && (
-                <CertificationBadge
-                  classification={heroClassification}
-                  certification={heroCert}
-                  type={currentItem.type}
-                  region={activeAgePolicy.ratingRegion}
-                  showRegion={Boolean(heroClassification?.isFallbackRegion)}
-                  size="xs"
-                />
+                <>
+                  <span aria-hidden="true" className={isLight ? 'text-black/40' : 'text-white/40'}>·</span>
+                  <CertificationBadge
+                    classification={heroClassification}
+                    certification={heroCert}
+                    type={currentItem.type}
+                    region={activeAgePolicy.ratingRegion}
+                    showRegion={Boolean(heroClassification?.isFallbackRegion)}
+                    size="xs"
+                  />
+                </>
               )}
 
-              {/* Match Percentage */}
               {currentItem.rating > 0 && (
-                <span className={`text-xs font-extrabold ${
-                  isLight ? 'text-black' : 'text-emerald-400 drop-shadow-[0_2px_8px_rgba(52,211,153,0.3)]'
-                }`}>
-                  {Math.round(currentItem.rating * 10)}% Match
-                </span>
+                <>
+                  <span aria-hidden="true" className={isLight ? 'text-black/40' : 'text-white/40'}>·</span>
+                  <span className={`font-bold ${isLight ? 'text-emerald-800' : 'text-emerald-400'}`}>
+                    {Math.round(currentItem.rating * 10)}% Match
+                  </span>
+                </>
               )}
             </div>
 
@@ -402,10 +400,10 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
                 <button
                   onClick={() => void handlePlayHero()}
                   data-keep-white={isLight ? 'true' : undefined}
-                  className={`min-h-[44px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-bold shadow-2xl active:scale-95 transition-all cursor-pointer flex items-center justify-center gap-2 ${
+                  className={`min-h-[44px] px-6 sm:px-7 py-2.5 sm:py-3 rounded-full text-xs sm:text-sm font-bold shadow-lg active:scale-95 transition-colors cursor-pointer flex items-center justify-center gap-2 ${
                     isLight
-                      ? 'bg-black text-white hover:bg-neutral-800 shadow-[0_8px_24px_rgba(0,0,0,0.22)]'
-                      : 'bg-white text-black hover:bg-slate-100 shadow-[0_4px_20px_rgba(255,255,255,0.3)]'
+                      ? 'bg-black text-white hover:bg-neutral-800'
+                      : 'bg-white text-black hover:bg-neutral-200'
                   }`}
                 >
                   <Play className="w-4 h-4 fill-current" />
@@ -418,14 +416,14 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
                 onClick={handleToggleMyList}
                 aria-label={isInList ? 'Remove from My List' : 'Add to My List'}
                 title={isInList ? 'In My List (Click to remove)' : 'Add to My List'}
-                className={`w-11 h-11 rounded-full border backdrop-blur-md active:scale-95 transition-all cursor-pointer flex items-center justify-center shrink-0 ${
+                className={`w-11 h-11 rounded-full border backdrop-blur-md active:scale-95 transition-colors cursor-pointer flex items-center justify-center shrink-0 ${
                   isLight
                     ? isInList
-                      ? 'bg-black text-white border-black shadow-md'
-                      : 'bg-white/90 hover:bg-white text-black border-black/15 shadow-sm'
+                      ? 'bg-black text-white border-black'
+                      : 'bg-white/90 hover:bg-white text-black border-black/15'
                     : isInList
-                    ? 'bg-white text-black border-white shadow-[0_0_12px_rgba(255,255,255,0.4)]'
-                    : 'bg-black/40 hover:bg-black/60 text-white border-white/20'
+                    ? 'bg-white text-black border-white'
+                    : 'bg-black/55 hover:bg-black/75 text-white border-white/25'
                 }`}
               >
                 {isInList ? (

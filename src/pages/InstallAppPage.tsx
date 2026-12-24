@@ -564,7 +564,7 @@ export const InstallAppPage: React.FC<InstallAppPageProps> = ({ onNavigate }) =>
 
   return (
     <div
-      className={`min-h-screen pt-20 sm:pt-24 pb-24 px-4 sm:px-6 lg:px-8 ${
+      className={`min-h-screen pt-24 sm:pt-28 pb-24 px-4 sm:px-6 lg:px-8 ${
         isLight ? 'bg-[var(--ultra-bg-primary)] text-black' : 'bg-[#060709] text-white'
       }`}
     >

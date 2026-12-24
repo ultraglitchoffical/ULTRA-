@@ -350,7 +350,7 @@ const ContinueWatchingCardComponent: React.FC<ContinueWatchingCardProps> = ({
 
         <p
           className={`text-[12px] sm:text-[13px] font-normal leading-snug tabular-nums truncate ${
-            isLight ? 'text-black/60' : 'text-white/55'
+            isLight ? 'text-black/75' : 'text-white/75'
           }`}
         >
           {secondaryLine}

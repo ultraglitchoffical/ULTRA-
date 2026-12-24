@@ -70,7 +70,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
 
   if (!activeProfile) {
     return (
-      <div className="min-h-screen pb-24 px-4 sm:px-8 pt-10 max-w-4xl mx-auto space-y-8">
+      <div className="min-h-screen pb-24 px-4 sm:px-8 pt-24 sm:pt-28 max-w-4xl mx-auto space-y-8">
         <div data-tv-zone="profile-guest-banner" className="p-6 sm:p-8 rounded-3xl bg-slate-950/80 border border-white/10 flex flex-col sm:flex-row items-center justify-between gap-6">
           <div className="flex items-center gap-4 text-center sm:text-left">
             <div className="w-14 h-14 rounded-2xl bg-slate-800 flex items-center justify-center text-slate-300 shrink-0">
@@ -199,7 +199,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
   };
 
   return (
-    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-8 max-w-6xl mx-auto space-y-8 animate-in fade-in duration-300">
+    <div className="min-h-screen pb-24 px-4 sm:px-8 md:px-12 pt-24 sm:pt-28 max-w-6xl mx-auto space-y-8 animate-in fade-in duration-300">
       {/* 1. CINEMATIC PROFILE HEADER CARD */}
       <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-slate-950/80 shadow-2xl">
         {/* Header Artwork Canvas */}

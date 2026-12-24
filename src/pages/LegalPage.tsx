@@ -304,7 +304,7 @@ export const LegalPage: React.FC<LegalPageProps> = ({ initialTab }) => {
   }, [currentDoc, searchQuery]);
 
   return (
-    <div className="min-h-screen bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] pt-20 pb-32">
+    <div className="min-h-screen bg-[var(--ultra-bg-primary)] text-[var(--ultra-text-primary)] pt-24 sm:pt-28 pb-32">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
         {/* Institutional Header */}
         <header className="space-y-5 border-b border-[var(--ultra-border-subtle)] pb-7">

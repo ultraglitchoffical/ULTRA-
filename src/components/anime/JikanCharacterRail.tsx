@@ -62,20 +62,13 @@ export const JikanCharacterRail: React.FC<JikanCharacterRailProps> = ({
     >
       <div className="flex items-end justify-between gap-3 mb-3.5 sm:mb-4">
         <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`w-1.5 h-4.5 rounded-full shrink-0 ${
-              isLight
-                ? 'bg-black'
-                : 'bg-gradient-to-b from-white to-white shadow-[0_0_8px_rgba(255,255,255,0.6)]'
-            }`} />
-            <h3 className={`text-lg sm:text-xl md:text-2xl font-black tracking-tight truncate ${
-              isLight ? 'text-black' : 'text-white'
-            }`}>
-              Popular Anime Characters
-            </h3>
-          </div>
-          <p className={`text-xs sm:text-sm mt-0.5 ml-3.5 font-normal truncate ${
-            isLight ? 'text-black/75' : 'text-slate-400'
+          <h3 className={`text-lg sm:text-xl md:text-2xl font-bold tracking-tight truncate ${
+            isLight ? 'text-black' : 'text-white'
+          }`}>
+            Popular Anime Characters
+          </h3>
+          <p className={`text-xs sm:text-sm mt-0.5 font-normal truncate ${
+            isLight ? 'text-black/75' : 'text-slate-300'
           }`}>
             Most favorited characters across MyAnimeList
           </p>
