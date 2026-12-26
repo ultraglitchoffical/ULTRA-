@@ -337,8 +337,8 @@ export const FeroAssistant: React.FC<{ onNavigate?: (path: string) => void }> = 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {msg.recommendations.map((rec, idx) => {
                     const item = rec.item;
-                    const inList = isInMyList(item.id);
-                    const userScore = getUserRating(item.id);
+                    const inList = isInMyList(item.id, item.type);
+                    const userScore = getUserRating(item.id, item.type);
                     const imgSrc = getOptimizedImageUrl(
                       item.backdropPath || item.posterPath,
                       'backdrop',
@@ -428,7 +428,7 @@ export const FeroAssistant: React.FC<{ onNavigate?: (path: string) => void }> = 
 
                               <button
                                 type="button"
-                                onClick={() => (inList ? removeFromMyList(item.id) : addToMyList(item))}
+                                onClick={() => (inList ? removeFromMyList(item.id, item.type) : addToMyList(item))}
                                 className={`min-h-[34px] px-2.5 rounded-lg border text-xs font-medium flex items-center justify-center gap-1 transition-colors cursor-pointer whitespace-nowrap ${
                                   inList
                                     ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400'

@@ -380,7 +380,7 @@ export const WatchQueuePage: React.FC<{ onNavigate: (path: string) => void }> = 
                   </button>
 
                   <button
-                    onClick={() => void removeFromWatchQueue(item.contentId)}
+                    onClick={() => void removeFromWatchQueue(item.contentId, item.type)}
                     title="Remove from queue"
                     aria-label={`Remove ${item.title} from queue`}
                     className="p-2 rounded-xl border border-[var(--ultra-border-subtle)] bg-[var(--ultra-surface-primary)] hover:bg-red-500/10 hover:border-red-500/30 text-[var(--ultra-text-secondary)] hover:text-red-400 transition-all cursor-pointer"

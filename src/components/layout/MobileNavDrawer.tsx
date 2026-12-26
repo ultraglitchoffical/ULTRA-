@@ -37,6 +37,7 @@ import { PatreonSupportButton } from '../ui/PatreonSupportButton';
 import { useAuth } from '../../context/AuthContext';
 import { useModal } from '../../context/ModalContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useSocial } from '../../context/SocialContext';
 import { useArrowNavigation } from '../../hooks/useArrowNavigation';
 
 interface MobileNavDrawerProps {
@@ -138,9 +139,13 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
     { name: 'Settings', path: '/settings', icon: Settings }
   ];
 
+  const { status: socialStatus } = useSocial();
+  const socialIsBeta = !socialStatus || socialStatus.betaActive || !socialStatus.launchApproved;
+
   // Secondary Intelligence & Discovery tools
-  const secondaryIntelligence = [
+  const secondaryIntelligence: { name: string; path: string; icon: any; isFero?: boolean; meta?: string }[] = [
     { name: 'Fero AI Cinema Assistant', path: '/fero', icon: Sparkles, isFero: true },
+    { name: 'Social', path: '/social', icon: Users, meta: socialIsBeta ? 'BETA' : undefined },
     { name: 'Catalog Explorer', path: '/discover', icon: Compass },
     { name: 'Taste Analytics', path: '/taste-analytics', icon: Activity },
     { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
@@ -432,6 +437,10 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                       {link.isFero ? (
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-amber-400 text-black">
                           AI
+                        </span>
+                      ) : link.meta ? (
+                        <span className={`text-[10px] font-semibold tracking-wider uppercase ${isLight ? 'text-black/60' : 'text-zinc-400'}`}>
+                          {link.meta}
                         </span>
                       ) : (
                         <ChevronRight className={`w-4 h-4 ${isLight ? 'text-black/55' : 'text-slate-400'}`} />

@@ -55,7 +55,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
       : currentItem?.id && currentItem.id > 0
       ? currentItem.id
       : undefined;
-  const isInList = resolvedPositiveId ? isInMyList(resolvedPositiveId) : false;
+  const isInList = resolvedPositiveId ? isInMyList(resolvedPositiveId, currentItem.type) : false;
 
   const resolveBridgeItem = async (): Promise<ContentItem | null> => {
     if (!currentItem) return null;
@@ -79,8 +79,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({ items, onNavigate, onAct
       showToast('This MAL title is not matched to TMDB yet for My List sync.', 'info');
       return;
     }
-    if (isInMyList(bridged.id)) {
-      await removeFromMyList(bridged.id);
+    if (isInMyList(bridged.id, bridged.type)) {
+      await removeFromMyList(bridged.id, bridged.type);
     } else {
       await addToMyList(bridged);
     }

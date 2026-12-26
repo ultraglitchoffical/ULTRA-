@@ -1578,8 +1578,8 @@ export const WatchPage: React.FC<WatchPageProps> = ({
 
   const handleToggleMyList = () => {
     if (!item) return;
-    if (isInMyList(item.id)) {
-      removeFromMyList(item.id);
+    if (isInMyList(item.id, item.type)) {
+      removeFromMyList(item.id, item.type);
     } else {
       addToMyList(item);
     }
@@ -1966,27 +1966,27 @@ export const WatchPage: React.FC<WatchPageProps> = ({
                 <button
                   onClick={handleToggleMyList}
                   className={`p-2 rounded-xl border transition-all text-xs font-semibold flex items-center gap-1.5 cursor-pointer ${
-                    isInMyList(item.id)
+                    isInMyList(item.id, item.type)
                       ? 'bg-white/20 border-white/50 text-white'
                       : 'bg-slate-900/80 hover:bg-slate-800 border-slate-700/80 text-slate-300'
                   }`}
-                  title={isInMyList(item.id) ? 'Remove from Watchlist' : 'Add to Watchlist'}
+                  title={isInMyList(item.id, item.type) ? 'Remove from Watchlist' : 'Add to Watchlist'}
                 >
-                  {isInMyList(item.id) ? <BookmarkCheck className="w-4 h-4 text-white" /> : <Bookmark className="w-4 h-4" />}
-                  <span className="hidden sm:inline">{isInMyList(item.id) ? 'In List' : 'Watchlist'}</span>
+                  {isInMyList(item.id, item.type) ? <BookmarkCheck className="w-4 h-4 text-white" /> : <Bookmark className="w-4 h-4" />}
+                  <span className="hidden sm:inline">{isInMyList(item.id, item.type) ? 'In List' : 'Watchlist'}</span>
                 </button>
 
                 {/* Favorite Toggle */}
                 <button
                   onClick={handleToggleFavorite}
                   className={`p-2 rounded-xl border transition-all cursor-pointer ${
-                    isFavorite(item.id)
+                    isFavorite(item.id, item.type)
                       ? 'bg-rose-500/20 border-rose-500/50 text-white'
                       : 'bg-slate-900/80 hover:bg-slate-800 border-slate-700/80 text-slate-300'
                   }`}
-                  title={isFavorite(item.id) ? 'Favorited' : 'Add to Favorites'}
+                  title={isFavorite(item.id, item.type) ? 'Favorited' : 'Add to Favorites'}
                 >
-                  <Heart className={`w-4 h-4 ${isFavorite(item.id) ? 'fill-rose-500 text-rose-500' : ''}`} />
+                  <Heart className={`w-4 h-4 ${isFavorite(item.id, item.type) ? 'fill-rose-500 text-rose-500' : ''}`} />
                 </button>
 
                 {/* Share Button */}

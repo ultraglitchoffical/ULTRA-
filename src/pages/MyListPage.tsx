@@ -139,7 +139,7 @@ export const MyListPage: React.FC<{ onNavigate: (path: string) => void }> = ({ o
               <button
                 onClick={(e) => {
                   e.stopPropagation();
-                  removeFromMyList(item.id);
+                  removeFromMyList(item.id, item.type);
                 }}
                 tabIndex={isTvMode ? -1 : gridNav.getItemTabIndex(index)}
                 data-tv-skip={isTvMode ? 'true' : undefined}

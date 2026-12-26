@@ -642,10 +642,15 @@ export const api = {
       body: JSON.stringify({ item, profileId })
     }),
 
-  removeFromMyList: (contentId: number, profileId?: string) =>
-    fetchJson<{ removed: boolean }>(`/api/user/mylist/${contentId}${profileId ? `?profileId=${profileId}` : ''}`, {
+  removeFromMyList: (contentId: number, profileId?: string, type?: 'movie' | 'tv') => {
+    const params = new URLSearchParams();
+    if (profileId) params.set('profileId', profileId);
+    if (type) params.set('type', type);
+    const qs = params.toString();
+    return fetchJson<{ removed: boolean }>(`/api/user/mylist/${contentId}${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
-    }),
+    });
+  },
 
   // Favorites
   getFavorites: (profileId?: string) =>
@@ -710,10 +715,15 @@ export const api = {
       body: JSON.stringify({ rating, profileId })
     }),
 
-  deleteRating: (contentId: number, profileId?: string) =>
-    fetchJson<{ deleted: boolean }>(`/api/user/ratings/${contentId}${profileId ? `?profileId=${profileId}` : ''}`, {
+  deleteRating: (contentId: number, profileId?: string, type?: 'movie' | 'tv') => {
+    const params = new URLSearchParams();
+    if (profileId) params.set('profileId', profileId);
+    if (type) params.set('type', type);
+    const qs = params.toString();
+    return fetchJson<{ deleted: boolean }>(`/api/user/ratings/${contentId}${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
-    }),
+    });
+  },
 
   // Not Interested
   getNotInterested: (profileId?: string) =>
@@ -725,10 +735,15 @@ export const api = {
       body: JSON.stringify({ item, profileId })
     }),
 
-  removeNotInterested: (contentId: number, profileId?: string) =>
-    fetchJson<{ removed: boolean }>(`/api/user/not-interested/${contentId}${profileId ? `?profileId=${profileId}` : ''}`, {
+  removeNotInterested: (contentId: number, profileId?: string, type?: 'movie' | 'tv') => {
+    const params = new URLSearchParams();
+    if (profileId) params.set('profileId', profileId);
+    if (type) params.set('type', type);
+    const qs = params.toString();
+    return fetchJson<{ removed: boolean }>(`/api/user/not-interested/${contentId}${qs ? `?${qs}` : ''}`, {
       method: 'DELETE'
-    }),
+    });
+  },
 
   // Personalization Settings & IMDb Import
   getPersonalizationSettings: (profileId?: string) =>

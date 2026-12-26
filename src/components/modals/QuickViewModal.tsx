@@ -162,10 +162,10 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
     parentalOverrideValid: Boolean(overrideToken)
   });
 
-  const inList = isInMyList(quickViewItem.id);
-  const fav = isFavorite(quickViewItem.id);
-  const userScore = getUserRating(quickViewItem.id);
-  const notInt = isNotInterested(quickViewItem.id);
+  const inList = isInMyList(quickViewItem.id, quickViewItem.type);
+  const fav = isFavorite(quickViewItem.id, quickViewItem.type);
+  const userScore = getUserRating(quickViewItem.id, quickViewItem.type);
+  const notInt = isNotInterested(quickViewItem.id, quickViewItem.type);
   const matchResult = scoreContentForUser(quickViewItem, tasteProfile);
 
   const handlePlay = () => {
@@ -455,7 +455,7 @@ export const QuickViewModal: React.FC<{ onNavigate: (path: string) => void }> = 
               )}
 
               <button
-                onClick={() => (inList ? removeFromMyList(quickViewItem.id) : addToMyList(quickViewItem))}
+                onClick={() => (inList ? removeFromMyList(quickViewItem.id, quickViewItem.type) : addToMyList(quickViewItem))}
                 className={`p-2.5 rounded-xl border text-sm transition-all active:scale-[0.95] cursor-pointer ${
                   inList
                     ? 'bg-white/25 border-white/60 text-white'

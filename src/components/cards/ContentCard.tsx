@@ -54,9 +54,9 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
   const [imageError, setImageError] = useState(false);
 
   const resolvedPositiveId = item.tmdbId && item.tmdbId > 0 ? item.tmdbId : item.id > 0 ? item.id : undefined;
-  const inList = resolvedPositiveId ? isInMyList(resolvedPositiveId) : false;
+  const inList = resolvedPositiveId ? isInMyList(resolvedPositiveId, item.type) : false;
   const inQueue = resolvedPositiveId ? isInWatchQueue(resolvedPositiveId, item.type) : false;
-  const fav = resolvedPositiveId ? isFavorite(resolvedPositiveId) : false;
+  const fav = resolvedPositiveId ? isFavorite(resolvedPositiveId, item.type) : false;
 
   const isEpisodeCard = variant === 'continueWatching' && item.type === 'tv';
   const liveScore = useTmdbScore(resolvedPositiveId, item.type, item.rating, item.voteCount);
@@ -244,8 +244,8 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       showToast('This MAL title is not matched to TMDB yet for My List sync.', 'info');
       return;
     }
-    if (isInMyList(bridged.id)) {
-      removeFromMyList(bridged.id);
+    if (isInMyList(bridged.id, bridged.type)) {
+      removeFromMyList(bridged.id, bridged.type);
     } else {
       addToMyList(bridged);
     }
@@ -269,7 +269,7 @@ const ContentCardComponent: React.FC<ContentCardProps> = ({
       return;
     }
     if (isInWatchQueue(bridged.id, bridged.type)) {
-      removeFromWatchQueue(bridged.id);
+      removeFromWatchQueue(bridged.id, bridged.type);
     } else {
       addToWatchQueue(bridged);
     }

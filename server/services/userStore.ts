@@ -299,15 +299,16 @@ class UserStore {
       updatedAt: new Date().toISOString()
     });
 
-    // Add to watch history
+    // Add to watch history (distinguish movie vs tv and handle nullable episode fields)
     const existingHistIdx = state.watchHistory.findIndex((h) =>
       h.contentId === progress.tmdbId &&
-      h.seasonNumber === progress.seasonNumber &&
-      h.episodeNumber === progress.episodeNumber
+      h.type === progress.type &&
+      (h.seasonNumber ?? null) === (progress.seasonNumber ?? null) &&
+      (h.episodeNumber ?? null) === (progress.episodeNumber ?? null)
     );
 
     const historyItem: WatchHistoryItem = {
-      id: `hist_${Date.now()}`,
+      id: `hist_${progress.type}_${progress.tmdbId}_${Date.now()}`,
       contentId: progress.tmdbId,
       type: progress.type,
       title: progress.title,
@@ -369,34 +370,36 @@ class UserStore {
     return [...state.myList];
   }
 
-  isInMyList(contentId: number, profileId?: string): boolean {
+  isInMyList(contentId: number, profileId?: string, type?: 'movie' | 'tv'): boolean {
     const state = this.getProfileState(profileId);
     if (!state) return false;
-    return state.myList.some((item) => item && item.contentId === contentId);
+    return state.myList.some((item) => item && item.contentId === contentId && (!type || item.type === type));
   }
 
   addToMyList(item: Omit<MyListItem, 'id' | 'addedAt'>, profileId?: string): MyListItem | null {
     const state = this.getProfileState(profileId);
     if (!state) return null;
 
-    const existing = state.myList.find((i) => i && i.contentId === item.contentId);
+    const existing = state.myList.find((i) => i && i.contentId === item.contentId && i.type === item.type);
     if (existing) return existing;
 
     const newItem: MyListItem = {
       ...item,
-      id: `list_${item.contentId}_${Date.now()}`,
+      id: `list_${item.type}_${item.contentId}_${Date.now()}`,
       addedAt: new Date().toISOString()
     };
     state.myList.unshift(newItem);
     return newItem;
   }
 
-  removeFromMyList(contentId: number, profileId?: string): boolean {
+  removeFromMyList(contentId: number, profileId?: string, type?: 'movie' | 'tv'): boolean {
     const state = this.getProfileState(profileId);
     if (!state) return false;
 
     const initLen = state.myList.length;
-    state.myList = state.myList.filter((item) => item && item.contentId !== contentId);
+    state.myList = state.myList.filter(
+      (item) => item && !(item.contentId === contentId && (!type || item.type === type))
+    );
     return state.myList.length < initLen;
   }
 
@@ -407,24 +410,24 @@ class UserStore {
     return [...state.favorites].filter((f) => f && f.contentId);
   }
 
-  isFavorite(contentId: number, profileId?: string): boolean {
+  isFavorite(contentId: number, profileId?: string, type?: 'movie' | 'tv'): boolean {
     const state = this.getProfileState(profileId);
     if (!state) return false;
-    return state.favorites.some((item) => item && item.contentId === contentId);
+    return state.favorites.some((item) => item && item.contentId === contentId && (!type || item.type === type));
   }
 
   toggleFavorite(item: Omit<FavoriteItem, 'id' | 'addedAt'>, profileId?: string): { isFavorite: boolean; item?: FavoriteItem } {
     const state = this.getProfileState(profileId);
     if (!state) return { isFavorite: false };
 
-    const idx = state.favorites.findIndex((i) => i && i.contentId === item.contentId);
+    const idx = state.favorites.findIndex((i) => i && i.contentId === item.contentId && i.type === item.type);
     if (idx >= 0) {
       state.favorites.splice(idx, 1);
       return { isFavorite: false };
     } else {
       const fav: FavoriteItem = {
         ...item,
-        id: `fav_${item.contentId}_${Date.now()}`,
+        id: `fav_${item.type}_${item.contentId}_${Date.now()}`,
         addedAt: new Date().toISOString()
       };
       state.favorites.unshift(fav);
@@ -506,16 +509,20 @@ class UserStore {
     if (!state) throw new Error('No active profile found.');
 
     // Replace if already rated or add new
-    state.ratings = state.ratings.filter((r) => r.contentId !== ratingItem.contentId);
+    state.ratings = state.ratings.filter(
+      (r) => !(r.contentId === ratingItem.contentId && r.type === ratingItem.type)
+    );
     state.ratings.unshift(ratingItem);
     return ratingItem;
   }
 
-  deleteRating(contentId: number, profileId?: string): boolean {
+  deleteRating(contentId: number, profileId?: string, type?: 'movie' | 'tv'): boolean {
     const state = this.getProfileState(profileId);
     if (!state) return false;
     const initLen = state.ratings.length;
-    state.ratings = state.ratings.filter((r) => r.contentId !== contentId);
+    state.ratings = state.ratings.filter(
+      (r) => !(r.contentId === contentId && (!type || r.type === type))
+    );
     return state.ratings.length < initLen;
   }
 
@@ -530,16 +537,20 @@ class UserStore {
     const state = this.getProfileState(profileId);
     if (!state) throw new Error('No active profile found.');
 
-    state.notInterested = state.notInterested.filter((n) => n.contentId !== item.contentId);
+    state.notInterested = state.notInterested.filter(
+      (n) => !(n.contentId === item.contentId && n.type === item.type)
+    );
     state.notInterested.unshift(item);
     return item;
   }
 
-  removeNotInterested(contentId: number, profileId?: string): boolean {
+  removeNotInterested(contentId: number, profileId?: string, type?: 'movie' | 'tv'): boolean {
     const state = this.getProfileState(profileId);
     if (!state) return false;
     const initLen = state.notInterested.length;
-    state.notInterested = state.notInterested.filter((n) => n.contentId !== contentId);
+    state.notInterested = state.notInterested.filter(
+      (n) => !(n.contentId === contentId && (!type || n.type === type))
+    );
     return state.notInterested.length < initLen;
   }
 
@@ -553,22 +564,27 @@ class UserStore {
     // Also ingest valid ratings
     const ratingsToIngest = summary.items
       .filter((i) => i.userRating !== undefined && i.matchedTmdbItem)
-      .map((i) => ({
-        id: `imdb_${i.imdbId || i.matchedTmdbItem!.id}_${Date.now()}`,
-        contentId: i.matchedTmdbItem!.id,
-        type: i.matchedTmdbItem!.type || 'movie',
-        title: i.matchedTmdbItem!.title,
-        posterPath: i.matchedTmdbItem!.posterPath,
-        backdropPath: i.matchedTmdbItem!.backdropPath,
-        releaseDate: i.matchedTmdbItem!.releaseDate,
-        rating: i.userRating!,
-        genres: i.matchedTmdbItem!.genres,
-        ratedAt: i.dateRated || new Date().toISOString(),
-        source: 'imdb_import' as const
-      }));
+      .map((i) => {
+        const matchedType = i.matchedTmdbItem!.type || 'movie';
+        return {
+          id: `imdb_${i.imdbId || `${matchedType}_${i.matchedTmdbItem!.id}`}_${Date.now()}`,
+          contentId: i.matchedTmdbItem!.id,
+          type: matchedType,
+          title: i.matchedTmdbItem!.title,
+          posterPath: i.matchedTmdbItem!.posterPath,
+          backdropPath: i.matchedTmdbItem!.backdropPath,
+          releaseDate: i.matchedTmdbItem!.releaseDate,
+          rating: i.userRating!,
+          genres: i.matchedTmdbItem!.genres,
+          ratedAt: i.dateRated || new Date().toISOString(),
+          source: 'imdb_import' as const
+        };
+      });
 
     for (const r of ratingsToIngest) {
-      state.ratings = state.ratings.filter((existing) => existing.contentId !== r.contentId);
+      state.ratings = state.ratings.filter(
+        (existing) => !(existing.contentId === r.contentId && existing.type === r.type)
+      );
       state.ratings.unshift(r);
     }
   }

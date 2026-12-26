@@ -4,6 +4,7 @@
 import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
 import { ToastProvider } from './context/ToastContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { SocialProvider } from './context/SocialContext';
 import { NotificationProvider, useNotifications } from './context/NotificationContext';
 import { UserDataProvider, useUserData } from './context/UserDataContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -87,6 +88,7 @@ const FranchiseTrackerPage = lazy(() => import('./pages/FranchiseTrackerPage').t
 const ScreensaverPage = lazy(() => import('./pages/ScreensaverPage').then(m => ({ default: m.ScreensaverPage })));
 const InstallAppPage = lazy(() => import('./pages/InstallAppPage').then(m => ({ default: m.InstallAppPage })));
 const CollectionsPage = lazy(() => import('./pages/CollectionsPage').then(m => ({ default: m.CollectionsPage })));
+const SocialPage = lazy(() => import('./pages/SocialPage').then(m => ({ default: m.SocialPage })));
 const AnimeDiagnosticsPage = import.meta.env.DEV
   ? lazy(() => import('./pages/AnimeDiagnosticsPage').then(m => ({ default: m.AnimeDiagnosticsPage })))
   : null;
@@ -746,6 +748,9 @@ export function AppContent() {
       case '/whos-watching':
         return <WhosWatchingPage onNavigate={navigate} />;
       default:
+        if (currentRoute === '/social' || currentRoute.startsWith('/social/') || currentRoute.startsWith('/social?')) {
+          return <SocialPage route={currentRoute} onNavigate={navigate} />;
+        }
         return <HomePage onNavigate={navigate} />;
     }
   };
@@ -916,6 +921,7 @@ export function App() {
     <ToastProvider>
       <NotificationProvider>
         <AuthProvider>
+        <SocialProvider>
         <UserDataProvider>
           <ThemeProvider>
             <ModalProvider>
@@ -927,6 +933,7 @@ export function App() {
             </ModalProvider>
           </ThemeProvider>
         </UserDataProvider>
+        </SocialProvider>
         </AuthProvider>
       </NotificationProvider>
     </ToastProvider>

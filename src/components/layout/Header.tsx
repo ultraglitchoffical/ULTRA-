@@ -33,11 +33,13 @@ import {
   MonitorPlay,
   Play,
   Popcorn,
-  Layers
+  Layers,
+  X
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useModal } from '../../context/ModalContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useSocial } from '../../context/SocialContext';
 import { useLanguage } from '../../hooks/useLanguage';
 import { LanguageSelectorModal } from '../ui/LanguageSelectorModal';
 import { SUPPORTED_LANGUAGES } from '../../data/languagesData';
@@ -75,6 +77,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
   const { openPinModal } = useModal();
   const { themeMode } = useTheme();
   const isLight = themeMode === 'white' || themeMode === 'pearl';
+  const { status: socialStatus, announcementDismissed, dismissAnnouncement } = useSocial();
   const { currentLanguage, changeLanguage } = useLanguage();
   const [isScrolled, setIsScrolled] = useState(false);
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -101,7 +104,7 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
 
   const moreMenuArrow = useArrowNavigation<HTMLDivElement>({
     orientation: 'vertical',
-    itemCount: 10,
+    itemCount: 12,
     loop: true,
     autoFocus: moreDropdownOpen,
     onEscape: () => setMoreDropdownOpen(false)
@@ -177,6 +180,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
     { name: 'Anime', path: '/anime', order: 4 }
   ];
 
+  const socialIsBeta = !socialStatus || socialStatus.betaActive || !socialStatus.launchApproved;
+
   const secondaryNavLinks = [
     { name: 'Browse by Provider', path: '/browse-providers', icon: Compass },
     { name: 'Genres', path: '/genres', icon: Grid },
@@ -188,7 +193,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
     { name: 'Watch Queue', path: '/queue', icon: ListOrdered },
     { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
     { name: 'Taste Analytics', path: '/taste-analytics', icon: Activity },
-    { name: 'Year in ULTRA+', path: '/year-in-review', icon: Trophy }
+    { name: 'Year in ULTRA+', path: '/year-in-review', icon: Trophy },
+    { name: 'Social', path: '/social', icon: Users, meta: socialIsBeta ? 'BETA' : undefined }
   ];
 
   const activeSecondaryLink = secondaryNavLinks.find(
@@ -295,6 +301,37 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
               className="underline ml-2 hover:text-neutral-700 cursor-pointer font-extrabold whitespace-nowrap"
             >
               Exit Kids Mode
+            </button>
+          </div>
+        )}
+
+        {/* ULTRA+ Social Launch Announcement — strictly shown ONLY when server confirms approved & live */}
+        {!isKidsMode && socialStatus?.isLiveAnnouncementActive && !announcementDismissed && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`w-full text-xs py-2 px-4 flex items-center justify-center gap-3 border-b ${
+              isLight
+                ? 'bg-neutral-950 text-white border-black/20'
+                : 'bg-zinc-900 text-zinc-100 border-white/15'
+            }`}
+          >
+            <Users className="w-3.5 h-3.5 shrink-0 opacity-85" />
+            <span className="font-medium text-center leading-snug">
+              {socialStatus.announcementText}
+            </span>
+            <button
+              onClick={() => onNavigate('/social')}
+              className="underline font-semibold whitespace-nowrap hover:opacity-80 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white rounded-sm"
+            >
+              Open Social
+            </button>
+            <button
+              onClick={dismissAnnouncement}
+              aria-label="Dismiss announcement"
+              className="p-1 rounded hover:bg-white/10 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white shrink-0"
+            >
+              <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
@@ -463,6 +500,15 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                               <Icon className={`w-3.5 h-3.5 ${isLight ? 'text-black' : 'text-white'}`} />
                               <span>{link.name}</span>
                             </div>
+                            {'meta' in link && link.meta && (
+                              <span
+                                className={`text-[10px] font-semibold tracking-wider uppercase ${
+                                  isLight ? 'text-black/60' : 'text-zinc-400'
+                                }`}
+                              >
+                                {link.meta}
+                              </span>
+                            )}
                           </button>
                         );
                       })}

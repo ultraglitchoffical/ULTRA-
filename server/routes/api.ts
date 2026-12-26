@@ -1054,7 +1054,12 @@ apiRouter.post('/user/mylist', (req: Request, res: Response) => {
 apiRouter.delete('/user/mylist/:contentId', (req: Request, res: Response) => {
   const contentId = parseInt(req.params.contentId, 10);
   const profileId = req.query.profileId as string;
-  const removed = userStore.removeFromMyList(contentId, profileId);
+  const rawType = req.query.type;
+  if (rawType !== undefined && rawType !== 'movie' && rawType !== 'tv') {
+    return sendError(res, 400, 'INVALID_TYPE', 'type must be "movie" or "tv"');
+  }
+  const type = rawType === 'movie' || rawType === 'tv' ? rawType : undefined;
+  const removed = userStore.removeFromMyList(contentId, profileId, type);
   return sendSuccess(res, { removed });
 });
 
@@ -1145,7 +1150,12 @@ apiRouter.post('/user/ratings', (req: Request, res: Response) => {
 apiRouter.delete('/user/ratings/:contentId', (req: Request, res: Response) => {
   const contentId = parseInt(req.params.contentId, 10);
   const profileId = req.query.profileId as string;
-  const deleted = userStore.deleteRating(contentId, profileId);
+  const rawType = req.query.type;
+  if (rawType !== undefined && rawType !== 'movie' && rawType !== 'tv') {
+    return sendError(res, 400, 'INVALID_TYPE', 'type must be "movie" or "tv"');
+  }
+  const type = rawType === 'movie' || rawType === 'tv' ? rawType : undefined;
+  const deleted = userStore.deleteRating(contentId, profileId, type);
   return sendSuccess(res, { deleted });
 });
 
@@ -1167,7 +1177,12 @@ apiRouter.post('/user/not-interested', (req: Request, res: Response) => {
 apiRouter.delete('/user/not-interested/:contentId', (req: Request, res: Response) => {
   const contentId = parseInt(req.params.contentId, 10);
   const profileId = req.query.profileId as string;
-  const removed = userStore.removeNotInterested(contentId, profileId);
+  const rawType = req.query.type;
+  if (rawType !== undefined && rawType !== 'movie' && rawType !== 'tv') {
+    return sendError(res, 400, 'INVALID_TYPE', 'type must be "movie" or "tv"');
+  }
+  const type = rawType === 'movie' || rawType === 'tv' ? rawType : undefined;
+  const removed = userStore.removeNotInterested(contentId, profileId, type);
   return sendSuccess(res, { removed });
 });
 

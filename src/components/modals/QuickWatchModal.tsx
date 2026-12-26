@@ -191,8 +191,8 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
     ? scoreContentForUser(candidate, tasteProfile)
     : { matchScore: 85, reasons: [] };
 
-  const inList = candidate ? isInMyList(candidate.id) : false;
-  const inQueue = candidate ? isInWatchQueue(candidate.id) : false;
+  const inList = candidate ? isInMyList(candidate.id, candidate.type) : false;
+  const inQueue = candidate ? isInWatchQueue(candidate.id, candidate.type) : false;
 
   const handlePlay = () => {
     if (!candidate) return;
@@ -209,7 +209,7 @@ export const QuickWatchModal: React.FC<QuickWatchModalProps> = ({
   const handleMyListToggle = () => {
     if (!candidate) return;
     if (inList) {
-      removeFromMyList(candidate.id);
+      removeFromMyList(candidate.id, candidate.type);
       showToast(`Removed "${candidate.title}" from My List`, 'info');
     } else {
       addToMyList(candidate);

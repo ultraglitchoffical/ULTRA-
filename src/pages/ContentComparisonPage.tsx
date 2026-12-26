@@ -215,7 +215,7 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
             const releaseYear = item.releaseDate ? new Date(item.releaseDate).getFullYear() : item.year;
             const matchInfo =
               tasteProfile.totalSignalsCount > 0 ? scoreContentForUser(item, tasteProfile) : null;
-            const inList = isInMyList(item.id);
+            const inList = isInMyList(item.id, item.type);
             const inQueue = isInWatchQueue(item.id, item.type);
 
             return (
@@ -330,7 +330,7 @@ export const ContentComparisonPage: React.FC<{ onNavigate: (path: string) => voi
                     <button
                       onClick={() => {
                         if (inList) {
-                          void removeFromMyList(item.id);
+                          void removeFromMyList(item.id, item.type);
                         } else {
                           void addToMyList(item);
                           showToast(`Added "${item.title}" to My List.`, 'success');

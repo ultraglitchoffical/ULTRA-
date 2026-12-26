@@ -725,9 +725,9 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
     );
   }
 
-  const inList = isInMyList(item.id);
+  const inList = isInMyList(item.id, type);
   const inQueue = isInWatchQueue(item.id, type);
-  const fav = isFavorite(item.id);
+  const fav = isFavorite(item.id, type);
   const backdropUrl = getOptimizedImageUrl(item.backdropPath || '', 'hero', resolvedQuality);
   const posterUrl = getOptimizedImageUrl(item.posterPath || '', 'poster', resolvedQuality);
 
@@ -1110,7 +1110,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
             {/* ACTIONS directly beneath description so there is no empty gap */}
             <div data-tv-zone="detail-actions" className="flex items-center gap-2.5 sm:gap-3 flex-wrap pt-2">
               <button
-                onClick={() => (inList ? removeFromMyList(item.id) : addToMyList(contentItem))}
+                onClick={() => (inList ? removeFromMyList(item.id, type) : addToMyList(contentItem))}
                 className={`min-h-[42px] px-4 sm:px-5 py-2 rounded-full border text-xs sm:text-sm font-semibold flex items-center gap-2 transition-all cursor-pointer active:scale-95 shrink-0 ${
                   inList
                     ? 'bg-white text-black border-white'
@@ -1124,7 +1124,7 @@ export const ContentDetailPage: React.FC<ContentDetailPageProps> = ({ id, type, 
               <button
                 onClick={() => {
                   if (inQueue) {
-                    void removeFromWatchQueue(item.id);
+                    void removeFromWatchQueue(item.id, type);
                     showToast(`Removed "${item.title}" from Watch Queue.`, 'info');
                   } else {
                     void addToWatchQueue(contentItem);

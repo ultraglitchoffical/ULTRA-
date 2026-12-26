@@ -1736,18 +1736,18 @@ export const FeroPage: React.FC<{ onNavigate: (path: string) => void }> = ({ onN
                                       resolvedQuality={resolvedQuality}
                                       isLight={isLight}
                                       ratingRegion={activeAgePolicy.ratingRegion}
-                                      inList={isInMyList(item.id)}
+                                      inList={isInMyList(item.id, item.type)}
                                       inQueue={isInWatchQueue(item.id, item.type)}
                                       isStreaming={isStreaming}
                                       onNavigate={onNavigate}
                                       onToggleList={() =>
-                                        isInMyList(item.id)
-                                          ? removeFromMyList(item.id)
+                                        isInMyList(item.id, item.type)
+                                          ? removeFromMyList(item.id, item.type)
                                           : addToMyList(item)
                                       }
                                       onToggleQueue={() =>
                                         isInWatchQueue(item.id, item.type)
-                                          ? removeFromWatchQueue(item.id)
+                                          ? removeFromWatchQueue(item.id, item.type)
                                           : addToWatchQueue(item)
                                       }
                                       onAskSimilar={() =>

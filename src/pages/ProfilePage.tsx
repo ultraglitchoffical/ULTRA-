@@ -501,7 +501,7 @@ export const ProfilePage: React.FC<{ onNavigate: (path: string) => void }> = ({ 
                         <span>{item.rating}/10</span>
                       </span>
                       <button
-                        onClick={() => deleteRating(item.contentId)}
+                        onClick={() => deleteRating(item.contentId, item.type)}
                         className="text-slate-500 hover:text-red-400 p-1 transition-colors"
                         title="Delete Rating"
                       >

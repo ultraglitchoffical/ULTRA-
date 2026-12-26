@@ -62,24 +62,24 @@ interface UserDataContextType {
   imdbImports: ImdbImportSummary[];
   preferences: UserPreferences;
   isLoading: boolean;
-  isInMyList: (contentId: number) => boolean;
-  isFavorite: (contentId: number) => boolean;
-  isNotInterested: (contentId: number) => boolean;
+  isInMyList: (contentId: number, type: 'movie' | 'tv') => boolean;
+  isFavorite: (contentId: number, type: 'movie' | 'tv') => boolean;
+  isNotInterested: (contentId: number, type: 'movie' | 'tv') => boolean;
   isInWatchQueue: (contentId: number, type?: 'movie' | 'tv') => boolean;
-  getUserRating: (contentId: number) => number | undefined;
+  getUserRating: (contentId: number, type: 'movie' | 'tv') => number | undefined;
   getTitleProgress: (tmdbId: number, type: 'movie' | 'tv') => TitleResumeAction;
   getEpisodeProgress: (tmdbId: number, seasonNumber: number, episodeNumber: number) => WatchProgress | null;
   addToMyList: (item: ContentItem) => Promise<void>;
-  removeFromMyList: (contentId: number) => Promise<void>;
+  removeFromMyList: (contentId: number, type: 'movie' | 'tv') => Promise<void>;
   addToWatchQueue: (item: ContentItem) => Promise<void>;
-  removeFromWatchQueue: (contentId: number) => Promise<void>;
+  removeFromWatchQueue: (contentId: number, type: 'movie' | 'tv') => Promise<void>;
   reorderWatchQueue: (sourceIndex: number, destinationIndex: number) => Promise<void>;
   clearWatchQueue: () => Promise<void>;
   toggleFavorite: (item: ContentItem) => Promise<void>;
   rateContent: (item: ContentItem, rating: number) => Promise<void>;
-  deleteRating: (contentId: number) => Promise<void>;
+  deleteRating: (contentId: number, type: 'movie' | 'tv') => Promise<void>;
   markNotInterested: (item: ContentItem) => Promise<void>;
-  removeNotInterested: (contentId: number) => Promise<void>;
+  removeNotInterested: (contentId: number, type: 'movie' | 'tv') => Promise<void>;
   addSearchQuery: (query: string) => void;
   clearSearchHistory: () => void;
   saveProgress: (progress: WatchProgress) => Promise<void>;
@@ -817,7 +817,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const addToWatchQueue = useCallback(
     async (item: ContentItem) => {
       const tempItem: WatchQueueItem = {
-        id: `queue_${item.id}_${Date.now()}`,
+        id: `queue_${item.type}_${item.id}_${Date.now()}`,
         contentId: item.id,
         type: item.type,
         title: item.title,
@@ -878,15 +878,17 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   );
 
   const removeFromWatchQueue = useCallback(
-    async (contentId: number) => {
+    async (contentId: number, type: 'movie' | 'tv') => {
       setWatchQueue((prev) => {
-        const updated = prev.filter((i) => i && i.contentId !== contentId);
+        const updated = prev.filter((i) => i && !(i.contentId === contentId && i.type === type));
         if (!profileId) {
           localStorage.setItem('ultrastream_guest_watchqueue', JSON.stringify(updated));
         } else if (user?.id) {
           localFallbackStore.setItems('watch_queue', profileId, updated);
           if (isSupabaseConfigured) {
-            Promise.resolve(supabase.from('watch_queue').delete().match({ profile_id: profileId, content_id: contentId })).catch(() => {});
+            Promise.resolve(
+              supabase.from('watch_queue').delete().match({ profile_id: profileId, content_id: contentId, type })
+            ).catch(() => {});
           }
         }
         return updated;
@@ -930,35 +932,50 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [profileId, user?.id, showToast]
   );
 
-  const myListSet = useMemo(() => new Set((myList || []).map((i) => i && i.contentId)), [myList]);
-  const favoritesSet = useMemo(() => new Set((favorites || []).map((i) => i && i.contentId)), [favorites]);
-  const notInterestedSet = useMemo(() => new Set((notInterested || []).map((i) => i && i.contentId)), [notInterested]);
-  const ratingsMap = useMemo(() => new Map((ratings || []).map((r) => [r && r.contentId, r && r.rating])), [ratings]);
+  const toContentKey = (contentId: number, type: 'movie' | 'tv') => `${type}:${contentId}`;
+
+  const myListSet = useMemo(
+    () => new Set((myList || []).filter(Boolean).map((i) => toContentKey(i.contentId, i.type))),
+    [myList]
+  );
+  const favoritesSet = useMemo(
+    () => new Set((favorites || []).filter(Boolean).map((i) => toContentKey(i.contentId, i.type))),
+    [favorites]
+  );
+  const notInterestedSet = useMemo(
+    () => new Set((notInterested || []).filter(Boolean).map((i) => toContentKey(i.contentId, i.type))),
+    [notInterested]
+  );
+  const ratingsMap = useMemo(
+    () => new Map((ratings || []).filter(Boolean).map((r) => [toContentKey(r.contentId, r.type), r.rating])),
+    [ratings]
+  );
 
   const isInMyList = useCallback(
-    (contentId: number) => myListSet.has(contentId),
+    (contentId: number, type: 'movie' | 'tv') => myListSet.has(toContentKey(contentId, type)),
     [myListSet]
   );
 
   const isFavorite = useCallback(
-    (contentId: number) => favoritesSet.has(contentId),
+    (contentId: number, type: 'movie' | 'tv') => favoritesSet.has(toContentKey(contentId, type)),
     [favoritesSet]
   );
 
   const isNotInterested = useCallback(
-    (contentId: number) => notInterestedSet.has(contentId),
+    (contentId: number, type: 'movie' | 'tv') => notInterestedSet.has(toContentKey(contentId, type)),
     [notInterestedSet]
   );
 
   const getUserRating = useCallback(
-    (contentId: number) => ratingsMap.get(contentId),
+    (contentId: number, type: 'movie' | 'tv') => ratingsMap.get(toContentKey(contentId, type)),
     [ratingsMap]
   );
 
 
   const addToMyList = useCallback(async (item: ContentItem) => {
+    const tempId = `temp_${item.type}_${item.id}`;
     const tempItem: MyListItem = {
-      id: `temp_${item.id}`,
+      id: tempId,
       contentId: item.id,
       type: item.type,
       title: item.title,
@@ -972,7 +989,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     let alreadyExists = false;
     setMyList((prev) => {
-      if (prev.some((i) => i && i.contentId === item.id)) {
+      if (prev.some((i) => i && i.contentId === item.id && i.type === item.type)) {
         alreadyExists = true;
         return prev;
       }
@@ -1019,14 +1036,14 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }, profileId);
 
       setMyList((prev) => {
-        const updated = prev.map((i) => (i.id === `temp_${item.id}` ? created : i));
+        const updated = prev.map((i) => (i.id === tempId ? created : i));
         if (user?.id) {
           localFallbackStore.setItems('my_list', profileId, updated);
           if (isSupabaseConfigured && isValidUuid(user.id)) {
             Promise.resolve(
               supabase.from('my_list').upsert(
                 {
-                  id: created.id || `list_${item.id}`,
+                  id: created.id || `list_${item.type}_${item.id}`,
                   user_id: user.id,
                   profile_id: profileId,
                   content_id: item.id,
@@ -1048,9 +1065,9 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       });
     } catch {
       // Fallback: convert temp item to normal item and keep in state
-      const fallbackItem = { ...tempItem, id: `list_${item.id}` };
+      const fallbackItem = { ...tempItem, id: `list_${item.type}_${item.id}` };
       setMyList((prev) => {
-        const updated = prev.map((i) => (i.id === `temp_${item.id}` ? fallbackItem : i));
+        const updated = prev.map((i) => (i.id === tempId ? fallbackItem : i));
         if (user?.id) {
           localFallbackStore.setItems('my_list', profileId, updated);
         }
@@ -1059,11 +1076,11 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [profileId, user?.id, showToast]);
 
-  const removeFromMyList = useCallback(async (contentId: number) => {
+  const removeFromMyList = useCallback(async (contentId: number, type: 'movie' | 'tv') => {
     let previous: MyListItem[] = [];
     setMyList((prev) => {
       previous = prev;
-      const updated = prev.filter((i) => i && i.contentId !== contentId);
+      const updated = prev.filter((i) => i && !(i.contentId === contentId && i.type === type));
       if (!profileId) {
         localStorage.setItem('ultrastream_guest_mylist', JSON.stringify(updated));
       } else if (user?.id) {
@@ -1085,9 +1102,11 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!profileId) return;
 
     try {
-      await api.removeFromMyList(contentId, profileId);
+      await api.removeFromMyList(contentId, profileId, type);
       if (user?.id && isSupabaseConfigured) {
-        Promise.resolve(supabase.from('my_list').delete().match({ profile_id: profileId, content_id: contentId })).catch(() => {});
+        Promise.resolve(
+          supabase.from('my_list').delete().match({ profile_id: profileId, content_id: contentId, type })
+        ).catch(() => {});
       }
     } catch {
       setMyList(previous);
@@ -1105,19 +1124,21 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
     setFavorites((prev) => {
       previousFavs = prev;
-      isCurrentlyFav = prev.some((f) => f && f.contentId === item.id);
+      isCurrentlyFav = prev.some((f) => f && f.contentId === item.id && f.type === item.type);
       if (isCurrentlyFav) {
-        const updated = prev.filter((f) => f && f.contentId !== item.id);
+        const updated = prev.filter((f) => f && !(f.contentId === item.id && f.type === item.type));
         if (user?.id) {
           localFallbackStore.setItems('favorites', profileId, updated);
           if (isSupabaseConfigured) {
-            Promise.resolve(supabase.from('favorites').delete().match({ profile_id: profileId, content_id: item.id })).catch(() => {});
+            Promise.resolve(
+              supabase.from('favorites').delete().match({ profile_id: profileId, content_id: item.id, type: item.type })
+            ).catch(() => {});
           }
         }
         return updated;
       } else {
         const tempFav: FavoriteItem = {
-          id: `temp_fav_${item.id}`,
+          id: `temp_fav_${item.type}_${item.id}`,
           contentId: item.id,
           type: item.type,
           title: item.title,
@@ -1134,7 +1155,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             Promise.resolve(
               supabase.from('favorites').upsert(
                 {
-                  id: `fav_${item.id}`,
+                  id: `fav_${item.type}_${item.id}`,
                   user_id: user.id,
                   profile_id: profileId,
                   content_id: item.id,
@@ -1201,7 +1222,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const newRating: UserRating = {
-      id: `rating_${item.id}_${Date.now()}`,
+      id: `rating_${item.type}_${item.id}_${Date.now()}`,
       contentId: item.id,
       type: item.type,
       title: item.title,
@@ -1215,7 +1236,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     setRatings((prev) => {
-      const filtered = prev.filter((r) => r && r.contentId !== item.id);
+      const filtered = prev.filter((r) => r && !(r.contentId === item.id && r.type === item.type));
       const updated = [newRating, ...filtered];
       if (user?.id) {
         localFallbackStore.setItems('ratings', profileId, updated);
@@ -1268,14 +1289,16 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [profileId, user?.id, showToast, dispatchPersonalizationEvent]);
 
-  const deleteRating = useCallback(async (contentId: number) => {
+  const deleteRating = useCallback(async (contentId: number, type: 'movie' | 'tv') => {
     if (!profileId) return;
     setRatings((prev) => {
-      const updated = prev.filter((r) => r && r.contentId !== contentId);
+      const updated = prev.filter((r) => r && !(r.contentId === contentId && r.type === type));
       if (user?.id) {
         localFallbackStore.setItems('ratings', profileId, updated);
         if (isSupabaseConfigured) {
-          Promise.resolve(supabase.from('ratings').delete().match({ profile_id: profileId, content_id: contentId })).catch(() => {});
+          Promise.resolve(
+            supabase.from('ratings').delete().match({ profile_id: profileId, content_id: contentId, type })
+          ).catch(() => {});
         }
       }
       return updated;
@@ -1283,7 +1306,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     showToast('Rating removed', 'info');
 
     try {
-      await api.deleteRating(contentId, profileId);
+      await api.deleteRating(contentId, profileId, type);
     } catch {
       showToast('Failed to delete rating', 'error');
     }
@@ -1297,7 +1320,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
 
     const notIntItem: NotInterestedItem = {
-      id: `not_int_${item.id}_${Date.now()}`,
+      id: `not_int_${item.type}_${item.id}_${Date.now()}`,
       contentId: item.id,
       type: item.type,
       title: item.title,
@@ -1306,7 +1329,7 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     setNotInterested((prev) => {
-      const updated = [notIntItem, ...prev.filter((n) => n && n.contentId !== item.id)];
+      const updated = [notIntItem, ...prev.filter((n) => n && !(n.contentId === item.id && n.type === item.type))];
       if (user?.id) {
         localFallbackStore.setItems('not_interested', profileId, updated);
         if (isValidUuid(user.id) && isSupabaseConfigured) {
@@ -1349,22 +1372,22 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   }, [profileId, user?.id, showToast, dispatchPersonalizationEvent]);
 
-  const removeNotInterested = useCallback(async (contentId: number) => {
+  const removeNotInterested = useCallback(async (contentId: number, type: 'movie' | 'tv') => {
     if (!profileId) return;
     setNotInterested((prev) => {
-      const updated = prev.filter((n) => n && n.contentId !== contentId);
+      const updated = prev.filter((n) => n && !(n.contentId === contentId && n.type === type));
       if (user?.id) {
         localFallbackStore.setItems('not_interested', profileId, updated);
         if (isValidUuid(user.id) && isSupabaseConfigured) {
           Promise.resolve(
-            supabase.from('not_interested').delete().match({ profile_id: profileId, content_id: contentId })
+            supabase.from('not_interested').delete().match({ profile_id: profileId, content_id: contentId, type })
           ).catch(() => {});
         }
       }
       return updated;
     });
     try {
-      await api.removeNotInterested(contentId, profileId);
+      await api.removeNotInterested(contentId, profileId, type);
     } catch {
       // ignore
     }
@@ -1832,23 +1855,26 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     // Also update ratings in local state
     const newRatings: UserRating[] = summary.items
       .filter((i) => i.userRating !== undefined && i.matchedTmdbItem)
-      .map((i) => ({
-        id: `imdb_${i.imdbId || i.matchedTmdbItem!.id}_${Date.now()}`,
-        contentId: i.matchedTmdbItem!.id,
-        type: i.matchedTmdbItem!.type || 'movie',
-        title: i.matchedTmdbItem!.title,
-        posterPath: i.matchedTmdbItem!.posterPath,
-        backdropPath: i.matchedTmdbItem!.backdropPath,
-        releaseDate: i.matchedTmdbItem!.releaseDate || '',
-        rating: i.userRating!,
-        genres: i.matchedTmdbItem!.genres,
-        ratedAt: i.dateRated || new Date().toISOString(),
-        source: 'imdb_import'
-      }));
+      .map((i) => {
+        const matchedType = i.matchedTmdbItem!.type || 'movie';
+        return {
+          id: `imdb_${i.imdbId || `${matchedType}_${i.matchedTmdbItem!.id}`}_${Date.now()}`,
+          contentId: i.matchedTmdbItem!.id,
+          type: matchedType,
+          title: i.matchedTmdbItem!.title,
+          posterPath: i.matchedTmdbItem!.posterPath,
+          backdropPath: i.matchedTmdbItem!.backdropPath,
+          releaseDate: i.matchedTmdbItem!.releaseDate || '',
+          rating: i.userRating!,
+          genres: i.matchedTmdbItem!.genres,
+          ratedAt: i.dateRated || new Date().toISOString(),
+          source: 'imdb_import' as const
+        };
+      });
 
     setRatings((prev) => {
-      const existingIds = new Set(newRatings.map((nr) => nr.contentId));
-      return [...newRatings, ...prev.filter((r) => !existingIds.has(r.contentId))];
+      const existingKeys = new Set(newRatings.map((nr) => `${nr.type}:${nr.contentId}`));
+      return [...newRatings, ...prev.filter((r) => !existingKeys.has(`${r.type}:${r.contentId}`))];
     });
 
     // Dispatch Personalization 2.0 AI event asynchronously
