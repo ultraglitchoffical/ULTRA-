@@ -8,7 +8,7 @@
 
 ```text
 [Layer 0: Infrastructure & Env]
-  Supabase Project (Shared or Dedicated) + Auth + Storage Buckets + Env Vars
+  EXISTING Shared Supabase Project + Existing Auth + social_* Tables + social-* Buckets + Community Env Vars
            │
            ▼
 [Layer 1: Database Schema]
@@ -54,12 +54,13 @@
 
 ## 2. Ordered Phased Migration Sequence
 
-### Phase 0 — Repository & Auth Decision (Before Copying Any Code)
+### Phase 0 — Repository & Auth Decision (LOCKED)
 1. Create a new standalone repository for **ULTRA+ Community**.
-2. Decide Supabase topology:
-   - **Option A (Shared Supabase Auth/DB):** Reuse existing Supabase project so ULTRA+ accounts work seamlessly via SSO while staying strictly inside `public.social_*` and `social-*` buckets.
-   - **Option B (Dedicated Supabase Project):** Provision a separate project for complete data, auth, backup, and quota isolation.
-3. Configure `.env` with required variables from `COMMUNITY_ENVIRONMENT_INVENTORY.md` (zero hard-coded fallback keys or emails).
+2. **Selected Supabase topology: Shared existing project.** Community will use the existing ULTRA+ Supabase project, existing Supabase Auth (`auth.users`), the dedicated `public.social_*` tables, and the three existing `social-*` private storage buckets. Users sign in with their existing ULTRA+ accounts; there is no separate Community registration or second Supabase project in this plan.
+3. Keep Community independently deployable at the application layer: its own frontend, API/server, hosting, domain, environment configuration, and branding. Do not couple its runtime to the ULTRA+ streaming server or shell.
+4. A future ULTRA+ streaming shutdown or rebrand does not by itself require shutting down or rebranding the Supabase project. Community can continue operating while the shared Supabase project, billing, credentials, and operational ownership remain maintained.
+5. Configure Community environment variables from `COMMUNITY_ENVIRONMENT_INVENTORY.md`; remove hard-coded fallback keys, URLs, Firebase imports, and streaming-only configuration.
+6. **No production SQL or migration is authorised by this decision.** Before any database write, inspect the live project, verify whether the Social migration is already applied and whether `social_*` contains data, take a backup, and obtain explicit approval.
 
 ### Phase 1 — Database & Storage Foundation
 1. Apply `supabase/migrations/2026_ultra_social_platform.sql` (adapt default announcement copy in `line 29` only if desired; keep `launch_approved = false`).
