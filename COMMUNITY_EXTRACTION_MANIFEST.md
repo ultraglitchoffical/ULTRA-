@@ -166,4 +166,4 @@ Verified tests (lines 414–597):
 | Current live production DB state (whether `2026_ultra_social_platform.sql` is applied in Supabase) | **Unverified / Assumed** | No SQL executed and no live DB connection probed in this read-only audit |
 | Actual live `SUPABASE_SERVICE_ROLE_KEY`, `SOCIAL_TURN_*`, and `LAB_ADMIN_EMAILS` runtime values | **Unverified** | Secrets are intentionally not inspected or printed |
 | Real TURN server availability and browser WebRTC negotiation across restrictive NATs | **Unverified** | Code supports optional `SOCIAL_TURN_*`, STUN defaults to Google public STUN |
-| Whether Community will share the existing Supabase Auth project (`auth.users`) or use a fresh Supabase project | **Decision Needed** | Both options are documented in `COMMUNITY_MIGRATION_ORDER.md` |
+| Whether Community will share the existing Supabase Auth project (`auth.users`) or use a fresh Supabase project | **DECIDED — Shared project** | Community will use the existing ULTRA+ Supabase project, Auth, `public.social_*` tables, and `social-*` buckets. The standalone app/API will be separately hosted and branded, while its data remains in the shared project. |
