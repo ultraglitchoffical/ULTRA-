@@ -36,8 +36,8 @@ export interface WatchPartyPlaybackState {
   updatedById: string;
   revision: number;
   commandId: string;
-  providerId: 'vidzen' | 'moviesapi';
-  selectedServer: 'vidzen' | 'moviesapi';
+  providerId: 'cinesrc' | 'vidzen' | 'moviesapi';
+  selectedServer: 'cinesrc' | 'vidzen' | 'moviesapi';
 }
 
 export interface WatchPartyChatMessage {
@@ -115,7 +115,7 @@ export interface WatchPartySettings {
   autoFullscreenOnJoin?: boolean;
   customCode: string;
   customLink: string;
-  defaultServer: 'vidzen' | 'moviesapi';
+  defaultServer: 'cinesrc' | 'vidzen' | 'moviesapi';
   permissions: WatchPartyPermissions;
   maxParticipants: number;
   hasPassword?: boolean;
@@ -150,7 +150,7 @@ export interface WatchPartyRoomInternal {
   playbackState: WatchPartyPlaybackState;
   chat: WatchPartyChatMessage[];
   activityLog: WatchPartyActivityLog[];
-  selectedServer: 'vidzen' | 'moviesapi';
+  selectedServer: 'cinesrc' | 'vidzen' | 'moviesapi';
   createdAt: string;
   updatedAt: string;
   lastActivityAt: number;
@@ -172,7 +172,7 @@ export interface WatchPartyPublicSummary {
   hasPassword: boolean;
   participantCount: number;
   maxParticipants: number;
-  selectedServer: 'vidzen' | 'moviesapi';
+  selectedServer: 'cinesrc' | 'vidzen' | 'moviesapi';
   effectiveMaxAgeBand?: UltraAgeBand;
   playbackState: {
     playing: boolean;
@@ -214,7 +214,7 @@ export interface WatchPartyRoomSnapshot {
   activityLog: WatchPartyActivityLog[];
   customLink: string;
   customCode: string;
-  selectedServer: 'vidzen' | 'moviesapi';
+  selectedServer: 'cinesrc' | 'vidzen' | 'moviesapi';
   createdAt: string;
   updatedAt: string;
 }

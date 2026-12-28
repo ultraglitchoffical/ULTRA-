@@ -445,7 +445,7 @@ export class WatchPartyService {
   }): Promise<WatchPartyData> {
     const server: WatchPartyServerId = isWatchPartySupportedProvider(params.server)
       ? (params.server as WatchPartyServerId)
-      : 'vidzen';
+      : 'cinesrc';
 
     const res = await this.request<{
       room: WatchPartyData;
@@ -1134,7 +1134,7 @@ export class WatchPartyService {
     const rawContent = raw?.content && typeof raw.content === 'object' ? raw.content : {};
     const selectedServer: WatchPartyServerId = isWatchPartySupportedProvider(raw?.selectedServer)
       ? raw.selectedServer
-      : 'vidzen';
+      : 'cinesrc';
 
     return {
       ...raw,
