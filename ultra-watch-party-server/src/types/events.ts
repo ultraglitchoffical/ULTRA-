@@ -18,6 +18,7 @@ export interface PlaybackCommandInput {
   roomId: string;
   action: 'play' | 'pause' | 'seek' | 'sync' | 'heartbeat' | 'buffer' | 'episode_change';
   time: number;
+  duration?: number;
   playbackRate?: number;
   seasonNumber?: number;
   episodeNumber?: number;
@@ -29,6 +30,7 @@ export interface PlaybackSyncEventPayload {
   roomId: string;
   action: 'play' | 'pause' | 'seek' | 'sync' | 'heartbeat' | 'buffer' | 'episode_change';
   time: number;
+  duration?: number;
   playbackRate: number;
   seasonNumber?: number;
   episodeNumber?: number;

@@ -5,7 +5,7 @@ import type { ProfileAgePolicy, UltraAgeBand } from './classification';
 
 export type WatchPartyStatus = 'SCHEDULED' | 'OPEN' | 'LIVE' | 'LOCKED' | 'ENDED' | 'CANCELLED';
 export type WatchPartyPrivacy = 'public' | 'private';
-export type WatchPartyServerId = 'vidzen';
+export type WatchPartyServerId = 'cinesrc' | 'vidzen';
 
 export type WatchPartyConnectionState =
   | 'idle'

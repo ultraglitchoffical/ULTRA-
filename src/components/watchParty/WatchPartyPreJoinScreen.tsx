@@ -314,7 +314,7 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
                 </h1>
                 <p className="text-sm text-slate-400 tabular-nums">
                   Hosted by <span className="text-slate-200 font-medium">{hostName}</span> ·{' '}
-                  {(preview.participantCount || 1).toLocaleString()} / {(preview.maxParticipants || 12).toLocaleString()} watching
+                  {(preview.participantCount || 1).toLocaleString()} / {(preview.maxParticipants || 25).toLocaleString()} watching
                 </p>
               </div>
 
@@ -355,7 +355,7 @@ export const WatchPartyPreJoinScreen: React.FC<WatchPartyPreJoinScreenProps> = (
                       )}
                     </div>
                     <p className="text-xs text-slate-500">
-                      Synced via {(preview.selectedServer || 'vidzen').toUpperCase()}
+                      Synced via {(preview.selectedServer || 'cinesrc') === 'cinesrc' ? 'CineSRC' : (preview.selectedServer || 'cinesrc') === 'vidzen' ? 'VidZen' : (preview.selectedServer || 'cinesrc').toUpperCase()}
                     </p>
                   </div>
                 </div>

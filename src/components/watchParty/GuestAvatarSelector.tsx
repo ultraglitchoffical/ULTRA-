@@ -148,36 +148,45 @@ export const GuestAvatarSelector: React.FC<GuestAvatarSelectorProps> = ({
       </div>
 
       {/* Quick Presets */}
-      <div className="flex items-center gap-2 flex-wrap pt-0.5">
-        <span className="text-[10px] font-mono uppercase text-slate-500 flex items-center gap-1 mr-0.5">
-          <ImageIcon className="w-3 h-3" />
-          Presets:
-        </span>
-        {GUEST_AVATAR_PRESETS.map((preset) => {
-          const active = value === preset.id;
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => {
-                setError(null);
-                onChange(active ? undefined : preset.id);
-              }}
-              title={preset.label}
-              aria-label={`Select ${preset.label} guest avatar`}
-              className={`relative rounded-full p-0.5 transition-transform cursor-pointer ${
-                active ? 'ring-2 ring-white scale-105' : 'opacity-80 hover:opacity-100 hover:scale-105'
-              }`}
-            >
-              <WatchPartyAvatar name={displayName || 'Guest'} avatar={preset.id} size="sm" />
-              {active && (
-                <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-black flex items-center justify-center">
-                  <Check className="w-2.5 h-2.5 stroke-[3]" />
-                </span>
-              )}
-            </button>
-          );
-        })}
+      <div className="space-y-2 pt-0.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[10px] font-mono uppercase text-slate-400 flex items-center gap-1">
+            <ImageIcon className="w-3 h-3" />
+            Presets ({GUEST_AVATAR_PRESETS.length})
+          </span>
+          {value?.startsWith('preset:') && (
+            <span className="text-[11px] font-medium text-slate-200 truncate">
+              {GUEST_AVATAR_PRESETS.find((p) => p.id === value)?.label || 'Custom preset'}
+            </span>
+          )}
+        </div>
+        <div className="grid grid-cols-6 sm:grid-cols-9 gap-2">
+          {GUEST_AVATAR_PRESETS.map((preset) => {
+            const active = value === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  onChange(active ? undefined : preset.id);
+                }}
+                title={preset.label}
+                aria-label={`Select ${preset.label} guest avatar`}
+                className={`relative justify-self-center rounded-full p-0.5 transition-transform cursor-pointer ${
+                  active ? 'ring-2 ring-white scale-105' : 'opacity-80 hover:opacity-100 hover:scale-105'
+                }`}
+              >
+                <WatchPartyAvatar name={displayName || 'Guest'} avatar={preset.id} size="sm" />
+                {active && (
+                  <span className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-emerald-500 text-black flex items-center justify-center">
+                    <Check className="w-2.5 h-2.5 stroke-[3]" />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {error && <p className="text-[11px] text-rose-400 font-medium">{error}</p>}

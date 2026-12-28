@@ -3,6 +3,7 @@
 // Never falls back to fake/mock social data; surfaces honest server error codes.
 
 import { supabase } from '../lib/supabase';
+import { COMMUNITY_BRAND } from '../config/communityBrand';
 import {
   SocialAuditLog,
   SocialBetaTester,
@@ -53,7 +54,7 @@ async function getAuthHeader(): Promise<Record<string, string>> {
 
 async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const authHeader = await getAuthHeader();
-  const res = await fetch(`/api/social${path}`, {
+  const res = await fetch(`${COMMUNITY_BRAND.apiBaseUrl}${path}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',

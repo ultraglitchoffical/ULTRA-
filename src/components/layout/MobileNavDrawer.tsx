@@ -28,7 +28,8 @@ import {
   Activity,
   Trophy,
   MonitorPlay,
-  Play
+  Play,
+  Globe
 } from 'lucide-react';
 import { UltraPlusLogo } from '../ui/UltraPlusLogo';
 import { ProfileAvatar } from '../profile/ProfileAvatar';
@@ -143,9 +144,10 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
   const socialIsBeta = !socialStatus || socialStatus.betaActive || !socialStatus.launchApproved;
 
   // Secondary Intelligence & Discovery tools
-  const secondaryIntelligence: { name: string; path: string; icon: any; isFero?: boolean; meta?: string }[] = [
+  const secondaryIntelligence: { name: string; path: string; icon: any; isFero?: boolean; meta?: string; fullReload?: boolean }[] = [
     { name: 'Fero AI Cinema Assistant', path: '/fero', icon: Sparkles, isFero: true },
     { name: 'Social', path: '/social', icon: Users, meta: socialIsBeta ? 'BETA' : undefined },
+    { name: 'Community', path: '/community', icon: Globe, fullReload: true },
     { name: 'Catalog Explorer', path: '/discover', icon: Compass },
     { name: 'Taste Analytics', path: '/taste-analytics', icon: Activity },
     { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
@@ -409,7 +411,14 @@ export const MobileNavDrawer: React.FC<MobileNavDrawerProps> = ({
                     <button
                       key={link.path}
                       data-arrow-item="true"
-                      onClick={() => handleLinkClick(link.path)}
+                      onClick={() => {
+                        if (link.fullReload) {
+                          onClose();
+                          window.location.assign(link.path);
+                        } else {
+                          handleLinkClick(link.path);
+                        }
+                      }}
                       className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-bold transition-all cursor-pointer min-h-[44px] ${
                         isLight
                           ? isActive

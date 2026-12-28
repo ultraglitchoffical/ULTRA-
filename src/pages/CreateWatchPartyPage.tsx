@@ -118,6 +118,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
     url: string | null;
     storageMode?: string;
     supabasePersistence?: { enabled: boolean; mode: string; jwksConfigured?: boolean };
+    cinesrcSyncSupported?: boolean;
     error?: string;
   }>({ checked: false, reachable: false, url: resolveWatchPartyServerUrl().url });
   const [showServerConfig, setShowServerConfig] = useState(false);
@@ -159,7 +160,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
   const [partyName, setPartyName] = useState('');
   const [privacy, setPrivacy] = useState<WatchPartyPrivacy>('public');
   const [roomPassword, setRoomPassword] = useState('');
-  const [selectedServer, setSelectedServer] = useState<WatchPartyServerId>('vidzen');
+  const [selectedServer, setSelectedServer] = useState<WatchPartyServerId>('cinesrc');
   const [maxParticipants, setMaxParticipants] = useState<number>(25);
   const [hostApprovalRequired, setHostApprovalRequired] = useState(false);
   const [followersCanControlPlayback, setFollowersCanControlPlayback] = useState(false);
@@ -179,6 +180,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
       url: res.url,
       storageMode: res.storageMode,
       supabasePersistence: res.supabasePersistence,
+      cinesrcSyncSupported: res.cinesrcSyncSupported,
       error: res.error
     });
     setDirectorySubNonce((n) => n + 1);
@@ -950,7 +952,7 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
             ) : (
               <div data-tv-group="grid" className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {visiblePublicParties.map((p) => {
-                  const maxCap = Math.max(2, p.maxParticipants || 12);
+                  const maxCap = Math.max(2, p.maxParticipants || 25);
                   const occupancyPct = Math.min(100, Math.round(((p.participantCount || 0) / maxCap) * 100));
                   const isRoomFull = p.participantCount >= maxCap;
                   const isLive = Boolean(p.playbackState?.playing || p.status === 'LIVE');
@@ -1028,8 +1030,13 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                               style={{ width: `${Math.max(4, occupancyPct)}%` }}
                             />
                           </div>
-                          <p className="text-[11px] font-mono text-slate-500">
-                            {p.roomCode} · {p.selectedServer.toUpperCase()}
+                          <p className="text-[11px] font-mono text-slate-400">
+                            {p.roomCode} ·{' '}
+                            {p.selectedServer === 'cinesrc'
+                              ? 'CineSRC'
+                              : p.selectedServer === 'vidzen'
+                              ? 'VidZen'
+                              : String(p.selectedServer || 'cinesrc').toUpperCase()}
                           </p>
                         </div>
 
@@ -1253,11 +1260,24 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-semibold">{prov.name}</span>
+                            <span className="text-xs font-semibold flex items-center gap-1.5">
+                              {prov.name}
+                              <span
+                                className={`text-[10px] font-semibold uppercase tracking-wide ${
+                                  isSelected
+                                    ? 'opacity-75'
+                                    : prov.id === 'cinesrc'
+                                    ? 'text-emerald-400'
+                                    : 'opacity-60'
+                                }`}
+                              >
+                                {prov.badge}
+                              </span>
+                            </span>
                             {isSelected ? (
                               <Check className="w-3.5 h-3.5" />
                             ) : (
-                              <span className="text-[11px] opacity-60">{prov.supported ? 'Supported' : 'No sync'}</span>
+                              <span className="text-[11px] opacity-60">{prov.supported ? 'Select' : 'No sync'}</span>
                             )}
                           </div>
                           <p className="text-[11px] opacity-75 mt-1 leading-snug">{prov.desc}</p>
@@ -1265,6 +1285,14 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                       );
                     })}
                   </div>
+                  {serverHealth.checked && serverHealth.reachable && serverHealth.cinesrcSyncSupported === false && (
+                    <div className="rounded-xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5 text-[11px] text-amber-200 leading-relaxed">
+                      The connected Watch Party server is running an older build that still falls back to{' '}
+                      <span className="font-semibold">VidZen</span> and caps new rooms at{' '}
+                      <span className="font-semibold">12 viewers</span>. Redeploy{' '}
+                      <span className="font-mono">ultra-watch-party-server</span> to activate CineSRC sync and custom room capacities.
+                    </div>
+                  )}
                 </div>
               </section>
 
@@ -1438,7 +1466,9 @@ export const CreateWatchPartyPage: React.FC<WatchPartyHubProps> = ({ onNavigate 
                     <span>·</span>
                     <span>Up to {maxParticipants.toLocaleString()}</span>
                     <span>·</span>
-                    <span>{selectedServer.toUpperCase()}</span>
+                    <span className="text-slate-200 font-medium">
+                      {selectedServer === 'cinesrc' ? 'CineSRC (Primary)' : 'VidZen (Fallback)'}
+                    </span>
                     {roomPassword.trim() && (
                       <>
                         <span>·</span>

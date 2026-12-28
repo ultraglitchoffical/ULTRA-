@@ -4,6 +4,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
+  ArrowUpRight,
   Bell,
   Bookmark,
   Compass,
@@ -12,12 +13,14 @@ import {
   Lock,
   MessageSquare,
   Phone,
+  RefreshCw,
   Shield,
   ShieldAlert,
   Users
 } from 'lucide-react';
 import { SocialPost } from '../types/social';
 import { socialApi } from '../services/socialApi';
+import { COMMUNITY_BRAND, mergeUniqueById } from '../config/communityBrand';
 import { useAuth } from '../context/AuthContext';
 import { useSocial } from '../context/SocialContext';
 import { useTheme } from '../context/ThemeContext';
@@ -80,8 +83,10 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
   const { section, param } = parseSocialRoute(route);
   const [feedTab, setFeedTab] = useState<'home' | 'following' | 'trending'>('home');
   const [posts, setPosts] = useState<SocialPost[]>([]);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [singlePost, setSinglePost] = useState<SocialPost | null>(null);
   const [feedLoading, setFeedLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [feedError, setFeedError] = useState<string | null>(null);
   const [pendingMessageTarget, setPendingMessageTarget] = useState<string | null>(null);
   const [pendingCallTarget, setPendingCallTarget] = useState<{ userId: string; callType: 'voice' | 'video' } | null>(null);
@@ -90,18 +95,24 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
   const isAdmin = status?.userRole === 'admin';
   const canAccessFull = Boolean(status?.canAccessFullSocial);
 
-  const loadFeed = useCallback(async () => {
+  const loadFeed = useCallback(async (cursor?: string | null) => {
     if (!canAccessFull || !profile) return;
-    setFeedLoading(true);
+    if (cursor) {
+      setLoadingMore(true);
+    } else {
+      setFeedLoading(true);
+    }
     try {
       const tab = section === 'saved' ? 'saved' : feedTab;
-      const res = await socialApi.getFeed({ tab });
-      setPosts(res.items);
+      const res = await socialApi.getFeed({ tab, before: cursor || undefined });
+      setPosts((prev) => (cursor ? mergeUniqueById(prev, res.items) : res.items));
+      setNextCursor(res.nextCursor);
       setFeedError(null);
     } catch (err: any) {
       setFeedError(err?.message || 'Unable to load feed.');
     } finally {
       setFeedLoading(false);
+      setLoadingMore(false);
     }
   }, [canAccessFull, profile, section, feedTab]);
 
@@ -158,7 +169,7 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider">
             <Users className="w-4 h-4 shrink-0" />
-            <span>ULTRA+ Social</span>
+            <span>{COMMUNITY_BRAND.name}</span>
             {(!status || status.betaActive || !status.launchApproved) && (
               <>
                 <span className={mutedCls}>·</span>
@@ -171,15 +182,24 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
           </p>
         </div>
 
-        {!user && (
-          <button
-            type="button"
-            onClick={() => onNavigate('/signin')}
-            className={`px-4 min-h-[40px] rounded-xl text-xs font-semibold cursor-pointer ${isLight ? 'bg-black text-white' : 'bg-white text-black'}`}
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href="/community"
+            className={`inline-flex items-center gap-1.5 px-4 min-h-[40px] rounded-xl text-xs font-semibold transition-colors ${isLight ? 'bg-black text-white hover:bg-neutral-800' : 'bg-white text-black hover:bg-zinc-200'}`}
           >
-            Sign in
-          </button>
-        )}
+            <span>Open Standalone Community</span>
+            <ArrowUpRight className="w-3.5 h-3.5 shrink-0" />
+          </a>
+          {!user && (
+            <button
+              type="button"
+              onClick={() => onNavigate('/signin')}
+              className={`px-4 min-h-[40px] rounded-xl text-xs font-semibold border cursor-pointer ${isLight ? 'border-black/15 text-black hover:bg-black/5' : 'border-white/15 text-white hover:bg-white/[0.06]'}`}
+            >
+              Sign in
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Section Navigation */}
@@ -269,21 +289,32 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
                 defaultVisibility={profile.whoCanSeePosts}
                 onCreated={(created) => setPosts((prev) => [created, ...prev])}
               />
-              <div className="flex items-center gap-4 border-b border-white/10 text-xs">
-                {(['home', 'following', 'trending'] as const).map((t) => (
-                  <button
-                    key={t}
-                    type="button"
-                    onClick={() => setFeedTab(t)}
-                    className={`pb-2.5 capitalize cursor-pointer border-b-2 transition-colors ${
-                      feedTab === t
-                        ? isLight ? 'border-black font-semibold text-black' : 'border-white font-semibold text-white'
-                        : 'border-transparent ' + mutedCls
-                    }`}
-                  >
-                    {t}
-                  </button>
-                ))}
+              <div className="flex items-center justify-between gap-4 border-b border-white/10 text-xs">
+                <div className="flex items-center gap-4">
+                  {(['home', 'following', 'trending'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setFeedTab(t)}
+                      className={`pb-2.5 capitalize cursor-pointer border-b-2 transition-colors ${
+                        feedTab === t
+                          ? isLight ? 'border-black font-semibold text-black' : 'border-white font-semibold text-white'
+                          : 'border-transparent ' + mutedCls
+                      }`}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => void loadFeed()}
+                  aria-label="Refresh feed"
+                  className={`inline-flex items-center gap-1 pb-2.5 cursor-pointer ${mutedCls} hover:opacity-100`}
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>Refresh</span>
+                </button>
               </div>
             </>
           )}
@@ -291,7 +322,11 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
           {feedError && <p className="text-xs text-rose-400">{feedError}</p>}
 
           {feedLoading ? (
-            <p className={`text-xs ${mutedCls}`}>Loading posts...</p>
+            <div className="space-y-4" aria-busy="true" aria-label="Loading posts">
+              {[1, 2, 3].map((i) => (
+                <div key={i} className={`h-32 rounded-2xl border animate-pulse ${isLight ? 'bg-white border-black/10' : 'bg-[#0C0F15] border-white/10'}`} />
+              ))}
+            </div>
           ) : posts.length === 0 ? (
             <div className={`rounded-2xl p-8 text-center border text-xs ${isLight ? 'bg-white border-black/10 text-black/65' : 'bg-[#0C0F15] border-white/10 text-zinc-400'}`}>
               {section === 'saved' ? 'No saved posts yet.' : 'No posts yet. Be the first in the beta community to share something.'}
@@ -309,6 +344,18 @@ export const SocialPage: React.FC<SocialPageProps> = ({ route, onNavigate }) => 
                   onDeleted={(id) => setPosts((prev) => prev.filter((x) => x.id !== id))}
                 />
               ))}
+              {nextCursor && section === 'feed' && (
+                <button
+                  type="button"
+                  disabled={loadingMore}
+                  onClick={() => void loadFeed(nextCursor)}
+                  className={`w-full min-h-[42px] rounded-xl text-xs font-semibold border cursor-pointer disabled:opacity-50 ${
+                    isLight ? 'bg-white border-black/15 text-black hover:bg-black/5' : 'bg-[#0C0F15] border-white/15 text-white hover:bg-white/[0.06]'
+                  }`}
+                >
+                  {loadingMore ? 'Loading more posts...' : 'Load more posts'}
+                </button>
+              )}
             </div>
           )}
         </div>

@@ -51,9 +51,15 @@ import {
 } from '../services/playback/playbackService';
 import {
   createWatchPartyAdapter,
-  getWatchPartyProviderCapability
+  getWatchPartyProviderCapability,
+  DEFAULT_WATCH_PARTY_PROVIDER_ID
 } from '../services/playback/watchPartyAdapterFactory';
-import { WatchPartyPlayerAdapter, NormalisedPlayerEvent } from '../services/playback/WatchPartyPlayerAdapter';
+import {
+  WatchPartyPlayerAdapter,
+  NormalisedPlayerEvent,
+  evaluateWatchPartyDrift
+} from '../services/playback/WatchPartyPlayerAdapter';
+import { buildCineSRCPlayerUrl } from '../services/playback/CineSRCProgressAdapter';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { WatchPartyChat } from '../components/watchParty/WatchPartyChat';
@@ -145,6 +151,9 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const [isPlayingLocal, setIsPlayingLocal] = useState(false);
   const [playerVolume, setPlayerVolume] = useState(1);
   const [isPlayerMuted, setIsPlayerMuted] = useState(false);
+  const [playerErrorMessage, setPlayerErrorMessage] = useState<string | null>(null);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
+  const [iframeReloadNonce, setIframeReloadNonce] = useState(0);
 
   // Player Adapter & Sync Guards
   const movieStageRef = useRef<HTMLDivElement>(null);
@@ -154,10 +163,17 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const partyRef = useRef<WatchPartyData | null>(null);
   const effectiveSelfIdRef = useRef<string>('');
   const initialAutoPlayMapRef = useRef<Record<string, boolean>>({});
+  const initialResumeMapRef = useRef<Record<string, number>>({});
   const isRemoteCommandInFlightRef = useRef<boolean>(false);
   const lastProcessedCommandIdRef = useRef<string | null>(null);
   const lastProcessedRevisionRef = useRef<number>(0);
   const lastHeartbeatSentRef = useRef<number>(0);
+  const appliedPlaybackRateRef = useRef<number>(1);
+  const expectedPlayingRef = useRef<boolean>(false);
+  const autoplayCheckTimerRef = useRef<number | null>(null);
+  const internalEpisodeNavRef = useRef<{ season: number; episode: number; at: number } | null>(null);
+  const iframeMountEpisodeRef = useRef<{ baseKey: string; season: number; episode: number } | null>(null);
+  const prevConnectionStateRef = useRef<WatchPartyConnectionState>('idle');
   const prevChatLengthRef = useRef<number>(0);
   const reactionTimeoutsRef = useRef<number[]>([]);
   const reactionSfxRef = useRef<boolean>(isReactionSfxEnabled);
@@ -299,12 +315,18 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     }
   }, [roomContentDecision.allowed]);
 
-  // Apply Incoming Authoritative Playback Event to Player Adapter
+  // Apply Incoming Authoritative Playback Event to Player Adapter (3-tier drift correction + autoplay check)
   const applyRemotePlaybackToAdapter = useCallback(
-    (action: string, time: number, sentAt?: number, bufferStatus?: string) => {
+    (action: string, time: number, sentAt?: number, bufferStatus?: string, roomPlaybackRate?: number) => {
       const adapter = playerAdapterRef.current;
-      const transitSeconds = sentAt ? Math.max(0, Math.min(5, (Date.now() - sentAt) / 1000)) : 0;
-      const adjustedTime = action === 'play' || action === 'heartbeat' ? time + transitSeconds : time;
+      const maxTransit = action === 'sync' ? 30 : 5;
+      const transitSeconds = sentAt ? Math.max(0, Math.min(maxTransit, (Date.now() - sentAt) / 1000)) : 0;
+      const baseRate = Number.isFinite(roomPlaybackRate) && (roomPlaybackRate as number) > 0
+        ? (roomPlaybackRate as number)
+        : 1;
+      const adjustedTime = action === 'play' || action === 'heartbeat' || (action === 'sync' && expectedPlayingRef.current)
+        ? Math.max(0, time + transitSeconds * baseRate)
+        : Math.max(0, time);
 
       if (action === 'buffer') {
         setSyncStatus(bufferStatus === 'buffering' ? 'seeking' : 'synced');
@@ -315,31 +337,75 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
 
       if (action === 'heartbeat') {
         const known = adapter.getLastKnownState?.();
-        if (known && known.lastUpdatedAt > 0 && Math.abs(known.currentTime - adjustedTime) < 2.5) {
+        if (!known || known.lastUpdatedAt <= 0) {
+          adapter.requestStatus();
           return;
         }
-        if (known) {
-          isRemoteCommandInFlightRef.current = true;
-          adapter.seek(adjustedTime);
-          setSyncStatus('seeking');
-          setTimeout(() => {
-            isRemoteCommandInFlightRef.current = false;
-            setSyncStatus('synced');
-          }, 800);
-        } else {
-          adapter.requestStatus();
+        const decision = evaluateWatchPartyDrift({
+          targetTime: adjustedTime,
+          localTime: known.currentTime,
+          roomRate: baseRate,
+          currentAppliedRate: appliedPlaybackRateRef.current,
+          supportsRateAdjust: typeof adapter.setPlaybackRate === 'function'
+        });
+
+        if (decision.action === 'none') {
+          setSyncStatus('synced');
+          return;
         }
+
+        if (decision.action === 'rate_adjust') {
+          appliedPlaybackRateRef.current = decision.recommendedRate;
+          adapter.setPlaybackRate?.(decision.recommendedRate);
+          setSyncStatus('synced');
+          return;
+        }
+
+        // Substantial drift (>= 2.5s): hard seek & restore room playback rate
+        appliedPlaybackRateRef.current = baseRate;
+        adapter.setPlaybackRate?.(baseRate);
+        isRemoteCommandInFlightRef.current = true;
+        adapter.seek(decision.targetTime ?? adjustedTime);
+        setSyncStatus('seeking');
+        setTimeout(() => {
+          isRemoteCommandInFlightRef.current = false;
+          setSyncStatus('synced');
+        }, 800);
         return;
       }
 
       isRemoteCommandInFlightRef.current = true;
+      if (appliedPlaybackRateRef.current !== baseRate) {
+        appliedPlaybackRateRef.current = baseRate;
+        adapter.setPlaybackRate?.(baseRate);
+      }
+
       if (action === 'play') {
+        expectedPlayingRef.current = true;
         setSyncStatus('seeking');
         adapter.play(adjustedTime);
+        // Check shortly after whether browser autoplay policy blocked unmuted playback
+        if (autoplayCheckTimerRef.current) {
+          window.clearTimeout(autoplayCheckTimerRef.current);
+        }
+        if (typeof adapter.getPaused === 'function') {
+          autoplayCheckTimerRef.current = window.setTimeout(() => {
+            if (expectedPlayingRef.current) {
+              playerAdapterRef.current?.getPaused?.();
+            }
+          }, 1100);
+        }
       } else if (action === 'pause') {
+        expectedPlayingRef.current = false;
+        setAutoplayBlocked(false);
         setSyncStatus('synced');
         adapter.pause(adjustedTime);
       } else if (action === 'seek' || action === 'sync') {
+        setSyncStatus('seeking');
+        adapter.seek(adjustedTime);
+      } else if (action === 'episode_change') {
+        setAutoplayBlocked(false);
+        setPlayerErrorMessage(null);
         setSyncStatus('seeking');
         adapter.seek(adjustedTime);
       }
@@ -415,7 +481,28 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         if (cmd.commandId) lastProcessedCommandIdRef.current = cmd.commandId;
         if (cmd.revision) lastProcessedRevisionRef.current = cmd.revision;
 
-        applyRemotePlaybackRef.current(cmd.action, cmd.time, cmd.sentAt, cmd.bufferStatus);
+        if (cmd.action === 'episode_change') {
+          setParty((prev) => {
+            if (!prev) return prev;
+            return {
+              ...prev,
+              playbackState: {
+                ...prev.playbackState,
+                seasonNumber: cmd.seasonNumber ?? prev.playbackState.seasonNumber,
+                episodeNumber: cmd.episodeNumber ?? prev.playbackState.episodeNumber,
+                currentTime: typeof cmd.time === 'number' ? cmd.time : 0
+              }
+            };
+          });
+        }
+
+        applyRemotePlaybackRef.current(
+          cmd.action,
+          cmd.time,
+          cmd.sentAt,
+          cmd.bufferStatus,
+          cmd.playbackRate ?? cmd.playbackState?.playbackRate
+        );
       },
       onChatMessage: (msg) => {
         if (!isMounted) return;
@@ -558,6 +645,36 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
     });
   }, [hasEnteredRoom, party]);
 
+  // Recover playback sync automatically when Socket.IO reconnects
+  useEffect(() => {
+    const prev = prevConnectionStateRef.current;
+    prevConnectionStateRef.current = connectionState;
+    if (
+      connectionState === 'connected' &&
+      (prev === 'reconnecting' || prev === 'disconnected' || prev === 'connection_failed')
+    ) {
+      const latest = partyRef.current;
+      if (latest && playerAdapterRef.current) {
+        applyRemotePlaybackToAdapter(
+          latest.playbackState.playing ? 'play' : 'pause',
+          latest.playbackState.currentTime,
+          latest.playbackState.serverUpdatedAt,
+          undefined,
+          latest.playbackState.playbackRate
+        );
+      }
+    }
+  }, [connectionState, applyRemotePlaybackToAdapter]);
+
+  // Clear pending autoplay check timer on unmount
+  useEffect(() => {
+    return () => {
+      if (autoplayCheckTimerRef.current) {
+        window.clearTimeout(autoplayCheckTimerRef.current);
+      }
+    };
+  }, []);
+
   // Initialize Player Adapter when iframe loads (reads live refs so host transfer & permission updates never go stale)
   const handleIframeLoad = useCallback(() => {
     const currentParty = partyRef.current;
@@ -568,8 +685,33 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       playerAdapterRef.current = null;
     }
 
-    const providerId = currentParty.selectedServer || currentParty.playbackState.providerId || 'vidzen';
+    setPlayerErrorMessage(null);
+    setAutoplayBlocked(false);
+    appliedPlaybackRateRef.current = currentParty.playbackState.playbackRate || 1;
+    expectedPlayingRef.current = Boolean(currentParty.playbackState.playing);
+
+    const providerId =
+      currentParty.selectedServer ||
+      currentParty.playbackState.providerId ||
+      DEFAULT_WATCH_PARTY_PROVIDER_ID;
     const adapter = createWatchPartyAdapter(providerId, iframeRef.current);
+
+    let initialRoomSyncDone = false;
+    const runInitialRoomSync = () => {
+      if (initialRoomSyncDone) return;
+      initialRoomSyncDone = true;
+      const latest = partyRef.current;
+      if (!latest) return;
+      if (latest.playbackState.currentTime > 1 || latest.playbackState.playing) {
+        applyRemotePlaybackToAdapter(
+          latest.playbackState.playing ? 'play' : 'pause',
+          latest.playbackState.currentTime,
+          latest.playbackState.serverUpdatedAt,
+          undefined,
+          latest.playbackState.playbackRate
+        );
+      }
+    };
 
     if (adapter) {
       playerAdapterRef.current = adapter;
@@ -586,15 +728,83 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         }
 
         const latestParty = partyRef.current;
-        if (!latestParty || isRemoteCommandInFlightRef.current || adapter.isWithinRemoteSyncWindow?.()) {
+        if (!latestParty) return;
+
+        // Handle lifecycle readiness & metadata (CineSRC emits ready / loadedmetadata)
+        if (event.event === 'ready' || event.event === 'loadedmetadata') {
+          setPlayerErrorMessage(null);
+          runInitialRoomSync();
           return;
+        }
+
+        // Handle player errors honestly without silently switching the room provider
+        if (event.event === 'error') {
+          setPlayerErrorMessage(event.error || 'The video player reported a playback error.');
+          return;
+        }
+
+        // Handle CineSRC getter responses (e.g. autoplay-restriction detection via getPaused)
+        if (event.event === 'response') {
+          if (event.command === 'getPaused' && typeof event.result === 'boolean') {
+            if (event.result && expectedPlayingRef.current && latestParty.playbackState.playing) {
+              setAutoplayBlocked(true);
+            } else if (!event.result) {
+              setAutoplayBlocked(false);
+            }
+          }
+          return;
+        }
+
+        if (event.event === 'play') {
+          setAutoplayBlocked(false);
         }
 
         const isHost = latestParty.hostId === effectiveSelfIdRef.current;
         const followersCanControl = latestParty.settings.permissions.followersCanControlPlayback;
 
+        // Handle CineSRC TV episode navigation (authoritative broadcast vs unauthorized revert)
+        if (event.event === 'nextepisode' && latestParty.content.type === 'tv') {
+          const nextSeason = event.seasonNumber ?? latestParty.playbackState.seasonNumber ?? 1;
+          const nextEpisode = event.episodeNumber ?? (latestParty.playbackState.episodeNumber ?? 1) + 1;
+
+          if (isHost || followersCanControl) {
+            if (event.internalNavigation) {
+              internalEpisodeNavRef.current = { season: nextSeason, episode: nextEpisode, at: Date.now() };
+            }
+            setParty((prev) =>
+              prev
+                ? {
+                    ...prev,
+                    playbackState: {
+                      ...prev.playbackState,
+                      seasonNumber: nextSeason,
+                      episodeNumber: nextEpisode,
+                      currentTime: 0
+                    }
+                  }
+                : prev
+            );
+            setPlaybackTime(0);
+            watchPartyService.broadcastPlaybackCommand(latestParty.id, 'episode_change', 0, {
+              seasonNumber: nextSeason,
+              episodeNumber: nextEpisode,
+              bufferStatus: 'ready'
+            });
+          } else {
+            // Unauthorized viewer cannot drift to a different episode: revert iframe to room episode
+            showToastRef.current('Only the host can change episodes in this Watch Party.', 'info');
+            setIframeReloadNonce((n) => n + 1);
+          }
+          return;
+        }
+
+        if (isRemoteCommandInFlightRef.current || adapter.isWithinRemoteSyncWindow?.()) {
+          return;
+        }
+
         if (isHost || followersCanControl) {
           if (event.event === 'play' || event.event === 'pause' || event.event === 'seeked') {
+            expectedPlayingRef.current = event.event === 'play' ? true : event.event === 'pause' ? false : event.playing;
             watchPartyService.broadcastPlaybackCommand(
               latestParty.id,
               event.event === 'seeked' ? 'seek' : event.event,
@@ -605,6 +815,13 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 bufferStatus: event.playing ? 'playing' : 'ready'
               }
             );
+          } else if (event.event === 'ended') {
+            expectedPlayingRef.current = false;
+            watchPartyService.broadcastPlaybackCommand(latestParty.id, 'pause', event.currentTime, {
+              seasonNumber: latestParty.playbackState.seasonNumber,
+              episodeNumber: latestParty.playbackState.episodeNumber,
+              bufferStatus: 'ready'
+            });
           } else if (event.event === 'timeupdate' && isHost && event.playing) {
             const now = Date.now();
             if (now - lastHeartbeatSentRef.current > 5000) {
@@ -620,23 +837,15 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       });
 
       adapter.requestStatus();
-      // Sync newly joined participant to room's current playback state if already started
-      if (currentParty.playbackState.currentTime > 1 || currentParty.playbackState.playing) {
-        setTimeout(() => {
-          const latest = partyRef.current;
-          if (!latest) return;
-          applyRemotePlaybackToAdapter(
-            latest.playbackState.playing ? 'play' : 'pause',
-            latest.playbackState.currentTime,
-            latest.playbackState.serverUpdatedAt
-          );
-        }, 750);
+      // Fallback sync timer for providers that do not emit a separate ready event (e.g., VidZen)
+      if (providerId !== 'cinesrc' && (currentParty.playbackState.currentTime > 1 || currentParty.playbackState.playing)) {
+        setTimeout(() => runInitialRoomSync(), 750);
       }
     }
   }, [applyRemotePlaybackToAdapter]);
 
   // Construct Provider Embed URL & Per-Provider Iframe Sandbox Policy
-  const selectedProviderId = party?.selectedServer || 'vidzen';
+  const selectedProviderId = party?.selectedServer || DEFAULT_WATCH_PARTY_PROVIDER_ID;
   const sandboxPolicy = useMemo(
     () => getProviderSandboxPolicy(selectedProviderId),
     [selectedProviderId]
@@ -667,24 +876,77 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const embedContentType = party?.content?.type || 'movie';
   const embedSeason = party?.playbackState?.seasonNumber || 1;
   const embedEpisode = party?.playbackState?.episodeNumber || 1;
+
+  // Preserve mounted CineSRC iframe across internal episode navigation so it doesn't reload unnecessarily
+  const baseMountKey = party ? `${party.content.id}-${selectedProviderId}-${iframeReloadNonce}` : '';
+  let mountSeason = embedSeason;
+  let mountEpisode = embedEpisode;
+  if (party && embedContentType === 'tv') {
+    const internalNav = internalEpisodeNavRef.current;
+    const isRecentInternalMatch =
+      selectedProviderId === 'cinesrc' &&
+      internalNav &&
+      internalNav.season === embedSeason &&
+      internalNav.episode === embedEpisode &&
+      Date.now() - internalNav.at < 15_000;
+
+    if (
+      isRecentInternalMatch &&
+      iframeMountEpisodeRef.current &&
+      iframeMountEpisodeRef.current.baseKey === baseMountKey
+    ) {
+      mountSeason = iframeMountEpisodeRef.current.season;
+      mountEpisode = iframeMountEpisodeRef.current.episode;
+    } else {
+      iframeMountEpisodeRef.current = { baseKey: baseMountKey, season: embedSeason, episode: embedEpisode };
+    }
+  }
+
   const embedKey = party
-    ? `${party.content.id}-${selectedProviderId}-${embedContentType === 'tv' ? `${embedSeason}-${embedEpisode}` : '0-0'}`
+    ? `${baseMountKey}-${embedContentType === 'tv' ? `${mountSeason}-${mountEpisode}` : '0-0'}`
     : '';
 
   const embedUrl = useMemo(() => {
     if (!embedKey || !embedContentId || !roomContentDecision.allowed || showPrePlaybackProtection) return '';
+    const latestParty = partyRef.current;
     if (!(embedKey in initialAutoPlayMapRef.current)) {
-      initialAutoPlayMapRef.current[embedKey] = Boolean(partyRef.current?.playbackState?.playing);
+      initialAutoPlayMapRef.current[embedKey] = Boolean(latestParty?.playbackState?.playing);
+    }
+    if (!(embedKey in initialResumeMapRef.current)) {
+      const baseTime = Number(latestParty?.playbackState?.currentTime || 0);
+      const transit =
+        latestParty?.playbackState?.playing && latestParty?.playbackState?.serverUpdatedAt
+          ? Math.max(0, Math.min(30, (Date.now() - latestParty.playbackState.serverUpdatedAt) / 1000))
+          : 0;
+      initialResumeMapRef.current[embedKey] = Math.floor(baseTime + transit);
     }
     const initialAutoPlay = initialAutoPlayMapRef.current[embedKey];
+    const initialResume = initialResumeMapRef.current[embedKey];
+    const canControlNow = Boolean(
+      latestParty &&
+        (latestParty.hostId === effectiveSelfIdRef.current ||
+          latestParty.settings?.permissions?.followersCanControlPlayback)
+    );
 
     try {
+      if (selectedProviderId === 'cinesrc') {
+        return buildCineSRCPlayerUrl({
+          tmdbId: embedContentId,
+          type: embedContentType,
+          seasonNumber: embedContentType === 'tv' ? mountSeason : undefined,
+          episodeNumber: embedContentType === 'tv' ? mountEpisode : undefined,
+          autoplay: initialAutoPlay,
+          autonext: embedContentType === 'tv' ? canControlNow : false,
+          disableContinuePrompt: true,
+          resumeSeconds: initialResume >= 5 ? initialResume : undefined
+        });
+      }
       if (embedContentType === 'tv') {
         return buildEpisodeUrl(
           selectedProviderId,
           embedContentId,
-          embedSeason,
-          embedEpisode,
+          mountSeason,
+          mountEpisode,
           undefined,
           { autoPlay: initialAutoPlay }
         );
@@ -694,7 +956,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       console.warn('[WatchPartyPage] URL generation error:', err);
       return '';
     }
-  }, [embedKey, embedContentId, embedContentType, selectedProviderId, embedSeason, embedEpisode, roomContentDecision.allowed, showPrePlaybackProtection]);
+  }, [embedKey, embedContentId, embedContentType, selectedProviderId, mountSeason, mountEpisode, roomContentDecision.allowed, showPrePlaybackProtection]);
 
   // Enter Room From Pre-Join Lobby
   const handleEnterRoom = async (options: {
@@ -1185,7 +1447,14 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   const safePartyName = party.partyName || 'Watch Party';
   const safeChat = party.chat || [];
   const safeParticipants = party.participants || [];
-  const maxParticipants = Math.max(party.settings?.maxParticipants || 12, safeParticipants.length);
+  const maxParticipants = Math.max(party.settings?.maxParticipants || 25, safeParticipants.length);
+  const displayProviderName =
+    providerCapability?.name ||
+    ((party.selectedServer || DEFAULT_WATCH_PARTY_PROVIDER_ID) === 'cinesrc'
+      ? 'CineSRC'
+      : (party.selectedServer || DEFAULT_WATCH_PARTY_PROVIDER_ID) === 'vidzen'
+      ? 'VidZen'
+      : String(party.selectedServer || DEFAULT_WATCH_PARTY_PROVIDER_ID).toUpperCase());
   const safeQueue = party.settings?.queue || [];
   const sliderMax = playbackDuration > 0 ? playbackDuration : Math.max(3600, playbackTime + 120);
 
@@ -1273,7 +1542,9 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         <div className="absolute top-3 left-3 px-2.5 py-1 rounded-lg bg-black/75 backdrop-blur-sm text-[11px] font-medium text-slate-200 flex items-center gap-2 z-20 pointer-events-none">
           <span
             className={`w-1.5 h-1.5 rounded-full ${
-              syncStatus === 'seeking'
+              playerErrorMessage
+                ? 'bg-rose-400'
+                : syncStatus === 'seeking'
                 ? 'bg-amber-400 animate-pulse'
                 : isPlayingLocal
                 ? 'bg-emerald-400'
@@ -1281,11 +1552,68 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
             }`}
           />
           <span>
-            {syncStatus === 'seeking'
+            {playerErrorMessage
+              ? 'Player error'
+              : syncStatus === 'seeking'
               ? 'Syncing...'
               : `${providerCapability?.name || party.selectedServer} · ${isPlayingLocal ? 'Playing' : 'Paused'}`}
           </span>
         </div>
+
+        {/* Autoplay Restriction Recovery Prompt */}
+        {autoplayBlocked && !playerErrorMessage && embedUrl && (
+          <div className="absolute inset-0 z-[25] bg-black/55 backdrop-blur-[2px] flex items-center justify-center p-4 pointer-events-auto">
+            <button
+              type="button"
+              onClick={() => {
+                setAutoplayBlocked(false);
+                const latest = partyRef.current;
+                const transit =
+                  latest?.playbackState?.playing && latest?.playbackState?.serverUpdatedAt
+                    ? Math.max(0, (Date.now() - latest.playbackState.serverUpdatedAt) / 1000)
+                    : 0;
+                const targetTime = (latest?.playbackState?.currentTime || playbackTime || 0) + transit;
+                playerAdapterRef.current?.play(targetTime);
+              }}
+              className="px-5 py-3 rounded-xl bg-white text-black hover:bg-slate-200 font-semibold text-sm flex items-center gap-2 shadow-2xl cursor-pointer"
+            >
+              <Play className="w-4 h-4 fill-current" />
+              <span>Resume Synchronized Playback</span>
+            </button>
+          </div>
+        )}
+
+        {/* Honest Player Error Banner (never auto-switches room provider without host action) */}
+        {playerErrorMessage && embedUrl && (
+          <div className="absolute bottom-4 left-4 right-4 sm:right-auto sm:max-w-md z-[25] rounded-xl bg-[#0C0F16]/95 border border-rose-500/35 px-4 py-3 flex items-start gap-3 shadow-2xl">
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+            <div className="min-w-0 flex-1 space-y-1">
+              <p className="text-xs font-semibold text-rose-100">Playback Sync Warning</p>
+              <p className="text-[11px] text-slate-300 leading-snug">{playerErrorMessage}</p>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPlayerErrorMessage(null);
+                    setIframeReloadNonce((n) => n + 1);
+                  }}
+                  className="px-2.5 py-1 rounded-lg bg-white text-black text-[11px] font-semibold hover:bg-slate-200 cursor-pointer"
+                >
+                  Reload Player
+                </button>
+                {isHost && selectedProviderId === 'cinesrc' && (
+                  <button
+                    type="button"
+                    onClick={() => setIsSettingsOpen(true)}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 text-white text-[11px] font-medium hover:bg-white/20 cursor-pointer"
+                  >
+                    Switch to Fallback
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Floating Navigation HUD while Auto-Fullscreen is active */}
         {isImmersiveAutoFs && isWatchActive && (
@@ -1534,7 +1862,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
           </div>
 
           <span className="text-[11px] font-mono text-slate-400 shrink-0">
-            Room {roomCode} · {party.privacy === 'public' ? 'Public' : 'Private'}
+            Room {roomCode} · {displayProviderName} · {party.privacy === 'public' ? 'Public' : 'Private'}
           </span>
         </div>
       </div>
@@ -1600,9 +1928,9 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
               <span className="font-mono text-slate-300">{roomCode}</span>
               <span>·</span>
               <span>{safeParticipants.length.toLocaleString()}/{maxParticipants.toLocaleString()}</span>
-              <span className="hidden sm:inline">·</span>
-              <span className="hidden sm:inline uppercase text-[10px] tracking-wider">
-                {party.selectedServer || 'vidzen'}
+              <span>·</span>
+              <span className="text-[10px] font-semibold tracking-wide text-slate-200">
+                {displayProviderName}
               </span>
               <CertificationBadge
                 certification={party.content?.certification || party.content?.contentRating}

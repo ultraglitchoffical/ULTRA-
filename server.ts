@@ -10,6 +10,7 @@ import { labApiRouter } from './server/routes/labApi';
 import { community4kApiRouter } from './server/routes/community4kApi';
 import { afkApiRouter } from './server/routes/afkApi';
 import { socialApiRouter } from './server/routes/socialApi';
+import { getPublicSupabaseClientConfig } from './server/middleware/authTokenVerifier';
 import { generateSitemapXml, generateSitemapTxt, generateRobotsTxt } from './server/services/sitemapService';
 
 dotenv.config();
@@ -137,6 +138,40 @@ async function startServer() {
   });
 
   const labRoutes = ['/discovery-lab', '/discovery-lab/', '/discovery-lab.html', '/lab', '/lab/', '/4k-lab', '/4k-lab/'];
+
+  // Serve extracted standalone Community SPA at /community (separate from ULTRA+ /social)
+  const communityDistPath = path.join(process.cwd(), 'community', 'dist');
+  const serveCommunityHtml = (_req: express.Request, res: express.Response) => {
+    const indexPath = path.join(communityDistPath, 'index.html');
+    if (!fs.existsSync(indexPath)) {
+      res.status(503).type('text/plain').send('Standalone Community build not found. Run: npx vite build --config community/vite.config.ts');
+      return;
+    }
+    const pub = getPublicSupabaseClientConfig();
+    const safeConfigJson = JSON.stringify({
+      supabaseUrl: pub.supabaseUrl,
+      supabasePublishableKey: pub.supabasePublishableKey,
+      apiBaseUrl: '/api/social',
+      routeBase: '/community'
+    }).replace(/</g, '\\u003c');
+    const html = fs.readFileSync(indexPath, 'utf-8').replace(
+      '<!-- __COMMUNITY_RUNTIME_CONFIG__ -->',
+      `<script>window.__COMMUNITY_CONFIG__=${safeConfigJson};</script>`
+    );
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(200).send(html);
+  };
+
+  app.use('/community/assets', express.static(path.join(communityDistPath, 'assets')));
+  app.get(['/community', '/community/*', '/community/'], (req, res, next) => {
+    if (req.path.startsWith('/community/assets/')) {
+      next();
+      return;
+    }
+    serveCommunityHtml(req, res);
+  });
 
   // Vite middleware for development vs static build for production
   if (process.env.NODE_ENV !== 'production') {

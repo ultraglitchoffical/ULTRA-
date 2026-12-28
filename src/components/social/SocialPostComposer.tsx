@@ -226,18 +226,32 @@ export const SocialPostComposer: React.FC<SocialPostComposerProps> = ({
       )}
 
       {uploadedMedia.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-2">
+        <div className="mt-3 space-y-2">
           {uploadedMedia.map((m, idx) => (
-            <div key={m.storagePath} className="relative w-20 h-20 rounded-lg overflow-hidden border border-white/15">
-              <img src={m.signedUrl} alt={m.altText || 'Uploaded media'} className="w-full h-full object-cover" />
-              <button
-                type="button"
-                aria-label="Remove image"
-                onClick={() => setUploadedMedia((prev) => prev.filter((_, i) => i !== idx))}
-                className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-3 h-3" />
-              </button>
+            <div key={m.storagePath} className="flex items-center gap-2.5">
+              <div className="relative w-16 h-16 shrink-0 rounded-lg overflow-hidden border border-white/15">
+                <img src={m.signedUrl} alt={m.altText || 'Uploaded media'} className="w-full h-full object-cover" />
+                <button
+                  type="button"
+                  aria-label="Remove image"
+                  onClick={() => setUploadedMedia((prev) => prev.filter((_, i) => i !== idx))}
+                  className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/75 text-white flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              </div>
+              <input
+                value={m.altText}
+                maxLength={300}
+                aria-label={`Alt text for image ${idx + 1}`}
+                placeholder="Describe this image (alt text, optional)"
+                onChange={(e) =>
+                  setUploadedMedia((prev) =>
+                    prev.map((item, i) => (i === idx ? { ...item, altText: e.target.value } : item))
+                  )
+                }
+                className={`flex-1 rounded-lg px-3 py-2 text-xs ${fieldCls}`}
+              />
             </div>
           ))}
         </div>
@@ -267,15 +281,20 @@ export const SocialPostComposer: React.FC<SocialPostComposerProps> = ({
           </button>
         </div>
 
-        <button
-          type="submit"
-          disabled={posting || uploading}
-          className={`px-5 min-h-[40px] rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
-            isLight ? 'bg-black text-white hover:bg-neutral-800' : 'bg-white text-black hover:bg-zinc-200'
-          }`}
-        >
-          {posting ? 'Posting...' : 'Post'}
-        </button>
+        <div className="flex items-center gap-3">
+          <span className={`text-[11px] tabular-nums ${body.length >= SOCIAL_LIMITS.postBodyMax * 0.9 ? 'text-amber-400' : isLight ? 'text-black/50' : 'text-zinc-500'}`}>
+            {body.length}/{SOCIAL_LIMITS.postBodyMax}
+          </span>
+          <button
+            type="submit"
+            disabled={posting || uploading}
+            className={`px-5 min-h-[40px] rounded-xl text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 ${
+              isLight ? 'bg-black text-white hover:bg-neutral-800' : 'bg-white text-black hover:bg-zinc-200'
+            }`}
+          >
+            {posting ? 'Posting...' : 'Post'}
+          </button>
+        </div>
       </div>
     </form>
   );

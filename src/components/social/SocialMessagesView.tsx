@@ -173,18 +173,32 @@ export const SocialMessagesView: React.FC<SocialMessagesViewProps> = ({ currentU
               })}
             </div>
 
+            {selected.membershipStatus === 'request' && (
+              <div className={`px-4 py-2 border-t text-[11px] ${mutedCls} ${isLight ? 'border-black/10' : 'border-white/10'}`}>
+                Accept this message request to continue the conversation.
+              </div>
+            )}
+
             <form onSubmit={handleSend} className={`p-3 border-t flex gap-2 ${isLight ? 'border-black/10' : 'border-white/10'}`}>
               <input
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
                 maxLength={2000}
-                placeholder="Write a private message..."
-                className={`flex-1 rounded-xl px-3.5 py-2 text-xs border ${isLight ? 'bg-neutral-50 border-black/15' : 'bg-white/[0.03] border-white/15'}`}
+                disabled={selected.membershipStatus === 'declined' || selected.membershipStatus === 'left' || selected.membershipStatus === 'request'}
+                placeholder={
+                  selected.membershipStatus === 'request'
+                    ? 'Accept request before replying...'
+                    : selected.membershipStatus === 'declined' || selected.membershipStatus === 'left'
+                    ? 'This conversation is closed.'
+                    : 'Write a private message...'
+                }
+                className={`flex-1 rounded-xl px-3.5 py-2 text-xs border disabled:opacity-50 ${isLight ? 'bg-neutral-50 border-black/15' : 'bg-white/[0.03] border-white/15'}`}
               />
               <button
                 type="submit"
+                disabled={selected.membershipStatus === 'declined' || selected.membershipStatus === 'left' || selected.membershipStatus === 'request'}
                 aria-label="Send message"
-                className={`px-4 min-h-[40px] rounded-xl cursor-pointer ${isLight ? 'bg-black text-white' : 'bg-white text-black'}`}
+                className={`px-4 min-h-[40px] rounded-xl cursor-pointer disabled:opacity-50 ${isLight ? 'bg-black text-white' : 'bg-white text-black'}`}
               >
                 <Send className="w-4 h-4" />
               </button>

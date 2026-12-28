@@ -66,6 +66,7 @@ export default defineConfig(() => {
             /^\/discovery-lab/,
             /^\/lab/,
             /^\/4k-lab/,
+            /^\/community/,
             /^\/sitemap/,
             /^\/robots\.txt$/,
             /^\/BingSiteAuth\.xml$/i,

@@ -194,7 +194,8 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
     { name: 'Binge Planner', path: '/binge-planner', icon: Clock },
     { name: 'Taste Analytics', path: '/taste-analytics', icon: Activity },
     { name: 'Year in ULTRA+', path: '/year-in-review', icon: Trophy },
-    { name: 'Social', path: '/social', icon: Users, meta: socialIsBeta ? 'BETA' : undefined }
+    { name: 'Social', path: '/social', icon: Users, meta: socialIsBeta ? 'BETA' : undefined },
+    { name: 'Community', path: '/community', icon: Globe, fullReload: true }
   ];
 
   const activeSecondaryLink = secondaryNavLinks.find(
@@ -484,7 +485,11 @@ export const Header: React.FC<HeaderProps> = ({ currentPath, onNavigate, onOpenS
                             {...moreMenuArrow.getItemProps(index)}
                             onClick={() => {
                               setMoreDropdownOpen(false);
-                              onNavigate(link.path);
+                              if ('fullReload' in link && link.fullReload) {
+                                window.location.assign(link.path);
+                              } else {
+                                onNavigate(link.path);
+                              }
                             }}
                             className={`w-full flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 ${
                               isLight

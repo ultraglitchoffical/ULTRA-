@@ -409,3 +409,10 @@ export function requireCommunityAdmin(
 
   next();
 }
+
+export function getPublicSupabaseClientConfig(): { supabaseUrl: string; supabasePublishableKey: string } {
+  return {
+    supabaseUrl: SUPABASE_URL,
+    supabasePublishableKey: SUPABASE_ANON_KEY
+  };
+}

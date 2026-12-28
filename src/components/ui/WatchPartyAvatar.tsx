@@ -1,15 +1,52 @@
 // ULTRA+ Watch Party Avatar & Call Tile Palette Helper
-// Supports HTTPS URLs, safe client-compressed raster Data URIs, preset themes, and crisp initials fallback
+// Supports HTTPS URLs, safe client-compressed raster Data URIs, 18 preset themes, and crisp initials fallback
 
 import React, { useState, useEffect } from 'react';
-import { Sparkles, Film, Headphones, Flame, Compass, Crown } from 'lucide-react';
+import {
+  Sparkles,
+  Film,
+  Headphones,
+  Flame,
+  Compass,
+  Crown,
+  Moon,
+  Sun,
+  Zap,
+  Heart,
+  Star,
+  Popcorn,
+  Gamepad2,
+  Clapperboard,
+  Waves,
+  Trees,
+  Trophy,
+  Orbit
+} from 'lucide-react';
 
 export interface GuestAvatarPreset {
   id: string;
   label: string;
   gradientClass: string;
   ringClass: string;
-  iconKey: 'sparkles' | 'film' | 'headphones' | 'flame' | 'compass' | 'crown';
+  iconKey:
+    | 'sparkles'
+    | 'film'
+    | 'headphones'
+    | 'flame'
+    | 'compass'
+    | 'crown'
+    | 'moon'
+    | 'sun'
+    | 'zap'
+    | 'heart'
+    | 'star'
+    | 'popcorn'
+    | 'gamepad'
+    | 'clapperboard'
+    | 'waves'
+    | 'trees'
+    | 'trophy'
+    | 'orbit';
 }
 
 export const GUEST_AVATAR_PRESETS: GuestAvatarPreset[] = [
@@ -54,6 +91,90 @@ export const GUEST_AVATAR_PRESETS: GuestAvatarPreset[] = [
     gradientClass: 'from-rose-500 via-red-600 to-orange-600',
     ringClass: 'ring-rose-400/50',
     iconKey: 'crown'
+  },
+  {
+    id: 'preset:midnight',
+    label: 'Midnight Owl',
+    gradientClass: 'from-slate-700 via-indigo-900 to-blue-800',
+    ringClass: 'ring-indigo-300/40',
+    iconKey: 'moon'
+  },
+  {
+    id: 'preset:sunset',
+    label: 'Sunset Drive',
+    gradientClass: 'from-orange-400 via-rose-500 to-fuchsia-600',
+    ringClass: 'ring-orange-300/50',
+    iconKey: 'sun'
+  },
+  {
+    id: 'preset:neon-cyan',
+    label: 'Cyber Cyan',
+    gradientClass: 'from-cyan-400 via-sky-500 to-indigo-600',
+    ringClass: 'ring-cyan-300/50',
+    iconKey: 'zap'
+  },
+  {
+    id: 'preset:sakura',
+    label: 'Sakura Bloom',
+    gradientClass: 'from-pink-400 via-rose-400 to-red-400',
+    ringClass: 'ring-pink-300/50',
+    iconKey: 'heart'
+  },
+  {
+    id: 'preset:aurora',
+    label: 'Aurora Sky',
+    gradientClass: 'from-emerald-400 via-cyan-500 to-violet-500',
+    ringClass: 'ring-emerald-300/50',
+    iconKey: 'star'
+  },
+  {
+    id: 'preset:popcorn',
+    label: 'Popcorn Club',
+    gradientClass: 'from-yellow-400 via-amber-500 to-orange-500',
+    ringClass: 'ring-yellow-300/50',
+    iconKey: 'popcorn'
+  },
+  {
+    id: 'preset:retro',
+    label: 'Retro Arcade',
+    gradientClass: 'from-purple-500 via-fuchsia-600 to-cyan-500',
+    ringClass: 'ring-purple-300/50',
+    iconKey: 'gamepad'
+  },
+  {
+    id: 'preset:noir',
+    label: 'Classic Noir',
+    gradientClass: 'from-zinc-500 via-neutral-700 to-zinc-900',
+    ringClass: 'ring-zinc-300/40',
+    iconKey: 'clapperboard'
+  },
+  {
+    id: 'preset:ocean',
+    label: 'Deep Ocean',
+    gradientClass: 'from-sky-500 via-blue-700 to-teal-700',
+    ringClass: 'ring-sky-300/50',
+    iconKey: 'waves'
+  },
+  {
+    id: 'preset:forest',
+    label: 'Pine Cabin',
+    gradientClass: 'from-lime-500 via-emerald-600 to-green-800',
+    ringClass: 'ring-lime-300/50',
+    iconKey: 'trees'
+  },
+  {
+    id: 'preset:gold',
+    label: "Director's Gold",
+    gradientClass: 'from-amber-300 via-yellow-500 to-amber-700',
+    ringClass: 'ring-amber-200/60',
+    iconKey: 'trophy'
+  },
+  {
+    id: 'preset:cosmic',
+    label: 'Cosmic Drift',
+    gradientClass: 'from-indigo-500 via-violet-700 to-fuchsia-700',
+    ringClass: 'ring-violet-300/50',
+    iconKey: 'orbit'
   }
 ];
 
@@ -98,6 +219,30 @@ function renderPresetIcon(iconKey: GuestAvatarPreset['iconKey'], iconSizeClass: 
       return <Compass className={iconSizeClass} />;
     case 'crown':
       return <Crown className={iconSizeClass} />;
+    case 'moon':
+      return <Moon className={iconSizeClass} />;
+    case 'sun':
+      return <Sun className={iconSizeClass} />;
+    case 'zap':
+      return <Zap className={iconSizeClass} />;
+    case 'heart':
+      return <Heart className={iconSizeClass} />;
+    case 'star':
+      return <Star className={iconSizeClass} />;
+    case 'popcorn':
+      return <Popcorn className={iconSizeClass} />;
+    case 'gamepad':
+      return <Gamepad2 className={iconSizeClass} />;
+    case 'clapperboard':
+      return <Clapperboard className={iconSizeClass} />;
+    case 'waves':
+      return <Waves className={iconSizeClass} />;
+    case 'trees':
+      return <Trees className={iconSizeClass} />;
+    case 'trophy':
+      return <Trophy className={iconSizeClass} />;
+    case 'orbit':
+      return <Orbit className={iconSizeClass} />;
     default:
       return <Sparkles className={iconSizeClass} />;
   }

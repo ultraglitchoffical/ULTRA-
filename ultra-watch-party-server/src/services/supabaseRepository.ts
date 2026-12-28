@@ -1059,7 +1059,13 @@ export class SupabaseWatchPartyRepository {
       certification: rawContent.certification
     };
 
-    const server: 'vidzen' | 'moviesapi' = row.selected_server === 'moviesapi' ? 'moviesapi' : 'vidzen';
+    const rawSelectedServer = typeof row.selected_server === 'string' ? row.selected_server.trim().toLowerCase() : '';
+    const server: 'cinesrc' | 'vidzen' | 'moviesapi' =
+      rawSelectedServer === 'cinesrc'
+        ? 'cinesrc'
+        : rawSelectedServer === 'moviesapi'
+        ? 'moviesapi'
+        : 'vidzen';
     const roomCode = String(row.room_code || partyId);
     const rawSettings = row.settings && typeof row.settings === 'object' ? row.settings : {};
     const rawPermissions = rawSettings.permissions && typeof rawSettings.permissions === 'object' ? rawSettings.permissions : {};

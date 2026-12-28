@@ -1,5 +1,9 @@
 import { getEnvironment } from '../config/environment.js';
-import { isSupportedWatchPartyProvider } from '../config/providerRegistry.js';
+import {
+  getDefaultWatchPartyProvider,
+  isSupportedWatchPartyProvider
+} from '../config/providerRegistry.js';
+import { clampPlaybackDuration } from './playback/cinesrcProtocol.js';
 import {
   AuthenticatedMemberContext,
   CreateRoomInput,
@@ -55,6 +59,7 @@ export class RoomService {
   private hostGraceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   private participantGraceTimers: Map<string, ReturnType<typeof setTimeout>> = new Map();
   private lastPlaybackPersistAt: Map<string, number> = new Map();
+  private recentCommandIds: Map<string, string[]> = new Map();
   private roomLocks: Map<string, Promise<unknown>> = new Map();
   private listeners: RoomServiceEventListener = {};
 
@@ -335,13 +340,14 @@ export class RoomService {
       isGuest ? 'Guest Host' : 'ULTRA+ Host'
     );
     const hostAvatar = verifiedMember ? verifiedProfileAvatar || input.host.avatar : input.host.avatar;
-    const server: 'vidzen' | 'moviesapi' = isSupportedWatchPartyProvider(input.server)
-      ? input.server
-      : 'vidzen';
+    const normalizedInputServer = typeof input.server === 'string' ? input.server.trim().toLowerCase() : undefined;
+    const server: 'cinesrc' | 'vidzen' | 'moviesapi' = isSupportedWatchPartyProvider(normalizedInputServer)
+      ? normalizedInputServer
+      : getDefaultWatchPartyProvider();
 
     const maxParticipants = input.maxParticipants
       ? Math.max(2, Math.min(env.maxRoomCapacity, input.maxParticipants))
-      : Math.min(env.maxRoomCapacity, 12);
+      : env.maxRoomCapacity;
 
     const hostParticipant: WatchPartyParticipantRecord = {
       id: hostParticipantId,
@@ -1117,7 +1123,10 @@ export class RoomService {
     roomId: string,
     actorId: string,
     input: PlaybackCommandInput
-  ): Promise<{ ok: true; event: PlaybackSyncEventPayload; snapshot: WatchPartyRoomSnapshot } | { ok: false; error: string }> {
+  ): Promise<
+    | { ok: true; deduplicated?: boolean; event: PlaybackSyncEventPayload; snapshot: WatchPartyRoomSnapshot }
+    | { ok: false; error: string }
+  > {
     const room = await this.getRoomOrLoad(roomId);
     if (!room) return { ok: false, error: 'Room not found.' };
     if (room.status === 'ENDED') return { ok: false, error: 'Watch Party has ended.' };
@@ -1132,9 +1141,39 @@ export class RoomService {
       return { ok: false, error: 'Only the host can control synchronized playback for this room.' };
     }
 
+    const incomingCommandId = sanitizeText(input.commandId, 64);
+    if (incomingCommandId) {
+      const seen = this.recentCommandIds.get(room.id) || [];
+      if (seen.includes(incomingCommandId) || room.playbackState.commandId === incomingCommandId) {
+        return {
+          ok: true,
+          deduplicated: true,
+          event: {
+            roomId: room.id,
+            action: input.action,
+            time: room.playbackState.currentTime,
+            duration: room.playbackState.duration,
+            playbackRate: room.playbackState.playbackRate,
+            seasonNumber: room.playbackState.seasonNumber,
+            episodeNumber: room.playbackState.episodeNumber,
+            bufferStatus: input.bufferStatus || (room.playbackState.playing ? 'playing' : 'ready'),
+            commandId: incomingCommandId,
+            revision: room.playbackState.revision,
+            senderId: actor.id,
+            senderName: actor.name,
+            sentAt: room.playbackState.serverUpdatedAt,
+            serverReceiptTime: Date.now(),
+            playbackState: { ...room.playbackState }
+          },
+          snapshot: this.toSnapshot(room)
+        };
+      }
+    }
+
     const now = Date.now();
     const nowIso = new Date(now).toISOString();
     const cleanTime = clampPlaybackTime(input.time);
+    const cleanDuration = clampPlaybackDuration(input.duration);
     const cleanRate = input.playbackRate !== undefined ? clampPlaybackRate(input.playbackRate) : room.playbackState.playbackRate;
 
     if (input.action === 'play') {
@@ -1151,15 +1190,24 @@ export class RoomService {
         const nextEpisode = Number.isInteger(Number(input.episodeNumber)) && Number(input.episodeNumber) > 0
           ? Number(input.episodeNumber)
           : room.playbackState.episodeNumber || 1;
+        const episodeChanged =
+          room.playbackState.seasonNumber !== nextSeason ||
+          room.playbackState.episodeNumber !== nextEpisode;
         room.playbackState.seasonNumber = nextSeason;
         room.playbackState.episodeNumber = nextEpisode;
         room.playbackState.currentTime = cleanTime;
+        if (episodeChanged && cleanDuration === undefined) {
+          room.playbackState.duration = 0;
+        }
       }
     }
 
     if (input.action !== 'buffer') {
       room.playbackState.currentTime = cleanTime;
       room.playbackState.playbackRate = cleanRate;
+      if (cleanDuration !== undefined) {
+        room.playbackState.duration = cleanDuration;
+      }
       if (input.seasonNumber !== undefined && room.content.type === 'tv') {
         room.playbackState.seasonNumber = Math.max(0, Math.floor(Number(input.seasonNumber)));
       }
@@ -1168,15 +1216,20 @@ export class RoomService {
       }
     }
 
+    const commandId = incomingCommandId || generateEntityId('cmd');
     room.playbackState.revision += 1;
     room.playbackState.updatedAt = now;
     room.playbackState.serverUpdatedAt = now;
     room.playbackState.updatedBy = actor.name;
     room.playbackState.updatedById = actor.id;
-    room.playbackState.commandId = sanitizeText(input.commandId, 64) || generateEntityId('cmd');
+    room.playbackState.commandId = commandId;
     actor.currentPlaybackTime = cleanTime;
     room.updatedAt = nowIso;
     room.lastActivityAt = now;
+
+    // Track bounded command history per room to prevent duplicate echo rebroadcasts
+    const updatedSeen = [...(this.recentCommandIds.get(room.id) || []), commandId].slice(-100);
+    this.recentCommandIds.set(room.id, updatedSeen);
 
     await this.store.save(room);
 
@@ -1191,6 +1244,7 @@ export class RoomService {
       roomId: room.id,
       action: input.action,
       time: room.playbackState.currentTime,
+      duration: room.playbackState.duration,
       playbackRate: room.playbackState.playbackRate,
       seasonNumber: room.playbackState.seasonNumber,
       episodeNumber: room.playbackState.episodeNumber,

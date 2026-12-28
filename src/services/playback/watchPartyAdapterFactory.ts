@@ -1,14 +1,31 @@
 // ULTRA+ Watch Party Adapter Factory & Honest Provider Capability Registry
 
 import { WatchPartyPlayerAdapter, ProviderSyncCapabilities } from './WatchPartyPlayerAdapter';
+import { CineSRCWatchPartyAdapter } from './CineSRCWatchPartyAdapter';
 import { VidZenWatchPartyAdapter } from './VidZenWatchPartyAdapter';
+
+export const DEFAULT_WATCH_PARTY_PROVIDER_ID = 'cinesrc' as const;
 
 export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
   {
+    id: 'cinesrc',
+    name: 'CineSRC',
+    badge: 'Primary',
+    desc: 'Default Watch Party sync provider. Bidirectional cinesrc:command & cinesrc:* postMessage sync including TV episode transitions.',
+    supported: true,
+    supportsPlayPause: true,
+    supportsSeek: true,
+    supportsTimeUpdates: true,
+    supportsDuration: true,
+    supportsEpisodeTransitions: true,
+    supportsPlayerCommands: true,
+    verificationStatus: 'adapter_implemented_external_unverified'
+  },
+  {
     id: 'vidzen',
     name: 'VidZen',
-    badge: 'Sync Adapter',
-    desc: 'Bidirectional play/pause/seek/status postMessage adapter implemented for https://vidzen.fun (external runtime behavior verified per session).',
+    badge: 'Fallback',
+    desc: 'Secondary fallback Watch Party sync provider for https://vidzen.fun rooms and host-switched fallback playback.',
     supported: true,
     supportsPlayPause: true,
     supportsSeek: true,
@@ -17,20 +34,6 @@ export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
     supportsEpisodeTransitions: false,
     supportsPlayerCommands: true,
     verificationStatus: 'adapter_implemented_external_unverified'
-  },
-  {
-    id: 'cinesrc',
-    name: 'Cinesrc',
-    badge: 'Solo / CW Only',
-    desc: 'Cinesrc supports Continue Watching progress tracking, not multi-user Watch Party room synchronization.',
-    supported: false,
-    supportsPlayPause: false,
-    supportsSeek: false,
-    supportsTimeUpdates: true,
-    supportsDuration: true,
-    supportsEpisodeTransitions: true,
-    supportsPlayerCommands: false,
-    verificationStatus: 'continue_watching_only_not_watch_party_verified'
   },
   {
     id: 'cinezo',
@@ -50,13 +53,13 @@ export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
 
 export function isWatchPartySupportedProvider(providerId?: string): boolean {
   if (!providerId) return false;
-  const p = providerId.toLowerCase();
-  return p === 'vidzen';
+  const p = providerId.trim().toLowerCase();
+  return p === 'cinesrc' || p === 'vidzen';
 }
 
 export function getWatchPartyProviderCapability(providerId?: string): ProviderSyncCapabilities | undefined {
   if (!providerId) return undefined;
-  const normalized = providerId.toLowerCase();
+  const normalized = providerId.trim().toLowerCase();
   return WATCH_PARTY_SUPPORTED_PROVIDERS.find((p) => p.id === normalized);
 }
 
@@ -64,7 +67,11 @@ export function createWatchPartyAdapter(
   providerId: string,
   iframe: HTMLIFrameElement
 ): WatchPartyPlayerAdapter | null {
-  const normalized = (providerId || '').toLowerCase();
+  const normalized = (providerId || '').trim().toLowerCase();
+
+  if (normalized === 'cinesrc') {
+    return new CineSRCWatchPartyAdapter(iframe);
+  }
 
   if (normalized === 'vidzen') {
     return new VidZenWatchPartyAdapter(iframe);

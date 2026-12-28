@@ -36,7 +36,7 @@ export const WatchPartyParticipants: React.FC<WatchPartyParticipantsProps> = ({
   isHost,
   participants,
   waitingRoom = [],
-  maxParticipants = 12
+  maxParticipants = 25
 }) => {
   const { showToast } = useToast();
   const [reportingTarget, setReportingTarget] = useState<WatchPartyParticipant | null>(null);

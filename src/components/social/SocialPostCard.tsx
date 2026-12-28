@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { SocialComment, SocialPost } from '../../types/social';
 import { socialApi } from '../../services/socialApi';
+import { COMMUNITY_BRAND, getCommunityPostShareUrl, getContentRefDestination } from '../../config/communityBrand';
 import { useTheme } from '../../context/ThemeContext';
 import { SocialReportModal } from './SocialReportModal';
 
@@ -72,7 +73,7 @@ export const SocialPostCard: React.FC<SocialPostCardProps> = ({
   };
 
   const handleCopyLink = async () => {
-    const url = `${window.location.origin}/#/social/post/${post.id}`;
+    const url = getCommunityPostShareUrl(post.id, window.location.origin, COMMUNITY_BRAND);
     try {
       await navigator.clipboard.writeText(url);
       setCopied(true);
@@ -244,23 +245,38 @@ export const SocialPostCard: React.FC<SocialPostCardProps> = ({
       )}
 
       {/* Optional Content Reference */}
-      {post.contentRef && (
-        <button
-          type="button"
-          onClick={() => onNavigate(post.contentRef!.mediaType === 'tv' ? `/tv/${post.contentRef!.tmdbId}` : `/movie/${post.contentRef!.tmdbId}`)}
-          className={`mb-3 w-full flex items-center gap-3 p-3 rounded-xl border text-left cursor-pointer transition-colors ${
-            isLight ? 'border-black/10 bg-black/[0.02] hover:bg-black/[0.05]' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
-          }`}
-        >
-          <Film className="w-4 h-4 shrink-0" />
-          <div className="min-w-0">
-            <p className="text-xs font-semibold truncate">{post.contentRef.title}</p>
-            <p className={`text-[11px] uppercase tracking-wider ${mutedCls}`}>
-              {post.contentRef.mediaType}{post.contentRef.year ? ` · ${post.contentRef.year}` : ''}
-            </p>
-          </div>
-        </button>
-      )}
+      {post.contentRef && (() => {
+        const dest = getContentRefDestination(post.contentRef.mediaType, post.contentRef.tmdbId, COMMUNITY_BRAND);
+        const content = (
+          <>
+            <Film className="w-4 h-4 shrink-0" />
+            <div className="min-w-0">
+              <p className="text-xs font-semibold truncate">{post.contentRef.title}</p>
+              <p className={`text-[11px] uppercase tracking-wider ${mutedCls}`}>
+                {post.contentRef.mediaType}{post.contentRef.year ? ` · ${post.contentRef.year}` : ''}
+              </p>
+            </div>
+          </>
+        );
+        const boxCls = `mb-3 w-full flex items-center gap-3 p-3 rounded-xl border text-left transition-colors ${
+          isLight ? 'border-black/10 bg-black/[0.02] hover:bg-black/[0.05]' : 'border-white/10 bg-white/[0.02] hover:bg-white/[0.05]'
+        }`;
+        if (!dest) {
+          return <div className={boxCls}>{content}</div>;
+        }
+        if (dest.external) {
+          return (
+            <a href={dest.href} target="_blank" rel="noopener noreferrer" className={`${boxCls} cursor-pointer`}>
+              {content}
+            </a>
+          );
+        }
+        return (
+          <button type="button" onClick={() => onNavigate(dest.href)} className={`${boxCls} cursor-pointer`}>
+            {content}
+          </button>
+        );
+      })()}
 
       {/* Media */}
       {post.media.length > 0 && (

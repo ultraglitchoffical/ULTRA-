@@ -4,7 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { Redis } from 'ioredis';
 import { buildIceServers, getEnvironment, isOriginAllowed } from './config/environment.js';
-import { listProviderCapabilities } from './config/providerRegistry.js';
+import { getDefaultWatchPartyProvider, listProviderCapabilities } from './config/providerRegistry.js';
 import { attachOptionalAuth } from './middleware/authentication.js';
 import { createIpRateLimitMiddleware } from './middleware/rateLimit.js';
 import { CleanupService } from './services/cleanupService.js';
@@ -128,13 +128,19 @@ export async function createWatchPartyServer(): Promise<WatchPartyServerInstance
         jwksConfigured: persistence.jwksConfigured
       },
       publicRoomCount: publicRooms.length,
+      defaultProvider: getDefaultWatchPartyProvider(),
+      maxParticipants: env.maxRoomCapacity,
       timestamp: new Date().toISOString()
     });
   });
 
   app.get('/api/providers', (_req, res) => {
+    const liveEnv = getEnvironment();
     res.status(200).json({
       ok: true,
+      defaultProvider: getDefaultWatchPartyProvider(),
+      cinesrcWatchPartySync: liveEnv.cinesrcWatchPartySync,
+      maxParticipants: liveEnv.maxRoomCapacity,
       providers: listProviderCapabilities()
     });
   });

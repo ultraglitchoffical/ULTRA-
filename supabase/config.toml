@@ -4,3 +4,10 @@
 
 [functions.recombee-sync]
 verify_jwt = false
+
+# ULTRA+ Community V4 Fenced Social Storage Cleanup & Reconciliation Edge Function
+# Authentication is enforced inside social-storage-cleanup via constant-time
+# verification of SOCIAL_CLEANUP_JOB_SECRET or SUPABASE_SERVICE_ROLE_KEY.
+[functions.social-storage-cleanup]
+verify_jwt = false
+

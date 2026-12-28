@@ -1,3 +1,4 @@
+import { getDefaultWatchPartyProvider } from '../config/providerRegistry.js';
 import { CreateRoomInput, JoinRoomInput } from '../types/participant.js';
 import { UltraAgeBand } from '../types/room.js';
 
@@ -152,7 +153,10 @@ export function validateCreateRoomInput(body: unknown): { valid: true; data: Cre
       },
       privacy: raw.privacy === 'public' ? 'public' : 'private',
       password: typeof raw.password === 'string' && raw.password.trim() ? raw.password.trim() : undefined,
-      server: typeof raw.server === 'string' ? raw.server.trim().toLowerCase() : 'vidzen',
+      server:
+        typeof raw.server === 'string' && raw.server.trim()
+          ? raw.server.trim().toLowerCase()
+          : getDefaultWatchPartyProvider(),
       seasonNumber: type === 'tv' ? seasonNumber || 1 : undefined,
       episodeNumber: type === 'tv' ? episodeNumber || 1 : undefined,
       hostApprovalRequired: Boolean(raw.hostApprovalRequired),

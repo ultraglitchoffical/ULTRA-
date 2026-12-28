@@ -12,7 +12,7 @@
            │
            ▼
 [Layer 1: Database Schema]
-  2026_ultra_social_platform.sql (35 social_* tables, 21 indexes, 11 fns, 1 trigger, 69 RLS, 3 buckets)
+  supabase/migrations/2026_ultra_social_platform_hardened_v4_corrected.sql (36 social_* tables, 42 fns, 69 RLS, 3 buckets)
            │
            ▼
 [Layer 2: Zero-Dependency Shared Core]
@@ -63,9 +63,9 @@
 6. **No production SQL or migration is authorised by this decision.** Before any database write, inspect the live project, verify whether the Social migration is already applied and whether `social_*` contains data, take a backup, and obtain explicit approval.
 
 ### Phase 1 — Database & Storage Foundation
-1. Apply `supabase/migrations/2026_ultra_social_platform.sql` (adapt default announcement copy in `line 29` only if desired; keep `launch_approved = false`).
-2. Verify all 35 tables, 21 indexes, 11 functions, 1 trigger, 69 RLS policies, and 3 private buckets (`social-avatars`, `social-post-media`, `social-story-media`).
-3. Add a scheduled cleanup job (e.g., daily/hourly Edge Function or worker) that calls `social_cleanup_expired_artifacts()` **and** deletes orphaned binary objects from `social-story-media`.
+1. After completing live read-only inspection and backup verification, apply `supabase/migrations/2026_ultra_social_platform_hardened_v4_corrected.sql` (do not use older V1–V4 files; keep `launch_approved = false`).
+2. Verify all 36 tables, 42 functions (locked down with `REVOKE ALL` and `SET search_path = pg_catalog, public`), 69 RLS policies, and 3 private buckets (`social-avatars`, `social-post-media`, `social-story-media`).
+3. Deploy and schedule the V4 fenced Storage cleanup worker (`supabase/functions/social-storage-cleanup/index.ts` or `scripts/social_storage_cleanup_worker.ts`, backed by `supabase/functions/_shared/socialStorageCleanup.ts`). It calls `social_cleanup_expired_artifacts_v2()`, claims batches via `social_claim_storage_cleanup_batch_v4()`, reverifies via `social_reverify_storage_cleanup_claim()`, deletes objects from Storage, finalizes with `social_complete_storage_cleanup_claim()` / `social_fail_storage_cleanup_claim()`, and provides manual reconciliation for `deleting` / `dead_letter` rows. Never call the deprecated `0A000` legacy RPCs.
 
 ### Phase 2 — Copy Zero-Dependency Shared Core
 1. `src/types/social.ts`

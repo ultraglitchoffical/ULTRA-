@@ -1,6 +1,7 @@
 # ULTRA+ Community — Database & Storage Inventory
 
-> **Source of Truth:** `supabase/migrations/2026_ultra_social_platform.sql` (`1,073` lines).
+> **Baseline Inventory Source:** `supabase/migrations/2026_ultra_social_platform.sql` (`1,073` lines).  
+> **Latest Target Migration:** `supabase/migrations/2026_ultra_social_platform_hardened_v4_corrected.sql` (`3,228` lines, `36` tables, `42` functions, `69` RLS policies, `3` private buckets — moved verbatim from `public/assets/aistudio/`).  
 > **Verified Isolation:** Zero foreign keys point to `public.profiles` or any ULTRA+ streaming table. Every external FK points strictly to `auth.users(id)`.
 
 ---

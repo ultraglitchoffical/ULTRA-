@@ -372,6 +372,7 @@ export class WatchPartyService {
     storageMode?: string;
     supabasePersistence?: { enabled: boolean; mode: string; jwksConfigured?: boolean };
     publicRoomCount?: number;
+    cinesrcSyncSupported?: boolean;
     error?: string;
   }> {
     const { url } = resolveWatchPartyServerUrl();
@@ -384,12 +385,28 @@ export class WatchPartyService {
         return { reachable: false, url, error: `Health check returned HTTP ${res.status}` };
       }
       const data = await res.json();
+      let cinesrcSyncSupported: boolean | undefined;
+      try {
+        const provRes = await fetch(`${url}/api/providers`);
+        if (provRes.ok) {
+          const provJson = await provRes.json();
+          const cinesrc = Array.isArray(provJson?.providers)
+            ? provJson.providers.find((p: any) => String(p?.id || '').toLowerCase() === 'cinesrc')
+            : undefined;
+          if (cinesrc) {
+            cinesrcSyncSupported = Boolean(cinesrc.supportsWatchPartySync);
+          }
+        }
+      } catch {
+        // Optional capability probe
+      }
       return {
         reachable: data?.status === 'ok',
         url,
         storageMode: data?.storageMode,
         supabasePersistence: data?.supabasePersistence,
-        publicRoomCount: data?.publicRoomCount
+        publicRoomCount: data?.publicRoomCount,
+        cinesrcSyncSupported
       };
     } catch (err: any) {
       return { reachable: false, url, error: err?.message || 'Backend unreachable.' };
@@ -445,7 +462,7 @@ export class WatchPartyService {
   }): Promise<WatchPartyData> {
     const server: WatchPartyServerId = isWatchPartySupportedProvider(params.server)
       ? (params.server as WatchPartyServerId)
-      : 'vidzen';
+      : 'cinesrc';
 
     const res = await this.request<{
       room: WatchPartyData;
@@ -1134,7 +1151,7 @@ export class WatchPartyService {
     const rawContent = raw?.content && typeof raw.content === 'object' ? raw.content : {};
     const selectedServer: WatchPartyServerId = isWatchPartySupportedProvider(raw?.selectedServer)
       ? raw.selectedServer
-      : 'vidzen';
+      : 'cinesrc';
 
     return {
       ...raw,
@@ -1174,7 +1191,7 @@ export class WatchPartyService {
           hostApprovalRequired: Boolean(rawPermissions.hostApprovalRequired),
           followersCanControlPlayback: Boolean(rawPermissions.followersCanControlPlayback)
         },
-        maxParticipants: Number(rawSettings.maxParticipants || 12),
+        maxParticipants: Number(rawSettings.maxParticipants || raw?.maxParticipants || 25),
         hasPassword: Boolean(rawSettings.hasPassword),
         effectiveMaxAgeBand: rawSettings.effectiveMaxAgeBand,
         queue: Array.isArray(rawSettings.queue) ? rawSettings.queue : []

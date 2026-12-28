@@ -55,7 +55,7 @@ export const WatchPartyCallOverlay: React.FC<WatchPartyCallOverlayProps> = ({
   partyId,
   memberId,
   participants,
-  maxParticipants = 12,
+  maxParticipants = 25,
   micAllowedByHost = true,
   cameraAllowedByHost = true,
   unreadChatCount = 0,
