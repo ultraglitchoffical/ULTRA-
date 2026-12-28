@@ -45,6 +45,7 @@ export class CinesrcWatchPartyAdapter implements WatchPartyPlayerAdapter {
         return;
       } else return;
 
+      if (!type) return;
       this.updateState(currentTime, duration);
       this.emit({ event: type, ...this.lastKnownState, raw: payload });
     };
@@ -85,7 +86,7 @@ export class CinesrcWatchPartyAdapter implements WatchPartyPlayerAdapter {
   isWithinRemoteSyncWindow(): boolean { return Date.now() < this.remoteSyncSuppressUntil; }
   getLastKnownState() { return { ...this.lastKnownState }; }
   requestStatus(): void { this.postCommand('getCurrentTime'); this.postCommand('getDuration'); this.postCommand('getPaused'); }
-  play(time?: number): void { this.markRemoteSyncApplied(1000); if (Number.isFinite(time) && (time as number) >= 0) this.postCommand('seek', [time as number]); this.postCommand('play'); }
+  play(time?: number): void { this.markRemoteSyncApplied(1000); if (typeof time === 'number' && Number.isFinite(time) && time >= 0) this.postCommand('seek', [time]); this.postCommand('play'); }
   pause(time?: number): void { this.markRemoteSyncApplied(1000); if (Number.isFinite(time) && (time as number) >= 0) this.postCommand('seek', [time as number]); this.postCommand('pause'); }
   seek(time: number): void { if (Number.isFinite(time) && time >= 0) { this.markRemoteSyncApplied(1000); this.postCommand('seek', [time]); } }
   setVolume(level: number): void { if (Number.isFinite(level)) this.postCommand('setVolume', [Math.max(0, Math.min(1, level))]); }
