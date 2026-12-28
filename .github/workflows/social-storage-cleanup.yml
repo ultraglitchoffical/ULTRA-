@@ -1,6 +1,12 @@
 name: ULTRA+ Community Storage Cleanup
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/social-storage-cleanup.yml"
+      - "scripts/social_storage_cleanup_worker.ts"
+      - "supabase/functions/_shared/socialStorageCleanup.ts"
   schedule:
     - cron: "*/15 * * * *"
   workflow_dispatch:
