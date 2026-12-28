@@ -3,7 +3,7 @@
 import { ContentItem } from './index';
 import type { ProfileAgePolicy, UltraAgeBand } from './classification';
 
-export type WatchPartyStatus = 'SCHEDULED' | 'OPEN' | 'LIVE' | 'LOCKED' | 'ENDED' | 'CANCELLED';
+export type WatchPartyStatus = 'SCHEDULED' | 'OPEN' | 'LIVE' | 'LOCKED' | 'ENDED' | 'CANCELLED' | 'EXPIRED';
 export type WatchPartyPrivacy = 'public' | 'private';
 export type WatchPartyServerId = 'cinesrc' | 'vidzen';
 
@@ -180,6 +180,10 @@ export interface WatchPartyData {
   selectedServer: WatchPartyServerId;
   createdAt: string;
   updatedAt: string;
+  lastActivityAt?: number;
+  lastActiveAt?: number;
+  expiredAt?: string | null;
+  expirationReason?: string | null;
 }
 
 export interface WatchPartyDirectorySummary {
@@ -214,6 +218,9 @@ export interface WatchPartyPublicSummary {
 
 export interface WatchPartyRoomPreview {
   exists: boolean;
+  expired?: boolean;
+  expiredAt?: string | null;
+  expirationReason?: string | null;
   id?: string;
   roomCode?: string;
   partyName?: string;
@@ -369,5 +376,91 @@ export interface WatchPartyReportSummary {
   status: string;
   createdAt: string;
 }
+
+export interface WatchPartyAdminRoomSummary {
+  id: string;
+  roomCode: string;
+  partyName: string;
+  hostId: string;
+  hostName: string;
+  hostSupabaseUserId?: string;
+  hostIsGuest: boolean;
+  privacy: WatchPartyPrivacy;
+  status: WatchPartyStatus;
+  participantCount: number;
+  waitingCount: number;
+  maxParticipants: number;
+  selectedServer: WatchPartyServerId | 'moviesapi';
+  content: ContentItem;
+  createdAt: string;
+  updatedAt: string;
+  lastActivityAt: number;
+  lastActiveAt: number;
+  emptySince?: number | null;
+  expiredAt?: string | null;
+  expirationReason?: string | null;
+  expiresAt: number;
+  inactivityElapsedMs: number;
+  timeRemainingMs: number | null;
+  isAbandoned: boolean;
+  isEligibleForCleanup: boolean;
+}
+
+export interface WatchPartyCleanupLogEntry {
+  id: string;
+  runId: string;
+  triggerSource: 'scheduled' | 'manual' | 'cron';
+  triggeredByUserId?: string | null;
+  triggeredByEmail?: string | null;
+  partyId?: string | null;
+  roomCode?: string | null;
+  partyName?: string | null;
+  action: 'expired_inactive' | 'manual_delete' | 'abandoned_cleanup' | 'ttl_expired' | 'retry_failed' | 'sweep_summary';
+  status: 'success' | 'failed' | 'skipped';
+  reason?: string | null;
+  participantsAtCheck: number;
+  retryCount: number;
+  details?: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface WatchPartyCleanupRunResult {
+  ok: boolean;
+  runId: string;
+  triggerSource: 'scheduled' | 'manual' | 'cron';
+  skippedConcurrent: boolean;
+  checkedCount: number;
+  expiredCount: number;
+  deletedCount: number;
+  failedCount: number;
+  retriedCount: number;
+  expiredRoomIds: string[];
+  errors: Array<{ roomId: string; message: string; retryCount: number }>;
+  startedAt: string;
+  finishedAt: string;
+}
+
+export interface WatchPartyCleanupWorkerStats {
+  running: boolean;
+  inFlight: boolean;
+  totalRuns: number;
+  totalExpired: number;
+  totalFailed: number;
+  inactivityThresholdMs: number;
+  lastRunSummary: WatchPartyCleanupRunResult | null;
+}
+
+export interface WatchPartyAdminRoomsResponse {
+  rooms: WatchPartyAdminRoomSummary[];
+  stats: {
+    total: number;
+    activeCount: number;
+    abandonedCount: number;
+    eligibleForCleanupCount: number;
+    expiredCount: number;
+  };
+  worker: WatchPartyCleanupWorkerStats;
+}
+
 
 

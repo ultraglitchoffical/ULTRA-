@@ -34,6 +34,7 @@ import {
   Info,
   LayoutGrid,
   ArrowLeftRight,
+  Clock,
   X
 } from 'lucide-react';
 import { resolveTmdbImageUrl } from '../utils/mediaUrl';
@@ -1495,6 +1496,66 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
                 className="flex-1 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Open Hub
+              </button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    if (
+      preview.expired ||
+      preview.status === 'EXPIRED' ||
+      preview.status === 'ENDED' ||
+      preview.status === 'CANCELLED' ||
+      lockReason === 'ended'
+    ) {
+      const isExpired = preview.expired || preview.status === 'EXPIRED';
+      const detailMessage =
+        terminalMessage ||
+        preview.expirationReason ||
+        (isExpired
+          ? 'This Watch Party room automatically expired after 24 hours of inactivity and can no longer be joined.'
+          : 'This Watch Party room has ended.');
+
+      return (
+        <div className="wp-full-min-h w-full bg-[#06070A] flex flex-col items-center p-4 sm:p-6 lg:p-10 text-center overflow-y-auto overflow-x-hidden">
+          <div
+            data-tv-zone="wp-expired"
+            className="my-auto w-full max-w-md lg:max-w-xl bg-[#0C0F16] border border-white/10 rounded-2xl p-7 lg:p-9 space-y-5 shadow-2xl"
+          >
+            <div className="w-12 h-12 rounded-xl bg-amber-500/10 border border-amber-500/25 text-amber-300 flex items-center justify-center mx-auto">
+              <Clock className="w-6 h-6" />
+            </div>
+            <div className="space-y-2">
+              <p className="text-[10px] font-bold uppercase tracking-widest text-amber-300">
+                {preview.roomCode || targetPartyId}
+              </p>
+              <h2 className="text-lg font-bold text-white">
+                {isExpired ? 'Watch Party Room Expired' : 'Watch Party Ended'}
+              </h2>
+              {preview.partyName && (
+                <p className="text-xs font-semibold text-slate-300">
+                  {preview.partyName}
+                  {preview.content?.title ? ` — ${preview.content.title}` : ''}
+                </p>
+              )}
+              <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">{detailMessage}</p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={() => onNavigate('/watch-party')}
+                className="flex-1 min-h-[42px] rounded-xl bg-white text-black hover:bg-slate-200 font-bold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Return to Watch Party Hub
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate('/watch-party/create')}
+                className="flex-1 min-h-[42px] rounded-xl bg-white/10 hover:bg-white/15 text-white font-semibold text-xs whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Host New Watch Party
               </button>
             </div>
           </div>

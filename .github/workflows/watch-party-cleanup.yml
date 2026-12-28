@@ -1,0 +1,43 @@
+name: ULTRA+ Watch Party 24h Inactivity Cleanup
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ultra-watch-party-inactivity-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Trigger Watch Party 24h Inactivity Sweep
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify Watch Party server URL and cleanup secret
+        env:
+          WATCH_PARTY_SERVER_URL: ${{ secrets.WATCH_PARTY_SERVER_URL }}
+          WATCH_PARTY_CLEANUP_JOB_SECRET: ${{ secrets.WATCH_PARTY_CLEANUP_JOB_SECRET }}
+        run: |
+          if [[ -z "$WATCH_PARTY_SERVER_URL" || -z "$WATCH_PARTY_CLEANUP_JOB_SECRET" ]]; then
+            echo "::warning::WATCH_PARTY_SERVER_URL and WATCH_PARTY_CLEANUP_JOB_SECRET secrets must be configured to run scheduled HTTP cleanup."
+            exit 0
+          fi
+
+          BASE_URL="${WATCH_PARTY_SERVER_URL%/}"
+          RESPONSE_STATUS=$(curl -sS -o /tmp/wp_cleanup_resp.json -w "%{http_code}" \
+            -X POST "${BASE_URL}/api/admin/watch-parties/cleanup/cron" \
+            -H "Content-Type: application/json" \
+            -H "X-Cleanup-Secret: ${WATCH_PARTY_CLEANUP_JOB_SECRET}" \
+            -d '{"includeAllAbandoned":false}')
+
+          cat /tmp/wp_cleanup_resp.json
+          echo ""
+          if [[ "$RESPONSE_STATUS" -lt 200 || "$RESPONSE_STATUS" -ge 300 ]]; then
+            echo "::error::Watch Party cleanup endpoint returned HTTP ${RESPONSE_STATUS}"
+            exit 1
+          fi

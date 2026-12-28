@@ -32,10 +32,11 @@ import { AdminSupportDesk } from '../components/admin/AdminSupportDesk';
 import { AdminPlaybackManager } from '../components/admin/AdminPlaybackManager';
 import { AdminCollectionsManager } from '../components/admin/AdminCollectionsManager';
 import { AdminAdsManager } from '../components/admin/AdminAdsManager';
+import { AdminWatchPartyManager } from '../components/admin/AdminWatchPartyManager';
 import { ClassificationMappingReference } from '../components/profile/ClassificationMappingReference';
 import { SUPPORTED_RATING_REGIONS } from '../services/classification/regionMappings';
 import { ClassificationResult } from '../types/classification';
-import { FileText, Scale, Users, Globe, Headphones, PlaySquare, ShieldCheck, Search, Layers, Megaphone } from 'lucide-react';
+import { FileText, Scale, Users, Globe, Headphones, PlaySquare, ShieldCheck, Search, Layers, Megaphone, Radio } from 'lucide-react';
 import { usePageSEO } from '../hooks/useDocumentTitle';
 
 export const AdminDashboardPage: React.FC<{
@@ -64,9 +65,9 @@ export const AdminDashboardPage: React.FC<{
   const [inspectResult, setInspectResult] = useState<ClassificationResult | null>(null);
   const [isInspecting, setIsInspecting] = useState(false);
 
-  const validTabs = ['telemetry', 'support', 'playback', 'collections', 'advertising', 'classification', 'users', 'indexnow', 'audit', 'legal'];
+  const validTabs = ['telemetry', 'support', 'playback', 'watch-party', 'collections', 'advertising', 'classification', 'users', 'indexnow', 'audit', 'legal'];
   const defaultTab = initialTab && validTabs.includes(initialTab) ? (initialTab as any) : 'support';
-  const [activeAdminTab, setActiveAdminTab] = useState<'telemetry' | 'support' | 'playback' | 'collections' | 'advertising' | 'classification' | 'users' | 'indexnow' | 'audit' | 'legal'>(defaultTab);
+  const [activeAdminTab, setActiveAdminTab] = useState<'telemetry' | 'support' | 'playback' | 'watch-party' | 'collections' | 'advertising' | 'classification' | 'users' | 'indexnow' | 'audit' | 'legal'>(defaultTab);
 
   useEffect(() => {
     if (initialTab && validTabs.includes(initialTab)) {
@@ -220,6 +221,19 @@ export const AdminDashboardPage: React.FC<{
         </button>
 
         <button
+          onClick={() => handleTabChange('watch-party')}
+          className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
+            activeAdminTab === 'watch-party'
+              ? 'bg-[var(--accent)] text-[var(--accent-contrast)] shadow-lg'
+              : 'text-slate-400 hover:text-white hover:bg-white/5'
+          }`}
+          id="admin-watch-party-tab-button"
+        >
+          <Radio className="w-4 h-4" />
+          <span>Watch Party Cleanup</span>
+        </button>
+
+        <button
           onClick={() => handleTabChange('collections')}
           className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 whitespace-nowrap ${
             activeAdminTab === 'collections'
@@ -325,6 +339,8 @@ export const AdminDashboardPage: React.FC<{
         <AdminSupportDesk />
       ) : activeAdminTab === 'playback' ? (
         <AdminPlaybackManager />
+      ) : activeAdminTab === 'watch-party' ? (
+        <AdminWatchPartyManager />
       ) : activeAdminTab === 'collections' ? (
         <AdminCollectionsManager />
       ) : activeAdminTab === 'advertising' ? (

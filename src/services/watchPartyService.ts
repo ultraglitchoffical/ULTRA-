@@ -20,7 +20,11 @@ import {
   WatchPartyCustomEmojiToken,
   WatchPartyRoomTheme,
   WatchPartySoundboardPermission,
-  SoundboardPlayEvent
+  SoundboardPlayEvent,
+  WatchPartyAdminRoomsResponse,
+  WatchPartyCleanupLogEntry,
+  WatchPartyCleanupRunResult,
+  WatchPartyCleanupWorkerStats
 } from '../types/watchParty';
 import { ContentItem } from '../types';
 import { ProfileAgePolicy } from '../types/classification';
@@ -1325,6 +1329,78 @@ export class WatchPartyService {
       waitingRoom: Array.isArray(raw?.waitingRoom) ? raw.waitingRoom : [],
       chat: Array.isArray(raw?.chat) ? raw.chat : [],
       activityLog: Array.isArray(raw?.activityLog) ? raw.activityLog : []
+    };
+  }
+
+  // =========================================================================
+  // ADMIN WATCH PARTY CLEANUP & MANAGEMENT METHODS
+  // =========================================================================
+
+  async adminListRooms(
+    filter: 'all' | 'active' | 'abandoned' | 'eligible' | 'expired' = 'all',
+    search = ''
+  ): Promise<WatchPartyAdminRoomsResponse> {
+    const params = new URLSearchParams();
+    if (filter && filter !== 'all') params.set('filter', filter);
+    if (search.trim()) params.set('search', search.trim());
+    const qs = params.toString();
+    const res = await this.request<{ ok: boolean } & WatchPartyAdminRoomsResponse>(
+      `/api/admin/watch-parties${qs ? `?${qs}` : ''}`,
+      { method: 'GET' }
+    );
+    return {
+      rooms: Array.isArray(res.rooms) ? res.rooms : [],
+      stats: res.stats || {
+        total: 0,
+        activeCount: 0,
+        abandonedCount: 0,
+        eligibleForCleanupCount: 0,
+        expiredCount: 0
+      },
+      worker: res.worker
+    };
+  }
+
+  async adminDeleteRoom(
+    codeOrId: string,
+    reason?: string
+  ): Promise<{
+    deletedRoomId: string;
+    roomCode: string;
+    partyName: string;
+    participantsDisconnected: number;
+    reason: string;
+  }> {
+    return this.request(`/api/admin/watch-parties/${encodeURIComponent(codeOrId)}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ reason: reason?.trim() || undefined })
+    });
+  }
+
+  async adminRunCleanup(includeAllAbandoned = false): Promise<WatchPartyCleanupRunResult> {
+    const res = await this.request<{ ok: boolean; result: WatchPartyCleanupRunResult }>(
+      '/api/admin/watch-parties/cleanup',
+      {
+        method: 'POST',
+        body: JSON.stringify({ includeAllAbandoned })
+      }
+    );
+    return res.result;
+  }
+
+  async adminGetCleanupLogs(
+    limit = 100
+  ): Promise<{ logs: WatchPartyCleanupLogEntry[]; worker: WatchPartyCleanupWorkerStats }> {
+    const res = await this.request<{
+      ok: boolean;
+      logs: WatchPartyCleanupLogEntry[];
+      worker: WatchPartyCleanupWorkerStats;
+    }>(`/api/admin/watch-parties/cleanup-logs?limit=${Math.max(1, Math.min(250, limit))}`, {
+      method: 'GET'
+    });
+    return {
+      logs: Array.isArray(res.logs) ? res.logs : [],
+      worker: res.worker
     };
   }
 }
