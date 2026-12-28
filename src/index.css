@@ -607,3 +607,141 @@ html.tv-mode-active [data-tv-group="top-nav"]:focus-visible {
     transform: translate3d(0, 0, 0) !important;
   }
 }
+
+/* =========================================================================
+   ULTRA+ WATCH PARTY 2.0 — GLOSSY GLASS DESIGN SYSTEM & ROOM THEMES
+   ========================================================================= */
+:root {
+  --wp-bg: #05070b;
+  --wp-bg-elevated: rgba(14, 18, 28, 0.78);
+  --wp-surface: rgba(16, 20, 30, 0.68);
+  --wp-surface-strong: rgba(18, 22, 34, 0.88);
+  --wp-surface-hover: rgba(255, 255, 255, 0.08);
+  --wp-border: rgba(255, 255, 255, 0.11);
+  --wp-border-strong: rgba(255, 255, 255, 0.2);
+  --wp-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  --wp-accent: #f4f4f5;
+  --wp-accent-ink: #09090b;
+  --wp-glow: rgba(148, 163, 184, 0.12);
+  --wp-glow-secondary: rgba(99, 102, 241, 0.08);
+  --wp-radius-sm: 0.75rem;
+  --wp-radius-md: 1.05rem;
+  --wp-radius-lg: 1.45rem;
+  --wp-radius-xl: 1.85rem;
+  --wp-blur: 18px;
+}
+
+.wp-theme-midnight {
+  --wp-bg: #05070d;
+  --wp-glow: rgba(56, 189, 248, 0.11);
+  --wp-glow-secondary: rgba(99, 102, 241, 0.12);
+}
+
+.wp-theme-cinema {
+  --wp-bg: #050506;
+  --wp-glow: rgba(245, 158, 11, 0.08);
+  --wp-glow-secondary: rgba(244, 63, 94, 0.06);
+}
+
+.wp-theme-aurora {
+  --wp-bg: #04090c;
+  --wp-glow: rgba(45, 212, 191, 0.12);
+  --wp-glow-secondary: rgba(56, 189, 248, 0.11);
+}
+
+.wp-theme-minimal {
+  --wp-bg: #070708;
+  --wp-glow: rgba(255, 255, 255, 0.04);
+  --wp-glow-secondary: rgba(255, 255, 255, 0.02);
+}
+
+.wp-theme-cosmic {
+  --wp-bg: #070611;
+  --wp-glow: rgba(167, 139, 250, 0.13);
+  --wp-glow-secondary: rgba(59, 130, 246, 0.11);
+}
+
+.wp-theme-velvet {
+  --wp-bg: #0b060a;
+  --wp-glow: rgba(244, 114, 182, 0.11);
+  --wp-glow-secondary: rgba(251, 146, 60, 0.08);
+}
+
+.wp-room-backdrop {
+  background-color: var(--wp-bg);
+  background-image:
+    radial-gradient(ellipse 68% 48% at 18% 0%, var(--wp-glow) 0%, transparent 65%),
+    radial-gradient(ellipse 58% 42% at 88% 100%, var(--wp-glow-secondary) 0%, transparent 68%);
+}
+
+.wp-glass {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.065) 0%, rgba(16, 20, 30, 0.72) 55%, rgba(10, 13, 20, 0.82) 100%);
+  backdrop-filter: blur(var(--wp-blur)) saturate(1.25);
+  -webkit-backdrop-filter: blur(var(--wp-blur)) saturate(1.25);
+  border: 1px solid var(--wp-border);
+  box-shadow: var(--wp-highlight), 0 18px 44px -18px rgba(0, 0, 0, 0.72);
+}
+
+.wp-glass-elevated {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.09) 0%, rgba(20, 24, 36, 0.88) 45%, rgba(11, 14, 22, 0.94) 100%);
+  backdrop-filter: blur(22px) saturate(1.3);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3);
+  border: 1px solid var(--wp-border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 24px 60px -18px rgba(0, 0, 0, 0.84);
+}
+
+.wp-glass-subtle {
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.wp-player-shell {
+  border-radius: var(--wp-radius-xl);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 28px 64px -20px rgba(0, 0, 0, 0.9);
+}
+
+@supports not ((backdrop-filter: blur(4px)) or (-webkit-backdrop-filter: blur(4px))) {
+  .wp-glass,
+  .wp-glass-elevated {
+    background: rgba(13, 16, 24, 0.95);
+  }
+}
+
+html.ultra-perf-low .wp-glass,
+html.ultra-perf-low .wp-glass-elevated {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(13, 16, 24, 0.94) !important;
+}
+
+@keyframes wp-float-reaction {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.8);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -18px, 0) scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -180px, 0) scale(0.95);
+  }
+}
+
+.wp-reaction-float {
+  animation: wp-float-reaction 2.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wp-reaction-float {
+    animation: none !important;
+    opacity: 1;
+    transform: none !important;
+  }
+}
+

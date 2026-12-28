@@ -89,6 +89,7 @@ const ScreensaverPage = lazy(() => import('./pages/ScreensaverPage').then(m => (
 const InstallAppPage = lazy(() => import('./pages/InstallAppPage').then(m => ({ default: m.InstallAppPage })));
 const CollectionsPage = lazy(() => import('./pages/CollectionsPage').then(m => ({ default: m.CollectionsPage })));
 const SocialPage = lazy(() => import('./pages/SocialPage').then(m => ({ default: m.SocialPage })));
+const OnboardingPage = lazy(() => import('./pages/OnboardingPage').then(m => ({ default: m.OnboardingPage })));
 const AnimeDiagnosticsPage = import.meta.env.DEV
   ? lazy(() => import('./pages/AnimeDiagnosticsPage').then(m => ({ default: m.AnimeDiagnosticsPage })))
   : null;
@@ -318,6 +319,8 @@ export function AppContent() {
       path === '/reset-password' ||
       path === '/profiles' ||
       path === '/whos-watching' ||
+      path === '/onboarding' ||
+      path === '/personalize' ||
       path.startsWith('/watch/') ||
       path.startsWith('/party/') ||
       path.startsWith('/watch-party/')
@@ -339,7 +342,7 @@ export function AppContent() {
     } catch {}
 
     const timer = setTimeout(() => {
-      setIsAutoOnboardingOpen(true);
+      navigate('/onboarding');
     }, 900);
     return () => clearTimeout(timer);
   }, [
@@ -352,7 +355,8 @@ export function AppContent() {
     userHistory.length,
     userRatings.length,
     userFavorites.length,
-    currentRoute
+    currentRoute,
+    navigate
   ]);
 
   // Reset stale interaction/default artwork cleanly when navigating to a new route path
@@ -747,6 +751,9 @@ export function AppContent() {
       case '/profiles':
       case '/whos-watching':
         return <WhosWatchingPage onNavigate={navigate} />;
+      case '/onboarding':
+      case '/personalize':
+        return <OnboardingPage route={currentRoute} onNavigate={navigate} />;
       default:
         if (currentRoute === '/social' || currentRoute.startsWith('/social/') || currentRoute.startsWith('/social?')) {
           return <SocialPage route={currentRoute} onNavigate={navigate} />;
@@ -768,9 +775,12 @@ export function AppContent() {
       !currentRoute.startsWith('/watch-party/join')
   );
 
+  const isOnboardingRoute = currentRoute.startsWith('/onboarding') || currentRoute.startsWith('/personalize');
+
   const isWatching =
     currentRoute.startsWith('/watch/') ||
     isActiveWatchPartyRoom ||
+    isOnboardingRoute ||
     currentRoute === '/screensaver' ||
     currentRoute === '/idle' ||
     currentRoute === '/signin' ||

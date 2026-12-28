@@ -1665,10 +1665,23 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [profileId, showToast, logPersonalizationEventToSupabase]);
 
   const saveOnboardingPreferences = useCallback(async (prefs: OnboardingSeedPreferences) => {
+    const isDraft = Boolean(prefs.progressStep !== undefined && !prefs.completedAt && !prefs.skippedAt);
     const cleanPrefs: OnboardingSeedPreferences = {
+      version: prefs.version ?? 2,
+      progressStep: prefs.progressStep,
       genreIds: Array.from(new Set(prefs.genreIds || [])).slice(0, 14),
       decades: Array.from(new Set(prefs.decades || [])).slice(0, 8),
-      includeAnime: Boolean(prefs.includeAnime),
+      includeAnime: Boolean(
+        prefs.includeAnime ||
+          prefs.animeMovies?.length ||
+          prefs.animeSeries?.length ||
+          prefs.animeFranchises?.length ||
+          prefs.animeGenres?.length
+      ),
+      animeMovies: (prefs.animeMovies || []).slice(0, 12),
+      animeSeries: (prefs.animeSeries || []).slice(0, 12),
+      animeFranchises: (prefs.animeFranchises || []).slice(0, 12),
+      animeGenres: Array.from(new Set(prefs.animeGenres || [])).slice(0, 12),
       formatPreference: prefs.formatPreference || 'balanced',
       preferredFormats: Array.from(new Set(prefs.preferredFormats || [])),
       preferredLanguages: Array.from(new Set(prefs.preferredLanguages || [])).slice(0, 8),
@@ -1678,8 +1691,14 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       favoriteDirectors: (prefs.favoriteDirectors || []).slice(0, 10),
       favoriteFranchises: (prefs.favoriteFranchises || []).slice(0, 12),
       contentInterests: Array.from(new Set(prefs.contentInterests || [])).slice(0, 12),
+      discoveryTuners: prefs.discoveryTuners,
       skippedAt: prefs.skippedAt,
-      completedAt: prefs.skippedAt ? prefs.completedAt : prefs.completedAt || new Date().toISOString()
+      completedAt: prefs.skippedAt
+        ? prefs.completedAt
+        : isDraft
+        ? undefined
+        : prefs.completedAt || new Date().toISOString(),
+      updatedAt: new Date().toISOString()
     };
     setOnboardingPreferences(cleanPrefs);
 
@@ -1689,13 +1708,13 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       } catch {
         // ignore
       }
-      if (!cleanPrefs.skippedAt) {
+      if (!cleanPrefs.skippedAt && !isDraft) {
         showToast('Taste preferences calibrated! Customizing your ULTRA+ homepage.', 'success');
       }
       return;
     }
 
-    if (updateActiveProfile && !cleanPrefs.skippedAt) {
+    if (updateActiveProfile && !cleanPrefs.skippedAt && !isDraft) {
       const favoritePeople = [
         ...(cleanPrefs.favoriteActors || []).map((a) => ({
           id: a.id,
@@ -1712,17 +1731,23 @@ export const UserDataProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ];
       updateActiveProfile({
         ...(cleanPrefs.genreIds.length > 0 ? { favoriteGenres: cleanPrefs.genreIds } : {}),
-        ...(cleanPrefs.favoriteMovies ? { favoriteMovies: cleanPrefs.favoriteMovies } : {}),
-        ...(cleanPrefs.favoriteSeries ? { favoriteSeries: cleanPrefs.favoriteSeries } : {}),
+        ...(cleanPrefs.favoriteMovies?.length ? { favoriteMovies: cleanPrefs.favoriteMovies } : {}),
+        ...(cleanPrefs.favoriteSeries?.length ? { favoriteSeries: cleanPrefs.favoriteSeries } : {}),
         ...(favoritePeople.length > 0 ? { favoritePeople } : {}),
-        ...(cleanPrefs.favoriteFranchises ? { favoriteFranchises: cleanPrefs.favoriteFranchises } : {}),
+        ...(cleanPrefs.favoriteFranchises?.length ? { favoriteFranchises: cleanPrefs.favoriteFranchises } : {}),
         ...(cleanPrefs.preferredLanguages?.length ? { preferredLanguages: cleanPrefs.preferredLanguages } : {})
       }).catch(() => {});
     }
 
-    logPersonalizationEventToSupabase(cleanPrefs.skippedAt ? 'onboarding_skipped' : 'onboarding_completed', null, cleanPrefs);
-    if (!cleanPrefs.skippedAt) {
-      showToast('Taste preferences calibrated! Updating your ULTRA+ discovery feeds.', 'success');
+    if (!isDraft) {
+      logPersonalizationEventToSupabase(
+        cleanPrefs.skippedAt ? 'onboarding_skipped' : 'onboarding_completed',
+        null,
+        cleanPrefs
+      );
+      if (!cleanPrefs.skippedAt) {
+        showToast('Taste preferences calibrated! Updating your ULTRA+ discovery feeds.', 'success');
+      }
     }
   }, [profileId, updateActiveProfile, logPersonalizationEventToSupabase, showToast]);
 

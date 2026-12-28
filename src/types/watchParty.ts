@@ -43,6 +43,24 @@ export interface WatchPartyParticipant {
   agePolicy?: ProfileAgePolicy;
 }
 
+export type WatchPartyLayoutMode = 'cinema' | 'standard' | 'chat' | 'social' | 'compact';
+export type WatchPartyRoomTheme = 'midnight' | 'cinema' | 'aurora' | 'minimal' | 'cosmic' | 'velvet';
+export type WatchPartySoundboardPermission = 'everyone' | 'hosts_only' | 'disabled';
+
+export interface WatchPartyChatReplyRef {
+  messageId: string;
+  senderName: string;
+  preview: string;
+}
+
+export interface WatchPartyCustomEmojiToken {
+  id?: string;
+  shortcode: string;
+  imageUrl: string;
+  name?: string;
+  animated?: boolean;
+}
+
 export interface WatchPartyChatMessage {
   id: string;
   senderId: string;
@@ -54,6 +72,10 @@ export interface WatchPartyChatMessage {
   message: string;
   isSpoiler?: boolean;
   createdAt: string;
+  editedAt?: string;
+  pinned?: boolean;
+  replyTo?: WatchPartyChatReplyRef;
+  customEmojis?: WatchPartyCustomEmojiToken[];
   reactions?: Record<string, string[]>;
 }
 
@@ -86,6 +108,7 @@ export interface WatchPartyPermissions {
   globalCameraAllowed: boolean;
   hostApprovalRequired: boolean;
   followersCanControlPlayback: boolean;
+  soundboardPermission?: WatchPartySoundboardPermission;
 }
 
 export interface WatchPartyQueueItem {
@@ -113,6 +136,10 @@ export interface WatchPartySettings {
   chatAvailable: boolean;
   publicDiscovery: boolean;
   autoFullscreenOnJoin?: boolean;
+  soundboardsEnabled?: boolean;
+  soundboardPermission?: WatchPartySoundboardPermission;
+  soundboardCooldownSeconds?: number;
+  roomTheme?: WatchPartyRoomTheme;
   customLink?: string;
   customCode?: string;
   defaultServer: WatchPartyServerId;
@@ -127,6 +154,7 @@ export interface WatchPartyData {
   id: string;
   roomCode?: string;
   partyName: string;
+  description?: string;
   hostId: string;
   hostProfileId: string;
   hostName: string;
@@ -210,9 +238,91 @@ export interface QuickReactionEvent {
   id: string;
   roomId?: string;
   emoji: string;
+  customEmojiUrl?: string;
   participantId: string;
   participantName: string;
   timestamp: number;
+}
+
+export interface SoundboardPlayEvent {
+  id: string;
+  roomId: string;
+  soundId: string;
+  soundboardId: string;
+  soundName: string;
+  audioUrl: string;
+  durationMs?: number;
+  participantId: string;
+  participantName: string;
+  timestamp: number;
+}
+
+export interface CustomEmojiItem {
+  id: string;
+  packId: string;
+  ownerId: string;
+  shortcode: string;
+  name: string;
+  storagePath: string;
+  assetUrl: string;
+  mimeType: string;
+  width: number;
+  height: number;
+  fileSizeBytes: number;
+  isAnimated: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface EmojiPackRecord {
+  id: string;
+  ownerId: string;
+  ownerName?: string;
+  profileId?: string | null;
+  name: string;
+  description: string;
+  thumbnailUrl?: string | null;
+  visibility: 'private' | 'public';
+  status: 'draft' | 'published' | 'removed';
+  installsCount: number;
+  favoritesCount: number;
+  createdAt: string;
+  updatedAt: string;
+  emojis: CustomEmojiItem[];
+  isInstalled?: boolean;
+  isFavorited?: boolean;
+}
+
+export interface SoundboardSoundItem {
+  id: string;
+  soundboardId: string;
+  ownerId: string;
+  name: string;
+  category: string;
+  storagePath: string;
+  audioUrl: string;
+  mimeType: string;
+  durationMs: number;
+  fileSizeBytes: number;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export interface SoundboardRecord {
+  id: string;
+  ownerId: string;
+  ownerName?: string;
+  profileId?: string | null;
+  name: string;
+  description: string;
+  artworkUrl?: string | null;
+  visibility: 'private' | 'public';
+  status: 'draft' | 'published' | 'removed';
+  favoritesCount: number;
+  createdAt: string;
+  updatedAt: string;
+  sounds: SoundboardSoundItem[];
+  isFavorited?: boolean;
 }
 
 export interface WatchPartyPlaybackSyncEvent {
@@ -259,4 +369,5 @@ export interface WatchPartyReportSummary {
   status: string;
   createdAt: string;
 }
+
 

@@ -724,7 +724,7 @@ export interface OnboardingPersonSeed {
   id: number;
   name: string;
   profilePath?: string | null;
-  role: 'actor' | 'director';
+  role: 'actor' | 'director' | 'creator';
 }
 
 export interface OnboardingFranchiseSeed {
@@ -733,10 +733,26 @@ export interface OnboardingFranchiseSeed {
   posterPath?: string | null;
 }
 
+export interface OnboardingDiscoveryTuners {
+  moviesBoost: number; // 0-100
+  tvBoost: number; // 0-100
+  animeBoost: number; // 0-100
+  animationBoost: number; // 0-100
+  documentariesBoost: number; // 0-100
+  internationalBoost: number; // 0-100
+  discoveryBalance: number; // 0 = familiar favourites, 100 = new discoveries
+}
+
 export interface OnboardingSeedPreferences {
+  version?: number;
+  progressStep?: number;
   genreIds: number[];
   decades: string[];
   includeAnime?: boolean;
+  animeMovies?: ContentItem[];
+  animeSeries?: ContentItem[];
+  animeFranchises?: OnboardingFranchiseSeed[];
+  animeGenres?: string[];
   formatPreference?: 'movies_mostly' | 'tv_mostly' | 'balanced';
   preferredFormats?: ('movie' | 'tv' | 'anime')[];
   preferredLanguages?: string[];
@@ -746,8 +762,10 @@ export interface OnboardingSeedPreferences {
   favoriteDirectors?: OnboardingPersonSeed[];
   favoriteFranchises?: OnboardingFranchiseSeed[];
   contentInterests?: string[];
+  discoveryTuners?: OnboardingDiscoveryTuners;
   skippedAt?: string;
   completedAt?: string;
+  updatedAt?: string;
 }
 
 export interface ContentComment {

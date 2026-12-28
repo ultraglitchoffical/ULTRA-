@@ -15,7 +15,12 @@ import {
   WatchPartyParticipant,
   WatchPartyServerId,
   WatchPartyInvitationSummary,
-  WatchPartyReportSummary
+  WatchPartyReportSummary,
+  WatchPartyChatReplyRef,
+  WatchPartyCustomEmojiToken,
+  WatchPartyRoomTheme,
+  WatchPartySoundboardPermission,
+  SoundboardPlayEvent
 } from '../types/watchParty';
 import { ContentItem } from '../types';
 import { ProfileAgePolicy } from '../types/classification';
@@ -727,6 +732,7 @@ export class WatchPartyService {
       onRoomEnded?: (reason: string) => void;
       onAuthRejected?: (reason: string) => void;
       onRoomUnavailable?: (reason: string) => void;
+      onSoundboardPlay?: (event: SoundboardPlayEvent) => void;
       onError?: (err: Error) => void;
     }
   ): () => void {
@@ -811,10 +817,15 @@ export class WatchPartyService {
       }
     };
 
+    const onSoundboardPlay = (event: SoundboardPlayEvent) => {
+      if (!event?.roomId || event.roomId === roomId) callbacks.onSoundboardPlay?.(event);
+    };
+
     socket.on('room:snapshot', onSnapshot);
     socket.on('room:playback_sync', onPlayback);
     socket.on('room:chat_message', onChat);
     socket.on('room:reaction', onReaction);
+    socket.on('room:soundboard_play', onSoundboardPlay);
     socket.on('room:permissions_updated', onPerms);
     socket.on('room:host_changed', onHostChanged);
     socket.on('room:admitted', onAdmitted);
@@ -833,6 +844,7 @@ export class WatchPartyService {
       socket.off('room:playback_sync', onPlayback);
       socket.off('room:chat_message', onChat);
       socket.off('room:reaction', onReaction);
+      socket.off('room:soundboard_play', onSoundboardPlay);
       socket.off('room:permissions_updated', onPerms);
       socket.off('room:host_changed', onHostChanged);
       socket.off('room:admitted', onAdmitted);
@@ -866,17 +878,43 @@ export class WatchPartyService {
   async sendChatMessage(
     roomId: string,
     text: string,
-    isSpoiler = false
+    isSpoiler = false,
+    options?: {
+      replyTo?: WatchPartyChatReplyRef;
+      customEmojis?: WatchPartyCustomEmojiToken[];
+    }
   ): Promise<{ ok: boolean; error?: string; data?: WatchPartyChatMessage }> {
     return watchPartySocketClient.emitWithAck<WatchPartyChatMessage>('chat:send', {
       roomId,
       message: text,
-      isSpoiler
+      isSpoiler,
+      ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
+      ...(options?.customEmojis?.length ? { customEmojis: options.customEmojis } : {})
     });
   }
 
-  async broadcastReaction(roomId: string, emoji: string): Promise<void> {
-    await watchPartySocketClient.emitWithAck('reaction:send', { roomId, emoji });
+  async broadcastReaction(roomId: string, emoji: string, customEmojiUrl?: string): Promise<void> {
+    await watchPartySocketClient.emitWithAck('reaction:send', {
+      roomId,
+      emoji,
+      ...(customEmojiUrl ? { customEmojiUrl } : {})
+    });
+  }
+
+  async playSoundboardSound(
+    roomId: string,
+    payload: {
+      soundId: string;
+      soundboardId: string;
+      soundName: string;
+      audioUrl: string;
+      durationMs?: number;
+    }
+  ): Promise<{ ok: boolean; error?: string; data?: SoundboardPlayEvent }> {
+    return watchPartySocketClient.emitWithAck<SoundboardPlayEvent>('soundboard:play', {
+      roomId,
+      ...payload
+    });
   }
 
   async updateSettings(
@@ -893,6 +931,10 @@ export class WatchPartyService {
       lockWhenStarted?: boolean;
       autoFullscreenOnJoin?: boolean;
       locked?: boolean;
+      soundboardsEnabled?: boolean;
+      soundboardPermission?: WatchPartySoundboardPermission;
+      soundboardCooldownSeconds?: number;
+      roomTheme?: WatchPartyRoomTheme;
     }
   ): Promise<{ ok: boolean; error?: string }> {
     return watchPartySocketClient.emitWithAck('room:update_settings', {
@@ -1189,8 +1231,31 @@ export class WatchPartyService {
           globalMicAllowed: rawPermissions.globalMicAllowed !== false,
           globalCameraAllowed: rawPermissions.globalCameraAllowed !== false,
           hostApprovalRequired: Boolean(rawPermissions.hostApprovalRequired),
-          followersCanControlPlayback: Boolean(rawPermissions.followersCanControlPlayback)
+          followersCanControlPlayback: Boolean(rawPermissions.followersCanControlPlayback),
+          soundboardPermission:
+            rawPermissions.soundboardPermission === 'hosts_only' ||
+            rawPermissions.soundboardPermission === 'disabled'
+              ? rawPermissions.soundboardPermission
+              : 'everyone'
         },
+        soundboardsEnabled: rawSettings.soundboardsEnabled !== false,
+        soundboardPermission:
+          rawSettings.soundboardPermission === 'hosts_only' ||
+          rawSettings.soundboardPermission === 'disabled'
+            ? rawSettings.soundboardPermission
+            : rawPermissions.soundboardPermission === 'hosts_only' ||
+              rawPermissions.soundboardPermission === 'disabled'
+            ? rawPermissions.soundboardPermission
+            : 'everyone',
+        soundboardCooldownSeconds:
+          Number.isFinite(Number(rawSettings.soundboardCooldownSeconds))
+            ? Math.max(1, Math.min(30, Math.round(Number(rawSettings.soundboardCooldownSeconds))))
+            : 3,
+        roomTheme: ['midnight', 'cinema', 'aurora', 'minimal', 'cosmic', 'velvet'].includes(
+          String(rawSettings.roomTheme || '')
+        )
+          ? (rawSettings.roomTheme as WatchPartyRoomTheme)
+          : 'midnight',
         maxParticipants: Number(rawSettings.maxParticipants || raw?.maxParticipants || 25),
         hasPassword: Boolean(rawSettings.hasPassword),
         effectiveMaxAgeBand: rawSettings.effectiveMaxAgeBand,

@@ -1311,19 +1311,41 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                   </div>
                 </div>
 
-                <div data-tv-zone="settings-taste-actions" className="pt-4 flex items-center justify-between border-t border-white/[0.05]">
-                  <button
-                    onClick={() => setIsOnboardingModalOpen(true)}
-                    className="text-xs text-[var(--accent)] hover:underline font-bold cursor-pointer"
-                  >
-                    Re-run Taste Calibration Wizard
-                  </button>
-                  <button
-                    onClick={resetPersonalization}
-                    className="text-xs text-red-400 hover:text-red-300 font-bold cursor-pointer"
-                  >
-                    Reset Taste Profile
-                  </button>
+                <div data-tv-zone="settings-taste-actions" className="pt-4 space-y-3 border-t border-white/[0.05]">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <button
+                      onClick={() => onNavigate('/onboarding')}
+                      className="text-xs text-[var(--accent)] hover:underline font-bold cursor-pointer"
+                    >
+                      Open Full Taste Onboarding &amp; Live Preview
+                    </button>
+                    <button
+                      onClick={resetPersonalization}
+                      className="text-xs text-red-400 hover:text-red-300 font-bold cursor-pointer"
+                    >
+                      Reset Taste Profile
+                    </button>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] text-[var(--theme-text-secondary)]">Quick update section:</span>
+                    {[
+                      { label: 'Movies', step: 'movies' },
+                      { label: 'TV Series', step: 'tv' },
+                      { label: 'Anime', step: 'anime' },
+                      { label: 'Genres', step: 'genres' },
+                      { label: 'Creators', step: 'creators' },
+                      { label: 'Languages', step: 'languages' },
+                      { label: 'Tuners', step: 'tuners' }
+                    ].map((s) => (
+                      <button
+                        key={s.step}
+                        onClick={() => onNavigate(`/onboarding?step=${s.step}`)}
+                        className="px-2.5 py-1 rounded-full bg-white/[0.04] hover:bg-white/[0.1] border border-white/10 text-[11px] font-semibold text-[var(--theme-text)] cursor-pointer transition-colors"
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1412,7 +1434,7 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
                 </div>
                 <div className="flex flex-wrap gap-2.5 justify-center md:justify-end">
                   <button
-                    onClick={() => setIsOnboardingModalOpen(true)}
+                    onClick={() => onNavigate('/onboarding')}
                     className="px-5 py-2.5 rounded-full bg-white/10 hover:bg-white/20 text-[var(--theme-text)] text-sm font-bold transition-all active:scale-95 cursor-pointer whitespace-nowrap border border-white/15"
                   >
                     Personalize Feed
@@ -1559,7 +1581,11 @@ export const SettingsPage: React.FC<{ onNavigate: (path: string) => void }> = ({
         onClose={() => setIsTasteModalOpen(false)}
         onOpenOnboarding={() => {
           setIsTasteModalOpen(false);
-          setIsOnboardingModalOpen(true);
+          if (onNavigate) {
+            onNavigate('/onboarding');
+          } else {
+            setIsOnboardingModalOpen(true);
+          }
         }}
       />
       <OnboardingPersonalizeModal

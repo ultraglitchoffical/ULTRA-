@@ -134,9 +134,9 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-[#080A0F] p-3.5 sm:p-4 space-y-3">
+    <div className="flex-1 min-h-0 flex flex-col overflow-hidden bg-transparent p-3.5 sm:p-4 space-y-3">
       <div ref={searchRef} data-tv-zone="wp-queue-search" className="relative shrink-0">
-        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
         <input
           type="text"
           value={searchQuery}
@@ -145,7 +145,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
           }}
           onChange={(e) => setSearchQuery(e.target.value)}
           placeholder="Search movies or series to queue..."
-          className="w-full min-h-[40px] bg-black/60 border border-white/[0.1] rounded-xl py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-white/35 placeholder:text-slate-600"
+          className="w-full min-h-[40px] bg-white/[0.06] border border-white/[0.12] rounded-2xl py-2 pl-9 pr-9 text-xs text-white focus:outline-none focus:border-white/35 placeholder:text-slate-400"
         />
         {searchQuery && (
           <button
@@ -156,18 +156,18 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
               setSearchResults([]);
               setIsDropdownOpen(false);
             }}
-            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-white cursor-pointer"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-white cursor-pointer"
           >
             <X className="w-3.5 h-3.5" />
           </button>
         )}
 
         {isDropdownOpen && searchQuery.trim() && (
-          <div className="absolute left-0 right-0 top-full mt-1.5 bg-[#10131B] border border-white/[0.12] rounded-xl overflow-hidden z-30 shadow-2xl p-1 max-h-[280px] overflow-y-auto">
+          <div className="wp-glass-elevated absolute left-0 right-0 top-full mt-1.5 rounded-2xl overflow-hidden z-30 p-1.5 max-h-[280px] overflow-y-auto">
             {isSearching ? (
-              <div className="p-3 text-xs text-slate-400">Searching...</div>
+              <div className="p-3 text-xs text-slate-300">Searching...</div>
             ) : searchResults.length === 0 ? (
-              <div className="p-3 text-xs text-slate-500">No matching titles found.</div>
+              <div className="p-3 text-xs text-slate-400">No matching titles found.</div>
             ) : (
               searchResults.map((item) => {
                 const key = `search-${item.type}-${item.id}`;
@@ -177,7 +177,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
                     key={key}
                     type="button"
                     onClick={() => handleAddTitle(item)}
-                    className="w-full text-left p-2 hover:bg-white/[0.08] rounded-lg flex items-center justify-between gap-2.5 cursor-pointer"
+                    className="w-full text-left p-2 hover:bg-white/[0.1] rounded-xl flex items-center justify-between gap-2.5 cursor-pointer"
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
                       {poster && !brokenPosters[key] ? (
@@ -186,16 +186,16 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
                           alt={item.title}
                           referrerPolicy="no-referrer"
                           onError={() => setBrokenPosters((p) => ({ ...p, [key]: true }))}
-                          className="w-8 h-11 object-cover rounded bg-neutral-900 shrink-0"
+                          className="w-8 h-11 object-cover rounded-lg bg-neutral-900 shrink-0"
                         />
                       ) : (
-                        <div className="w-8 h-11 rounded bg-white/[0.05] flex items-center justify-center shrink-0 text-slate-500">
+                        <div className="w-8 h-11 rounded-lg bg-white/[0.06] flex items-center justify-center shrink-0 text-slate-400">
                           {item.type === 'tv' ? <Tv className="w-3.5 h-3.5" /> : <Film className="w-3.5 h-3.5" />}
                         </div>
                       )}
                       <div className="min-w-0">
                         <p className="text-xs font-medium text-white truncate">{item.title}</p>
-                        <p className="text-[11px] text-slate-500">
+                        <p className="text-[11px] text-slate-400">
                           {item.year ? `${item.year} · ` : ''}
                           {item.type === 'movie' ? 'Movie' : 'Series'}
                         </p>
@@ -215,19 +215,19 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
         data-tv-zone="wp-queue-suggest"
         onClick={handleSuggestTrending}
         disabled={isSuggesting}
-        className="w-full min-h-[38px] py-2 px-3 rounded-xl bg-white/[0.05] hover:bg-white/[0.1] border border-white/[0.08] text-slate-200 text-xs font-medium flex items-center justify-center gap-2 transition-colors disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
+        className="w-full min-h-[40px] py-2 px-3 rounded-2xl bg-white/[0.07] hover:bg-white/[0.13] border border-white/[0.1] text-slate-100 text-xs font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-45 whitespace-nowrap shrink-0 cursor-pointer"
       >
-        {isSuggesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+        {isSuggesting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-sky-300" />}
         <span>Add Trending Pick</span>
       </button>
 
       <div data-tv-zone="wp-queue-list" className="flex-1 min-h-0 overflow-y-auto space-y-2 custom-scrollbar">
-        <h4 className="text-xs font-semibold text-slate-400 tabular-nums pt-1">
+        <h4 className="text-xs font-semibold text-slate-300 tabular-nums pt-1">
           Up Next · {queue.length}
         </h4>
 
         {queue.length === 0 ? (
-          <div className="text-center py-10 text-slate-500 text-xs">
+          <div className="text-center py-10 text-slate-400 text-xs">
             Queue is empty. Add a movie or show to watch next.
           </div>
         ) : (
@@ -239,7 +239,7 @@ export const WatchPartyQueue: React.FC<WatchPartyQueueProps> = ({
             return (
               <div
                 key={item.id}
-                className="bg-[#0D1017] border border-white/[0.07] rounded-xl p-2.5 flex items-center justify-between gap-2.5"
+                className="bg-white/[0.05] hover:bg-white/[0.08] border border-white/[0.08] rounded-2xl p-2.5 flex items-center justify-between gap-2.5 transition-colors"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="text-xs font-medium text-slate-600 w-4 text-center tabular-nums shrink-0">

@@ -235,10 +235,43 @@ export function buildTasteProfile(params: {
     }
   }
 
-  if (params.onboardingPreferences?.includeAnime) {
+  if (params.onboardingPreferences?.includeAnime || params.onboardingPreferences?.animeMovies?.length || params.onboardingPreferences?.animeSeries?.length) {
     bucketWeights.anime_series += 10;
     bucketWeights.anime_movie += 8;
     addLangSignal('ja', 8);
+  }
+
+  if (params.onboardingPreferences?.animeGenres?.length) {
+    for (const gName of params.onboardingPreferences.animeGenres) {
+      const lower = gName.toLowerCase();
+      if (lower.includes('action') || lower.includes('shonen')) addGenreScore(28, TMDB_GENRE_NAMES[28], 5, 2, 3);
+      if (lower.includes('fantasy') || lower.includes('isekai')) addGenreScore(14, TMDB_GENRE_NAMES[14], 5, 2, 3);
+      if (lower.includes('sci-fi') || lower.includes('mecha')) addGenreScore(878, TMDB_GENRE_NAMES[878], 5, 2, 3);
+      if (lower.includes('romance') || lower.includes('shojo')) addGenreScore(10749, TMDB_GENRE_NAMES[10749], 5, 2, 3);
+      if (lower.includes('mystery') || lower.includes('thriller')) addGenreScore(9648, TMDB_GENRE_NAMES[9648], 5, 2, 3);
+      if (lower.includes('slice of life') || lower.includes('drama')) addGenreScore(18, TMDB_GENRE_NAMES[18], 4, 2, 2);
+      if (lower.includes('horror') || lower.includes('seinen')) addGenreScore(27, TMDB_GENRE_NAMES[27], 4, 2, 2);
+    }
+    addGenreScore(16, TMDB_GENRE_NAMES[16], 7, 3, 4);
+  }
+
+  const tuners = params.onboardingPreferences?.discoveryTuners;
+  if (tuners) {
+    const scaleDelta = (val: number, maxDelta: number) => ((Math.min(100, Math.max(0, val)) - 50) / 50) * maxDelta;
+    bucketWeights.live_action_movie += scaleDelta(tuners.moviesBoost, 16);
+    bucketWeights.live_action_tv += scaleDelta(tuners.tvBoost, 16);
+    bucketWeights.anime_series += scaleDelta(tuners.animeBoost, 18);
+    bucketWeights.anime_movie += scaleDelta(tuners.animeBoost, 14);
+    bucketWeights.western_animation += scaleDelta(tuners.animationBoost, 16);
+    if (tuners.documentariesBoost >= 60) {
+      addGenreScore(99, TMDB_GENRE_NAMES[99], scaleDelta(tuners.documentariesBoost, 14), 4, 6);
+    }
+    if (tuners.internationalBoost >= 60) {
+      addLangSignal('ko', 4);
+      addLangSignal('ja', 4);
+      addLangSignal('fr', 3);
+      addLangSignal('es', 3);
+    }
   }
 
   if (params.onboardingPreferences?.formatPreference === 'movies_mostly') {
@@ -333,8 +366,22 @@ export function buildTasteProfile(params: {
       });
     }
   };
-  processFavoriteContent([...(params.favoriteMovies || []), ...(params.onboardingPreferences?.favoriteMovies || [])], 'movie');
-  processFavoriteContent([...(params.favoriteSeries || []), ...(params.onboardingPreferences?.favoriteSeries || [])], 'tv');
+  processFavoriteContent(
+    [
+      ...(params.favoriteMovies || []),
+      ...(params.onboardingPreferences?.favoriteMovies || []),
+      ...(params.onboardingPreferences?.animeMovies || [])
+    ],
+    'movie'
+  );
+  processFavoriteContent(
+    [
+      ...(params.favoriteSeries || []),
+      ...(params.onboardingPreferences?.favoriteSeries || []),
+      ...(params.onboardingPreferences?.animeSeries || [])
+    ],
+    'tv'
+  );
 
   // 1. Process Ratings (1–10 scale with negative learning)
   if (settings.useRatings && params.ratings) {

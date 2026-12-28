@@ -1,4 +1,4 @@
-// ULTRA+ Watch Party Room Settings, Host Controls, Durable Invitations & Room Reporting Modal
+// ULTRA+ Watch Party 2.0 Room Settings, Themes, Soundboard Permissions, Invitations & Reporting Modal
 
 import React, { useState, useEffect, useCallback } from 'react';
 import {
@@ -15,18 +15,23 @@ import {
   Flag,
   Maximize2,
   Shield,
-  Sliders
+  Sliders,
+  Music2,
+  Palette
 } from 'lucide-react';
 import {
   WatchPartyData,
   WatchPartyInvitationSummary,
   WatchPartyPrivacy,
-  WatchPartyServerId
+  WatchPartyRoomTheme,
+  WatchPartyServerId,
+  WatchPartySoundboardPermission
 } from '../../types/watchParty';
 import { watchPartyService } from '../../services/watchPartyService';
 import { WATCH_PARTY_SUPPORTED_PROVIDERS } from '../../services/playback/watchPartyAdapterFactory';
 import { getPartyInviteLink } from '../../utils/watchPartyUtils';
 import { useToast } from '../../context/ToastContext';
+import { WATCH_PARTY_THEMES } from './watchPartyDesign';
 
 interface WatchPartySettingsModalProps {
   isOpen: boolean;
@@ -45,11 +50,19 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
   const [partyName, setPartyName] = useState(party.partyName);
   const [privacy, setPrivacy] = useState<WatchPartyPrivacy>(party.privacy);
   const [selectedServer, setSelectedServer] = useState<WatchPartyServerId>(party.selectedServer);
+  const [roomTheme, setRoomTheme] = useState<WatchPartyRoomTheme>(party.settings.roomTheme || 'midnight');
   const [globalMicAllowed, setGlobalMicAllowed] = useState(party.settings.permissions.globalMicAllowed);
   const [globalCameraAllowed, setGlobalCameraAllowed] = useState(party.settings.permissions.globalCameraAllowed);
   const [hostApprovalRequired, setHostApprovalRequired] = useState(party.settings.permissions.hostApprovalRequired);
   const [followersCanControlPlayback, setFollowersCanControlPlayback] = useState(
     Boolean(party.settings.permissions.followersCanControlPlayback)
+  );
+  const [soundboardsEnabled, setSoundboardsEnabled] = useState(party.settings.soundboardsEnabled !== false);
+  const [soundboardPermission, setSoundboardPermission] = useState<WatchPartySoundboardPermission>(
+    party.settings.soundboardPermission || party.settings.permissions.soundboardPermission || 'everyone'
+  );
+  const [soundboardCooldownSeconds, setSoundboardCooldownSeconds] = useState(
+    Number(party.settings.soundboardCooldownSeconds || 3)
   );
   const [chatAvailable, setChatAvailable] = useState(party.settings.chatAvailable !== false);
   const [autoFullscreenOnJoin, setAutoFullscreenOnJoin] = useState(Boolean(party.settings.autoFullscreenOnJoin));
@@ -58,12 +71,10 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
   const [confirmEndRoom, setConfirmEndRoom] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
-  // Personal Invitations Management (Host)
   const [invitations, setInvitations] = useState<WatchPartyInvitationSummary[]>([]);
   const [isCreatingInvite, setIsCreatingInvite] = useState(false);
   const [latestInviteLink, setLatestInviteLink] = useState<string | null>(null);
 
-  // Room Reporting (Participants)
   const [showReportForm, setShowReportForm] = useState(false);
   const [reportReason, setReportReason] = useState('Inappropriate content or spam');
   const [reportDetails, setReportDetails] = useState('');
@@ -84,10 +95,16 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
       setPartyName(party.partyName);
       setPrivacy(party.privacy);
       setSelectedServer(party.selectedServer);
+      setRoomTheme(party.settings.roomTheme || 'midnight');
       setGlobalMicAllowed(party.settings.permissions.globalMicAllowed);
       setGlobalCameraAllowed(party.settings.permissions.globalCameraAllowed);
       setHostApprovalRequired(party.settings.permissions.hostApprovalRequired);
       setFollowersCanControlPlayback(Boolean(party.settings.permissions.followersCanControlPlayback));
+      setSoundboardsEnabled(party.settings.soundboardsEnabled !== false);
+      setSoundboardPermission(
+        party.settings.soundboardPermission || party.settings.permissions.soundboardPermission || 'everyone'
+      );
+      setSoundboardCooldownSeconds(Number(party.settings.soundboardCooldownSeconds || 3));
       setChatAvailable(party.settings.chatAvailable !== false);
       setAutoFullscreenOnJoin(Boolean(party.settings.autoFullscreenOnJoin));
       setIsLocked(party.status === 'LOCKED');
@@ -189,11 +206,15 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
         partyName: partyName.trim(),
         privacy,
         selectedServer,
+        roomTheme,
         globalMicAllowed,
         globalCameraAllowed,
         hostApprovalRequired,
         followersCanControlPlayback,
         chatAvailable,
+        soundboardsEnabled,
+        soundboardPermission,
+        soundboardCooldownSeconds,
         autoFullscreenOnJoin,
         locked: isLocked
       });
@@ -235,14 +256,14 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md"
+      className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
     >
-      <div className="w-full max-w-lg bg-[#0B0D12] border border-white/[0.12] rounded-2xl p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto custom-scrollbar">
+      <div className="wp-glass-elevated w-full max-w-lg rounded-[28px] p-6 space-y-5 max-h-[90vh] overflow-y-auto custom-scrollbar text-white">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-4">
           <div className="space-y-0.5">
-            <h3 className="text-base font-semibold text-white">Room Settings</h3>
-            <p className="text-xs text-slate-500">
-              {isHost ? 'Invitations, access rules, and moderation' : 'Invite code and room reporting'}
+            <h3 className="text-base font-semibold tracking-tight text-white">Room Settings</h3>
+            <p className="text-xs text-slate-400">
+              {isHost ? 'Atmosphere, soundboards, access rules, and moderation' : 'Invite code and room reporting'}
             </p>
           </div>
           <button
@@ -250,15 +271,15 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
             onClick={onClose}
             data-tv-modal-close="true"
             aria-label="Close room settings"
-            className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/[0.08] cursor-pointer"
+            className="p-2 rounded-2xl text-slate-300 hover:text-white hover:bg-white/[0.1] cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Invite Section */}
-        <div className="p-4 rounded-xl bg-black/50 border border-white/[0.08] space-y-3">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
+        <div className="p-4 rounded-2xl bg-black/35 border border-white/[0.08] space-y-3">
+          <span className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
             Invite Code
           </span>
           <div className="flex items-center justify-between gap-3">
@@ -268,7 +289,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
             <button
               type="button"
               onClick={handleCopyInvite}
-              className="px-3.5 py-2 rounded-lg bg-white text-black hover:bg-neutral-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
+              className="px-3.5 py-2 rounded-xl bg-white text-black hover:bg-neutral-200 font-semibold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 whitespace-nowrap"
             >
               {copiedCode ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copiedCode ? 'Copied' : 'Copy Link'}</span>
@@ -283,7 +304,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   type="button"
                   disabled={isCreatingInvite}
                   onClick={() => handleGeneratePersonalInvite(1)}
-                  className="px-2.5 py-1.5 rounded-lg bg-white/[0.08] hover:bg-white/[0.14] text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  className="px-2.5 py-1.5 rounded-xl bg-white/[0.08] hover:bg-white/[0.15] text-white text-[11px] font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 whitespace-nowrap"
                 >
                   <Link2 className="w-3 h-3" />
                   <span>{isCreatingInvite ? 'Creating...' : 'Create Pass'}</span>
@@ -291,7 +312,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
               </div>
 
               {latestInviteLink && (
-                <p className="text-[11px] font-mono text-emerald-300 break-all bg-emerald-500/[0.08] border border-emerald-500/20 p-2.5 rounded-lg select-all">
+                <p className="text-[11px] font-mono text-emerald-200 break-all bg-emerald-500/[0.1] border border-emerald-500/25 p-2.5 rounded-xl select-all">
                   {latestInviteLink}
                 </p>
               )}
@@ -301,7 +322,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   {invitations.slice(0, 6).map((inv) => (
                     <div
                       key={inv.id}
-                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-white/[0.03] text-[11px]"
+                      className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-white/[0.04] text-[11px]"
                     >
                       <div className="flex items-center gap-2 min-w-0 text-slate-300">
                         <span className="font-mono">{inv.tokenPrefix}...</span>
@@ -329,7 +350,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
           )}
         </div>
 
-        <form onSubmit={handleSave} className="space-y-4">
+        <form onSubmit={handleSave} className="space-y-5">
           <div className="space-y-1.5">
             <label className="text-xs font-medium text-slate-300">Room Name</label>
             <input
@@ -337,8 +358,40 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
               disabled={!isHost}
               value={partyName}
               onChange={(e) => setPartyName(e.target.value)}
-              className="w-full py-2.5 px-3 rounded-xl bg-black/60 border border-white/[0.1] text-sm text-white disabled:opacity-50 focus:outline-none focus:border-white/35"
+              className="w-full py-2.5 px-3.5 rounded-2xl bg-white/[0.06] border border-white/[0.1] text-sm text-white disabled:opacity-50 focus:outline-none focus:border-white/35"
             />
+          </div>
+
+          {/* Room Theme Selector */}
+          <div className="space-y-2">
+            <label className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
+              <Palette className="w-3.5 h-3.5 text-sky-300" />
+              <span>Room Atmosphere Theme</span>
+            </label>
+            <div className="grid grid-cols-3 gap-2">
+              {WATCH_PARTY_THEMES.map((t) => {
+                const active = roomTheme === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => setRoomTheme(t.id)}
+                    className={`p-2 rounded-2xl border text-left transition-all cursor-pointer disabled:opacity-50 ${
+                      active
+                        ? 'border-white bg-white/[0.12]'
+                        : 'border-white/[0.08] bg-white/[0.03] hover:bg-white/[0.08]'
+                    }`}
+                  >
+                    <div className={`h-7 rounded-xl bg-gradient-to-br ${t.swatchClass} mb-1.5 border border-white/10`} />
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-[11px] font-semibold text-white">{t.label}</span>
+                      {active && <Check className="w-3 h-3 text-white shrink-0" />}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
           <div className="space-y-2">
@@ -350,10 +403,10 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   type="button"
                   disabled={!isHost}
                   onClick={() => setPrivacy(mode)}
-                  className={`p-2.5 rounded-xl border text-xs font-medium cursor-pointer disabled:opacity-50 ${
+                  className={`p-2.5 rounded-2xl border text-xs font-medium cursor-pointer disabled:opacity-50 ${
                     privacy === mode
                       ? 'bg-white text-black border-white'
-                      : 'bg-black/40 border-white/[0.1] text-slate-300'
+                      : 'bg-white/[0.04] border-white/[0.1] text-slate-300 hover:bg-white/[0.08]'
                   }`}
                 >
                   {mode === 'public' ? 'Public Directory' : 'Private (Code Only)'}
@@ -371,10 +424,10 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   key={prov.id}
                   disabled={!isHost}
                   onClick={() => setSelectedServer(prov.id as WatchPartyServerId)}
-                  className={`p-3 rounded-xl border text-left transition-colors cursor-pointer disabled:opacity-50 ${
+                  className={`p-3 rounded-2xl border text-left transition-colors cursor-pointer disabled:opacity-50 ${
                     selectedServer === prov.id
                       ? 'bg-white text-black font-semibold border-white'
-                      : 'bg-black/40 border-white/[0.1] text-slate-300 hover:bg-white/[0.05]'
+                      : 'bg-white/[0.04] border-white/[0.1] text-slate-300 hover:bg-white/[0.08]'
                   }`}
                 >
                   <div className="flex items-center justify-between">
@@ -384,6 +437,52 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   <p className="text-[11px] opacity-75 mt-1">{prov.badge}</p>
                 </button>
               ))}
+            </div>
+          </div>
+
+          {/* Soundboard Permissions */}
+          <div className="p-3.5 rounded-2xl bg-black/25 border border-white/[0.08] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-white flex items-center gap-2">
+                <Music2 className="w-3.5 h-3.5 text-sky-300" />
+                Soundboards
+              </span>
+              <input
+                type="checkbox"
+                disabled={!isHost}
+                checked={soundboardsEnabled}
+                onChange={(e) => setSoundboardsEnabled(e.target.checked)}
+                className="w-4 h-4 accent-white cursor-pointer disabled:opacity-45"
+                aria-label="Enable room soundboards"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Who can play clips</label>
+                <select
+                  disabled={!isHost || !soundboardsEnabled}
+                  value={soundboardPermission}
+                  onChange={(e) => setSoundboardPermission(e.target.value as WatchPartySoundboardPermission)}
+                  className="w-full h-9 px-2.5 rounded-xl bg-black/45 border border-white/[0.1] text-xs text-white disabled:opacity-45"
+                >
+                  <option value="everyone">Everyone</option>
+                  <option value="hosts_only">Hosts & Co-hosts only</option>
+                  <option value="disabled">Disabled</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[10px] text-slate-400 mb-1">Cooldown (seconds)</label>
+                <select
+                  disabled={!isHost || !soundboardsEnabled}
+                  value={soundboardCooldownSeconds}
+                  onChange={(e) => setSoundboardCooldownSeconds(Number(e.target.value))}
+                  className="w-full h-9 px-2.5 rounded-xl bg-black/45 border border-white/[0.1] text-xs text-white disabled:opacity-45"
+                >
+                  {[2, 3, 5, 8, 12, 20].map((s) => (
+                    <option key={s} value={s}>{s}s cooldown</option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -439,14 +538,14 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
           </div>
 
           {confirmEndRoom && isHost ? (
-            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex flex-wrap items-center justify-between gap-3">
+            <div className="p-3.5 rounded-2xl bg-rose-500/12 border border-rose-500/30 flex flex-wrap items-center justify-between gap-3">
               <p className="text-xs text-rose-100">End this Watch Party for all viewers?</p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   disabled={isSaving}
                   onClick={() => setConfirmEndRoom(false)}
-                  className="px-3 py-1.5 rounded-lg bg-white/[0.08] text-xs text-white cursor-pointer"
+                  className="px-3 py-1.5 rounded-xl bg-white/[0.1] text-xs text-white cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -454,7 +553,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   type="button"
                   disabled={isSaving}
                   onClick={handleEndParty}
-                  className="px-3 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                  className="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
                 >
                   {isSaving ? 'Ending...' : 'Confirm End'}
                 </button>
@@ -467,7 +566,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   type="button"
                   disabled={isSaving}
                   onClick={() => setConfirmEndRoom(true)}
-                  className="px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-300 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  className="px-3.5 py-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/25 text-rose-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <Power className="w-3.5 h-3.5" />
                   <span>End Room</span>
@@ -476,7 +575,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                 <button
                   type="button"
                   onClick={() => setShowReportForm((v) => !v)}
-                  className="px-3 py-2 rounded-xl bg-white/[0.05] hover:bg-rose-500/15 text-slate-300 hover:text-rose-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+                  className="px-3 py-2 rounded-2xl bg-white/[0.06] hover:bg-rose-500/15 text-slate-300 hover:text-rose-200 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
                 >
                   <Flag className="w-3.5 h-3.5" />
                   <span>Report Room</span>
@@ -487,7 +586,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                 <button
                   type="button"
                   onClick={onClose}
-                  className="px-4 py-2 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] text-white text-xs font-medium cursor-pointer"
+                  className="px-4 py-2 rounded-2xl bg-white/[0.08] hover:bg-white/[0.14] text-white text-xs font-medium cursor-pointer"
                 >
                   Close
                 </button>
@@ -495,7 +594,7 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
                   <button
                     type="submit"
                     disabled={isSaving}
-                    className="px-4 py-2 rounded-xl bg-white text-black hover:bg-neutral-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-2xl bg-white text-black hover:bg-neutral-200 text-xs font-semibold cursor-pointer disabled:opacity-50"
                   >
                     {isSaving ? 'Saving...' : 'Save Changes'}
                   </button>
@@ -508,13 +607,13 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
         {showReportForm && !isHost && (
           <form
             onSubmit={handleSubmitRoomReport}
-            className="p-4 rounded-xl bg-rose-500/[0.08] border border-rose-500/25 space-y-3"
+            className="p-4 rounded-2xl bg-rose-500/[0.09] border border-rose-500/25 space-y-3"
           >
             <p className="text-xs font-semibold text-rose-200">Report this Watch Party</p>
             <select
               value={reportReason}
               onChange={(e) => setReportReason(e.target.value)}
-              className="w-full py-2 px-3 rounded-lg bg-black/70 border border-white/[0.12] text-xs text-white"
+              className="w-full py-2 px-3 rounded-xl bg-black/50 border border-white/[0.12] text-xs text-white"
             >
               <option value="Inappropriate content or spam">Inappropriate content or spam</option>
               <option value="Abusive host or harassment">Abusive host or harassment</option>
@@ -527,20 +626,20 @@ export const WatchPartySettingsModal: React.FC<WatchPartySettingsModalProps> = (
               value={reportDetails}
               onChange={(e) => setReportDetails(e.target.value)}
               placeholder="Optional details..."
-              className="w-full p-2.5 rounded-lg bg-black/70 border border-white/[0.12] text-xs text-white focus:outline-none"
+              className="w-full p-2.5 rounded-xl bg-black/50 border border-white/[0.12] text-xs text-white focus:outline-none"
             />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
                 onClick={() => setShowReportForm(false)}
-                className="px-3 py-1.5 rounded-lg bg-white/10 text-xs text-slate-300 cursor-pointer"
+                className="px-3 py-1.5 rounded-xl bg-white/10 text-xs text-slate-300 cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSubmittingReport}
-                className="px-3 py-1.5 rounded-lg bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                className="px-3 py-1.5 rounded-xl bg-rose-500 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
               >
                 {isSubmittingReport ? 'Submitting...' : 'Submit Report'}
               </button>
@@ -568,7 +667,7 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ icon, title, desc, checked, disab
         {icon}
         <span>{title}</span>
       </p>
-      <p className="text-[11px] text-slate-500 pl-5.5">{desc}</p>
+      <p className="text-[11px] text-slate-400 pl-5.5">{desc}</p>
     </div>
     <input
       type="checkbox"
