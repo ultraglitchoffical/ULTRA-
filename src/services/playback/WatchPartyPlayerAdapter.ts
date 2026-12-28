@@ -1,12 +1,15 @@
 // ULTRA+ Watch Party Normalised Player Adapter & Honest Provider Capability Registry
 
 export interface NormalisedPlayerEvent {
-  event: 'play' | 'pause' | 'seeked' | 'ended' | 'timeupdate' | 'playerstatus';
+  event: 'play' | 'pause' | 'seeked' | 'ended' | 'timeupdate' | 'playerstatus' | 'episode_change';
   currentTime: number;
   duration: number;
   playing: boolean;
   muted?: boolean;
   volume?: number;
+  seasonNumber?: number;
+  episodeNumber?: number;
+  internalNavigation?: boolean;
   raw?: any;
 }
 

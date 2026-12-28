@@ -1,75 +1,47 @@
-// ULTRA+ Watch Party Adapter Factory & Honest Provider Capability Registry
-
+// ULTRA+ Watch Party Adapter Factory & Provider Capability Registry
 import { WatchPartyPlayerAdapter, ProviderSyncCapabilities } from './WatchPartyPlayerAdapter';
+import { CinesrcWatchPartyAdapter } from './CinesrcWatchPartyAdapter';
 import { VidZenWatchPartyAdapter } from './VidZenWatchPartyAdapter';
 
 export const WATCH_PARTY_SUPPORTED_PROVIDERS: ProviderSyncCapabilities[] = [
   {
-    id: 'vidzen',
-    name: 'VidZen',
-    badge: 'Sync Adapter',
-    desc: 'Bidirectional play/pause/seek/status postMessage adapter implemented for https://vidzen.fun (external runtime behavior verified per session).',
-    supported: true,
-    supportsPlayPause: true,
-    supportsSeek: true,
-    supportsTimeUpdates: true,
-    supportsDuration: true,
-    supportsEpisodeTransitions: false,
-    supportsPlayerCommands: true,
+    id: 'cinesrc', name: 'CineSRC', badge: 'Primary',
+    desc: 'Primary Watch Party player using CineSRC documented postMessage events and commands, including TV episode transitions.',
+    supported: true, supportsPlayPause: true, supportsSeek: true, supportsTimeUpdates: true,
+    supportsDuration: true, supportsEpisodeTransitions: true, supportsPlayerCommands: true,
     verificationStatus: 'adapter_implemented_external_unverified'
   },
   {
-    id: 'cinesrc',
-    name: 'Cinesrc',
-    badge: 'Solo / CW Only',
-    desc: 'Cinesrc supports Continue Watching progress tracking, not multi-user Watch Party room synchronization.',
-    supported: false,
-    supportsPlayPause: false,
-    supportsSeek: false,
-    supportsTimeUpdates: true,
-    supportsDuration: true,
-    supportsEpisodeTransitions: true,
-    supportsPlayerCommands: false,
-    verificationStatus: 'continue_watching_only_not_watch_party_verified'
+    id: 'vidzen', name: 'VidZen', badge: 'Fallback',
+    desc: 'Fallback Watch Party provider with a bidirectional postMessage adapter.',
+    supported: true, supportsPlayPause: true, supportsSeek: true, supportsTimeUpdates: true,
+    supportsDuration: true, supportsEpisodeTransitions: false, supportsPlayerCommands: true,
+    verificationStatus: 'adapter_implemented_external_unverified'
   },
   {
-    id: 'cinezo',
-    name: 'Cinezo',
-    badge: 'Solo Only',
-    desc: 'Cinezo is available for solo viewing, not synchronized multi-user Watch Party playback.',
-    supported: false,
-    supportsPlayPause: false,
-    supportsSeek: false,
-    supportsTimeUpdates: false,
-    supportsDuration: false,
-    supportsEpisodeTransitions: false,
-    supportsPlayerCommands: false,
+    id: 'cinezo', name: 'Cinezo', badge: 'Solo Only',
+    desc: 'Cinezo is available for solo ULTRA+ viewing, not synchronized Watch Party playback.',
+    supported: false, supportsPlayPause: false, supportsSeek: false, supportsTimeUpdates: false,
+    supportsDuration: false, supportsEpisodeTransitions: false, supportsPlayerCommands: false,
     verificationStatus: 'unsupported_for_watch_party'
   }
 ];
 
 export function isWatchPartySupportedProvider(providerId?: string): boolean {
   if (!providerId) return false;
-  const p = providerId.toLowerCase();
-  return p === 'vidzen';
+  const normalized = providerId.trim().toLowerCase();
+  return normalized === 'cinesrc' || normalized === 'vidzen';
 }
 
 export function getWatchPartyProviderCapability(providerId?: string): ProviderSyncCapabilities | undefined {
   if (!providerId) return undefined;
-  const normalized = providerId.toLowerCase();
-  return WATCH_PARTY_SUPPORTED_PROVIDERS.find((p) => p.id === normalized);
+  return WATCH_PARTY_SUPPORTED_PROVIDERS.find((provider) => provider.id === providerId.toLowerCase());
 }
 
-export function createWatchPartyAdapter(
-  providerId: string,
-  iframe: HTMLIFrameElement
-): WatchPartyPlayerAdapter | null {
-  const normalized = (providerId || '').toLowerCase();
-
-  if (normalized === 'vidzen') {
-    return new VidZenWatchPartyAdapter(iframe);
-  }
-
+export function createWatchPartyAdapter(providerId: string, iframe: HTMLIFrameElement): WatchPartyPlayerAdapter | null {
+  const normalized = (providerId || '').trim().toLowerCase();
+  if (normalized === 'cinesrc') return new CinesrcWatchPartyAdapter(iframe);
+  if (normalized === 'vidzen') return new VidZenWatchPartyAdapter(iframe);
   console.warn(`[WatchPartyAdapterFactory] Provider "${providerId}" is not enabled for synchronized Watch Party playback.`);
   return null;
 }

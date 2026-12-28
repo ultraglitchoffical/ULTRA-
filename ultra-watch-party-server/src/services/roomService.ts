@@ -335,9 +335,9 @@ export class RoomService {
       isGuest ? 'Guest Host' : 'ULTRA+ Host'
     );
     const hostAvatar = verifiedMember ? verifiedProfileAvatar || input.host.avatar : input.host.avatar;
-    const server: 'vidzen' | 'moviesapi' = isSupportedWatchPartyProvider(input.server)
+    const server: 'cinesrc' | 'vidzen' | 'moviesapi' = isSupportedWatchPartyProvider(input.server)
       ? input.server
-      : 'vidzen';
+      : 'cinesrc';
 
     const maxParticipants = input.maxParticipants
       ? Math.max(2, Math.min(env.maxRoomCapacity, input.maxParticipants))

@@ -1,6 +1,13 @@
 import { ProviderCapability } from '../types/room.js';
 
 export const PROVIDER_CAPABILITY_REGISTRY: Record<string, ProviderCapability> = {
+  cinesrc: {
+    id: 'cinesrc', name: 'CineSRC', baseUrl: 'https://cinesrc.st',
+    supportsWatchPartySync: true, supportsPlayPause: true, supportsSeek: true,
+    supportsTimeUpdates: true, supportsDuration: true, supportsEpisodeTransitions: true,
+    supportsPlayerCommands: true, verificationStatus: 'adapter_implemented_external_unverified',
+    notes: 'CineSRC Watch Party adapter uses its documented cinesrc: postMessage API. Live iframe runtime still requires multi-browser verification.'
+  },
   vidzen: {
     id: 'vidzen',
     name: 'VidZen',
@@ -63,12 +70,12 @@ export const PROVIDER_CAPABILITY_REGISTRY: Record<string, ProviderCapability> = 
   }
 };
 
-export type SupportedWatchPartyProviderId = 'vidzen' | 'moviesapi';
+export type SupportedWatchPartyProviderId = 'cinesrc' | 'vidzen' | 'moviesapi';
 
 export function isSupportedWatchPartyProvider(id?: string): id is SupportedWatchPartyProviderId {
   if (!id) return false;
   const normalized = id.trim().toLowerCase();
-  return normalized === 'vidzen' || normalized === 'moviesapi';
+  return normalized === 'cinesrc' || normalized === 'vidzen' || normalized === 'moviesapi';
 }
 
 export function getProviderCapability(id: string): ProviderCapability | undefined {

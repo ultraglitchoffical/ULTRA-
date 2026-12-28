@@ -415,7 +415,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         if (cmd.commandId) lastProcessedCommandIdRef.current = cmd.commandId;
         if (cmd.revision) lastProcessedRevisionRef.current = cmd.revision;
 
-        applyRemotePlaybackRef.current(cmd.action, cmd.time, cmd.sentAt, cmd.bufferStatus);
+        if (cmd.action !== 'episode_change') applyRemotePlaybackRef.current(cmd.action, cmd.time, cmd.sentAt, cmd.bufferStatus);
       },
       onChatMessage: (msg) => {
         if (!isMounted) return;
@@ -568,7 +568,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
       playerAdapterRef.current = null;
     }
 
-    const providerId = currentParty.selectedServer || currentParty.playbackState.providerId || 'vidzen';
+    const providerId = currentParty.selectedServer || currentParty.playbackState.providerId || 'cinesrc';
     const adapter = createWatchPartyAdapter(providerId, iframeRef.current);
 
     if (adapter) {
@@ -594,7 +594,9 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
         const followersCanControl = latestParty.settings.permissions.followersCanControlPlayback;
 
         if (isHost || followersCanControl) {
-          if (event.event === 'play' || event.event === 'pause' || event.event === 'seeked') {
+          if (event.event === 'episode_change' && latestParty.content.type === 'tv' && event.seasonNumber !== undefined && event.episodeNumber !== undefined) {
+            watchPartyService.broadcastPlaybackCommand(latestParty.id, 'episode_change', 0, { seasonNumber: event.seasonNumber, episodeNumber: event.episodeNumber, bufferStatus: 'ready' });
+          } else if (event.event === 'play' || event.event === 'pause' || event.event === 'seeked') {
             watchPartyService.broadcastPlaybackCommand(
               latestParty.id,
               event.event === 'seeked' ? 'seek' : event.event,
@@ -636,7 +638,7 @@ export const WatchPartyPage: React.FC<WatchPartyPageProps> = ({ partyId, onNavig
   }, [applyRemotePlaybackToAdapter]);
 
   // Construct Provider Embed URL & Per-Provider Iframe Sandbox Policy
-  const selectedProviderId = party?.selectedServer || 'vidzen';
+  const selectedProviderId = party?.selectedServer || 'cinesrc';
   const sandboxPolicy = useMemo(
     () => getProviderSandboxPolicy(selectedProviderId),
     [selectedProviderId]
