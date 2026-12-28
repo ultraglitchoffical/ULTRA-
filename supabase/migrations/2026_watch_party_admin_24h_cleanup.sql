@@ -6,8 +6,8 @@
 -- ============================================================================
 
 ALTER TABLE public.watch_parties
-  ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ DEFAULT NOW(),
-  ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ DEFAULT NOW(),
+  ADD COLUMN IF NOT EXISTS last_activity_at TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS last_active_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS expired_at TIMESTAMPTZ,
   ADD COLUMN IF NOT EXISTS expiration_reason TEXT;
 
@@ -17,6 +17,12 @@ SET
   last_active_at = COALESCE(last_active_at, updated_at, created_at, NOW())
 WHERE last_activity_at IS NULL
    OR last_active_at IS NULL;
+
+ALTER TABLE public.watch_parties
+  ALTER COLUMN last_activity_at SET DEFAULT NOW(),
+  ALTER COLUMN last_activity_at SET NOT NULL,
+  ALTER COLUMN last_active_at SET DEFAULT NOW(),
+  ALTER COLUMN last_active_at SET NOT NULL;
 
 -- Relax any legacy CHECK constraint on watch_parties.status so EXPIRED is permitted
 DO $$
@@ -63,18 +69,7 @@ SECURITY DEFINER
 SET search_path = public
 AS $$
   SELECT COALESCE(
-    (
-      LOWER(COALESCE(auth.jwt() ->> 'email', '')) IN (
-        'victoradesina418@gmail.com',
-        'ultraglitchsupport@gmail.com',
-        'ultragltichsupport@gmail.com'
-      )
-      AND COALESCE(
-        (auth.jwt() -> 'user_metadata' ->> 'email_verified')::boolean,
-        (auth.jwt() ->> 'email_verified')::boolean,
-        TRUE
-      )
-    )
+    LOWER(COALESCE(auth.jwt() ->> 'email', '')) = 'victoradesina418@gmail.com'
     OR LOWER(COALESCE(auth.jwt() -> 'app_metadata' ->> 'role', '')) = 'admin'
     OR COALESCE((auth.jwt() -> 'app_metadata' ->> 'admin')::boolean, FALSE) = TRUE,
     FALSE
@@ -242,7 +237,7 @@ BEGIN
       AND left_at IS NULL;
 
     DELETE FROM public.watch_party_invitations WHERE party_id = v_party.id;
-    DELETE FROM public.watch_party_bans WHERE party_id = v_party.id;
+    -- Preserve room-scoped ban records as moderation history.
 
     -- Optionally notify authenticated host if they have a social profile (non-blocking)
     IF v_party.host_id IS NOT NULL AND EXISTS (
