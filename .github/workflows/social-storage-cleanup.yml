@@ -36,9 +36,6 @@ jobs:
           node-version: "22"
           cache: npm
 
-      - name: Install locked dependencies
-        run: npm ci --no-audit --no-fund
-
       - name: Verify server-only credentials are configured
         shell: bash
         run: |
@@ -46,6 +43,11 @@ jobs:
             echo "::error::Add SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY as GitHub Actions repository secrets before this worker can run."
             exit 1
           fi
+
+      - name: Refresh and install locked dependencies
+        run: |
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm ci --no-audit --no-fund
 
       - name: Run V4 fenced cleanup cycle
         run: npx tsx scripts/social_storage_cleanup_worker.ts run --limit=25 --lease-seconds=600 --concurrency=3 --max-retries=2
