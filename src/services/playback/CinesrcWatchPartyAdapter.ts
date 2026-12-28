@@ -22,7 +22,7 @@ export class CinesrcWatchPartyAdapter implements WatchPartyPlayerAdapter {
       const message = event.data as CineSRCMessage;
       if (!message || typeof message !== 'object') return;
       const payload = message.data && typeof message.data === 'object' ? { ...message, ...message.data } : message;
-      const eventType = String(payload.type || payload.event || '').toLowerCase().replace(/^cinesrc:/, '');
+      const eventType = String(payload.event || payload.type || '').toLowerCase().replace(/^cinesrc:/, '');
       if (eventType === 'ready') { this.requestStatus(); return; }
       if (eventType === 'response') { this.handleResponse(payload); return; }
 
