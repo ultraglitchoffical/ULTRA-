@@ -45,7 +45,7 @@ END $$;
 
 ALTER TABLE public.watch_parties
   ADD CONSTRAINT chk_watch_parties_status_valid
-  CHECK (COALESCE(status, 'OPEN') IN ('SCHEDULED', 'OPEN', 'LIVE', 'LOCKED', 'ENDED', 'CANCELLED', 'EXPIRED'));
+  CHECK (LOWER(COALESCE(status, 'open')) IN ('scheduled', 'open', 'active', 'live', 'locked', 'ended', 'cancelled', 'expired'));
 
 -- Release room_code uniqueness for EXPIRED rooms alongside ENDED and CANCELLED
 DROP INDEX IF EXISTS uq_watch_parties_active_room_code;
